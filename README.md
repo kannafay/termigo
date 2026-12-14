@@ -34,10 +34,9 @@ Termigo 是一款面向 Windows 的 SSH 桌面客户端，提供安装版和便�
 
 桌面入口在 `cmd/termigo`，启动时手动组装 `internal/config`、`internal/host` 和 `internal/session`。前端采用 Vue 3、TypeScript、Reka UI、Tailwind CSS 和 xterm.js。Wails 生成的接口位于 `frontend/bindings`。
 
-品牌图标只需维护一张正方形透明母版 `build/icons/master/termigo.png`。替换后运行 `.\build.ps1 icons`，提交母版和以下两份生成文件。常规构建会自动检查并补齐图标。
+应用图标使用正方形透明母版 `build/icons/master/termigo.png`。替换后运行 `.\build.ps1 icons`，提交母版和生成的 `build/windows/termigo.ico`。ICO 包含 19 个尺寸，供顶栏、托盘和网页标签按需读取。常规构建会自动检查并补齐图标。
 
-- `build/windows/termigo.ico` 包含 19 个尺寸。顶栏、托盘和网页标签直接读取嵌入程序的图标资源。
-- 工作台图标 `frontend/public/termigo-workspace.png` 由母版直接缩放至 512 × 512。其他专用图标按 `termigo-<用途>.png` 命名。
+工作台插画单独维护在 `frontend/src/assets/termigo-workspace.webp`，使用 512 × 425 像素的透明无损 WebP。重新生成应用图标不会覆盖插画。其他专用图标按 `termigo-<用途>.png` 命名。
 
 ## 后续计划
 

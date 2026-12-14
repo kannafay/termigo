@@ -25,7 +25,7 @@ func TestEmbeddedIcons(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(icons) != 19 || icons[512] != nil {
-		t.Fatal("expected 19 native icons, excluding the workbench PNG")
+		t.Fatal("expected 19 native icons, excluding the workspace illustration")
 	}
 	handler := icons.Middleware(http.NotFoundHandler())
 	for i := range 19 {

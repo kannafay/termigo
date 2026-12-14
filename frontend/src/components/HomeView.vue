@@ -54,7 +54,7 @@ defineExpose({ focus: () => quick.value?.focus() })
           <path d="M152 141q0 7-7 8 7 1 7 8 1-7 8-8-7-1-8-8" fill="#7cdde1" />
           <circle cx="433" cy="63" r="3" fill="#70c2eb" />
         </svg>
-        <img src="/termigo-workspace.png" alt="" draggable="false" />
+        <img src="../assets/termigo-workspace.webp" alt="" draggable="false" />
       </div>
       <h1>快速连接</h1>
       <form class="quick" @submit.prevent="connect">
@@ -116,7 +116,7 @@ defineExpose({ focus: () => quick.value?.focus() })
   object-fit: contain;
 }
 .art img {
-  height: 88%;
+  height: 84%;
   filter: drop-shadow(0 8px 18px #0b091743);
 }
 h1 {

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/image/webp"
 )
 
 func TestVerifyPixelsIncludesTransparentRGB(t *testing.T) {
@@ -38,6 +40,23 @@ func TestRejectNonSquareMaster(t *testing.T) {
 	}
 }
 
+func TestWorkspaceIllustration(t *testing.T) {
+	data, err := os.ReadFile("../../frontend/src/assets/termigo-workspace.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := webp.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size := img.Bounds().Size(); size != (image.Point{X: 512, Y: 425}) {
+		t.Fatalf("unexpected workspace illustration size %v", size)
+	}
+	if _, _, _, alpha := img.At(0, 0).RGBA(); alpha != 0 {
+		t.Fatal("expected a transparent workspace background")
+	}
+}
+
 func TestBrandAssets(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("../..", master))
 	if err != nil {
@@ -57,12 +76,6 @@ func TestBrandAssets(t *testing.T) {
 			t.Fatalf("unexpected pixels for %d px image", expected.Bounds().Dx())
 		}
 	}
-	banner, err := os.ReadFile(filepath.Join("../..", workbench))
-	if err != nil {
-		t.Fatal(err)
-	}
-	check(banner, resize(square, 512))
-
 	data, err := os.ReadFile(filepath.Join("../..", icon))
 	if err != nil {
 		t.Fatal(err)

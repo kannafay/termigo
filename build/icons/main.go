@@ -1,4 +1,4 @@
-// Command icons builds Termigo's native and web icons from one square PNG master.
+// Command icons builds Termigo's multi-size Windows icon from a square PNG.
 package main
 
 import (
@@ -19,12 +19,10 @@ import (
 )
 
 const (
-	master        = "build/icons/master/termigo.png"
-	icon          = "build/windows/termigo.ico"
-	workbench     = "frontend/public/termigo-workspace.png"
-	workbenchSize = 512
-	optimizer     = "frontend/scripts/optimize-png.mjs"
-	stamp         = "bin/tools/icons.sha256"
+	master    = "build/icons/master/termigo.png"
+	icon      = "build/windows/termigo.ico"
+	optimizer = "frontend/scripts/optimize-png.mjs"
+	stamp     = "bin/tools/icons.sha256"
 )
 
 var sizes = []int{256, 128, 96, 84, 80, 72, 64, 60, 56, 48, 42, 40, 36, 32, 30, 28, 24, 20, 16}
@@ -50,7 +48,7 @@ func main() {
 
 // Ordinary builds can skip the optimizer only when both inputs and outputs match.
 func fingerprint() []byte {
-	files := []string{master, icon, workbench, "build/icons/main.go", optimizer, "frontend/package-lock.json", "go.mod"}
+	files := []string{master, icon, "build/icons/main.go", optimizer, "frontend/package-lock.json", "go.mod"}
 	h := sha256.New()
 	for _, path := range files {
 		data, err := os.ReadFile(path)
@@ -75,10 +73,7 @@ func generate() error {
 	if err != nil {
 		return err
 	}
-	if err := writeAsset(icon, packICO(compressed)); err != nil {
-		return err
-	}
-	return writeAsset(workbench, compressed[workbenchSize])
+	return writeAsset(icon, packICO(compressed))
 }
 
 func render(raw []byte) (map[int][]byte, error) {
@@ -89,8 +84,8 @@ func render(raw []byte) (map[int][]byte, error) {
 	if square.Bounds().Dx() != square.Bounds().Dy() {
 		return nil, fmt.Errorf("%s must be square", master)
 	}
-	frames := make(map[int][]byte, len(sizes)+1)
-	for _, size := range append([]int{workbenchSize}, sizes...) {
+	frames := make(map[int][]byte, len(sizes))
+	for _, size := range sizes {
 		frame, err := encode(resize(square, size))
 		if err != nil {
 			return nil, fmt.Errorf("%d px: %w", size, err)
