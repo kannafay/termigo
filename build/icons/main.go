@@ -21,7 +21,7 @@ import (
 const (
 	master        = "build/icons/master/termigo.png"
 	icon          = "build/windows/termigo.ico"
-	workbench     = "frontend/public/termigo.png"
+	workbench     = "frontend/public/termigo-workspace.png"
 	workbenchSize = 512
 	optimizer     = "frontend/scripts/optimize-png.mjs"
 	stamp         = "bin/tools/icons.sha256"

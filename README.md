@@ -37,7 +37,7 @@ Termigo 是一款面向 Windows 的 SSH 桌面客户端，提供安装版和便�
 品牌图标只需维护一张正方形透明母版 `build/icons/master/termigo.png`。替换后运行 `.\build.ps1 icons`，提交母版和以下两份生成文件。常规构建会自动检查并补齐图标。
 
 - `build/windows/termigo.ico` 包含 19 个尺寸。顶栏、托盘和网页标签直接读取嵌入程序的图标资源。
-- `frontend/public/termigo.png` 是工作台专用的 512 × 512 PNG，由母版直接缩放。
+- 工作台图标 `frontend/public/termigo-workspace.png` 由母版直接缩放至 512 × 512。其他专用图标按 `termigo-<用途>.png` 命名。
 
 ## 后续计划
 
