@@ -19,10 +19,9 @@ import (
 )
 
 const (
-	source    = "build/appicon-source.png"
-	master    = "build/appicon.png"
-	icon      = "build/windows/icon.ico"
-	workbench = "frontend/src/assets/termigo-512.png"
+	source    = "build/icons/source/termigo.png"
+	master    = "build/icons/master/termigo.png"
+	icon      = "build/windows/termigo.ico"
 	optimizer = "frontend/scripts/optimize-png.mjs"
 	stamp     = "bin/tools/icons.sha256"
 )
@@ -30,8 +29,10 @@ const (
 var sizes = []int{256, 128, 96, 84, 80, 72, 64, 60, 56, 48, 42, 40, 36, 32, 30, 28, 24, 20, 16}
 
 func webPath(size int) string {
-	return fmt.Sprintf("frontend/public/icons/termigo-%d.png", size)
+	return fmt.Sprintf("frontend/public/icons/%d/termigo.png", size)
 }
+
+var workbench = webPath(512)
 
 // Only the title bar, tray and favicon need standalone copies of ICO frames.
 var assets = []string{source, master, icon, workbench, webPath(56), webPath(64), webPath(84), webPath(128), webPath(256)}

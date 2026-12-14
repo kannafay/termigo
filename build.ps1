@@ -41,7 +41,7 @@ try {
     }
     Invoke-BuildTool go @('run','./build/icons')
     Invoke-BuildTool $wails @('generate','bindings','-ts','-i','./cmd/termigo')
-    Invoke-BuildTool $wails @('generate','syso','-arch',$arch,'-icon','build/windows/icon.ico','-info','build/windows/info.json','-manifest','build/windows/termigo.exe.manifest','-out',"cmd/termigo/termigo_windows_$arch.syso")
+    Invoke-BuildTool $wails @('generate','syso','-arch',$arch,'-icon','build/windows/termigo.ico','-info','build/windows/info.json','-manifest','build/windows/termigo.exe.manifest','-out',"cmd/termigo/termigo_windows_$arch.syso")
     if ($Action -eq 'dev-build') {
         Invoke-BuildTool go @('build','-buildvcs=false','-ldflags','-H windowsgui','-o','bin/dev/Termigo.exe','./cmd/termigo')
         return

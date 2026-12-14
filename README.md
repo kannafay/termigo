@@ -1,4 +1,4 @@
-<img src="build/appicon.png" width="92" alt="Termigo">
+<img src="build/icons/master/termigo.png" width="92" alt="Termigo">
 
 # Termigo
 
@@ -34,9 +34,9 @@ Termigo 是一款面向 Windows 的 SSH 桌面客户端，提供安装版和便�
 
 桌面入口在 `cmd/termigo`，启动时手动组装 `internal/config`、`internal/host` 和 `internal/session`。前端采用 Vue 3、TypeScript、Reka UI、Tailwind CSS 和 xterm.js。Wails 生成的接口位于 `frontend/bindings`。
 
-替换品牌图标时，先备份原件，再更新 `build/appicon-source.png`。构建脚本会无损压缩原图，按透明边界生成方形母版 `build/appicon.png`。原图、生成器和输出文件都未变化时，常规构建会复用压缩结果。
+替换品牌图标时，先备份原件，再更新 `build/icons/source/termigo.png`。构建脚本会无损压缩原图，按透明边界生成方形母版 `build/icons/master/termigo.png`。原图、生成器和输出文件都未变化时，常规构建会复用压缩结果。
 
-工作台使用从母版直接缩放的 `frontend/src/assets/termigo-512.png`。Windows 使用 `build/windows/icon.ico` 中的 19 个尺寸。顶栏、托盘和网页标签复用其中的 56、64、84、128 和 256 px PNG 数据。
+Windows 使用 `build/windows/termigo.ico` 中的 19 个尺寸。应用内图标按尺寸存放在 `frontend/public/icons/<尺寸>/termigo.png`。工作台的 512 px 图标由母版直接缩放，顶栏、托盘和网页标签复用 ICO 中的 56、64、84、128 和 256 px PNG 数据。
 
 ## 后续计划
 

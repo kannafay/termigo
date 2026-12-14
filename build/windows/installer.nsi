@@ -11,8 +11,8 @@ VIAddVersionKey "ProductName" "Termigo"
 VIAddVersionKey "FileDescription" "Termigo Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Termigo"
-!define MUI_ICON "icon.ico"
-!define MUI_UNICON "icon.ico"
+!define MUI_ICON "termigo.ico"
+!define MUI_UNICON "termigo.ico"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Termigo.exe"

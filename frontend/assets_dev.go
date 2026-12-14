@@ -9,5 +9,5 @@ import "os"
 var Assets = os.DirFS("frontend/dist")
 
 func TrayIcon() ([]byte, error) {
-	return os.ReadFile("frontend/public/icons/termigo-256.png")
+	return os.ReadFile("frontend/public/icons/256/termigo.png")
 }

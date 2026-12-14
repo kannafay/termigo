@@ -3,7 +3,8 @@
 /build/bin/
 /frontend/dist/
 /frontend/bindings/
-/frontend/public/icons/
+/frontend/public/icons/*/termigo.png
+!/frontend/public/icons/512/termigo.png
 /cmd/termigo/*.syso
 /vendor/
 node_modules/

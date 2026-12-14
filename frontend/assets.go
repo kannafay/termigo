@@ -9,5 +9,5 @@ import "embed"
 var Assets embed.FS
 
 func TrayIcon() ([]byte, error) {
-	return Assets.ReadFile("dist/icons/termigo-256.png")
+	return Assets.ReadFile("dist/icons/256/termigo.png")
 }

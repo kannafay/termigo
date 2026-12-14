@@ -20,10 +20,10 @@ watch(
   <header class="titlebar">
     <div class="brand" :class="{ compact: !sidebar }">
       <picture v-if="sidebar" class="logo">
-        <source media="(min-resolution: 1.75dppx)" srcset="/icons/termigo-256.png" />
-        <source media="(min-resolution: 1.5dppx)" srcset="/icons/termigo-128.png" />
-        <source media="(min-resolution: 1.25dppx)" srcset="/icons/termigo-56.png" />
-        <img src="/icons/termigo-84.png" width="28" height="28" alt="" draggable="false" />
+        <source media="(min-resolution: 1.75dppx)" srcset="/icons/256/termigo.png" />
+        <source media="(min-resolution: 1.5dppx)" srcset="/icons/128/termigo.png" />
+        <source media="(min-resolution: 1.25dppx)" srcset="/icons/56/termigo.png" />
+        <img src="/icons/84/termigo.png" width="28" height="28" alt="" draggable="false" />
       </picture>
       <strong v-if="sidebar">Termigo</strong>
       <button class="icon-btn" title="切换主机栏 (Ctrl+B)" @click="$emit('toggle')"><PanelLeft /></button>
