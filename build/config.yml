@@ -1,0 +1,23 @@
+version: '3'
+
+dev_mode:
+  root_path: .
+  log_level: warn
+  debounce: 600
+  ignore:
+    dir: [.git, bin, frontend, node_modules]
+    file: ['*_test.go']
+    watched_extension: ['*.go']
+    git_ignore: true
+  executes:
+    - cmd: pwsh.exe -NoProfile -File ./build.ps1 dev-build
+      type: blocking
+    - cmd: npm.cmd run dev --prefix frontend
+      type: background
+      readiness:
+        http: 'http://127.0.0.1:9245/'
+        timeout: 60s
+        interval: 200ms
+    - cmd: 'bin\dev\Termigo.exe --portable'
+      type: primary
+      exit_policy: shutdown

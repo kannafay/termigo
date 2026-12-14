@@ -1,0 +1,80 @@
+param(
+    [ValidateSet("build","run","package","test","dev","dev-build","icons")]
+    [string]$Action = "build"
+)
+
+$ErrorActionPreference = "Stop"
+$oldBin = $env:GOBIN
+$oldCgo = $env:CGO_ENABLED
+Push-Location -LiteralPath $PSScriptRoot
+
+function Invoke-BuildTool {
+    param([string]$File, [string[]]$Arguments)
+    & $File @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$File exited with code $LASTEXITCODE" }
+}
+
+try {
+    $env:CGO_ENABLED = '0'
+    $env:GOBIN = (New-Item -ItemType Directory -Force -Path 'bin/tools').FullName
+    $wails = Join-Path $env:GOBIN 'wails3.exe'
+    $wailsVersion = (Get-Content -Raw 'go.mod' | Select-String 'github.com/wailsapp/wails/v3 (v\S+)').Matches[0].Groups[1].Value
+    if (!(Test-Path -LiteralPath $wails) -or (go version -m -json $wails | ConvertFrom-Json).Main.Version -ne $wailsVersion) {
+        Invoke-BuildTool go @('install', "github.com/wailsapp/wails/v3/cmd/wails3@$wailsVersion")
+    }
+    if ($Action -eq 'dev') {
+        Invoke-BuildTool $wails @('dev','-port','9245')
+        return
+    }
+    $arch = go env GOARCH
+    if ($arch -ne 'amd64') { throw 'This build targets Windows x64.' }
+    $version = (Get-Content -Raw 'build/windows/info.json' | ConvertFrom-Json).info.'0409'.ProductVersion
+    $lock = (Get-FileHash -LiteralPath 'frontend/package-lock.json').Hash
+    $stamp = 'frontend/node_modules/.termigo-lock'
+    if (!(Test-Path $stamp) -or !(Test-Path 'frontend/node_modules/.bin/vite.cmd') -or !(Test-Path 'frontend/node_modules/@jsquash/oxipng') -or (Get-Content $stamp -Raw).Trim() -ne $lock) {
+        Invoke-BuildTool npm.cmd @('ci','--prefix','frontend','--no-audit','--no-fund')
+        Set-Content -LiteralPath $stamp -Value $lock -Encoding ASCII
+    }
+    if ($Action -eq 'icons') {
+        Invoke-BuildTool go @('run','./build/icons','-force')
+        return
+    }
+    Invoke-BuildTool go @('run','./build/icons')
+    Invoke-BuildTool $wails @('generate','bindings','-ts','-i','./cmd/termigo')
+    Invoke-BuildTool $wails @('generate','syso','-arch',$arch,'-icon','build/windows/icon.ico','-info','build/windows/info.json','-manifest','build/windows/termigo.exe.manifest','-out',"cmd/termigo/termigo_windows_$arch.syso")
+    if ($Action -eq 'dev-build') {
+        Invoke-BuildTool go @('build','-buildvcs=false','-ldflags','-H windowsgui','-o','bin/dev/Termigo.exe','./cmd/termigo')
+        return
+    }
+    Invoke-BuildTool npm.cmd @('run','build','--prefix','frontend')
+    if ($Action -in @('test','package')) {
+        Invoke-BuildTool go @('vet','./...')
+        Invoke-BuildTool go @('test','-count=1','-timeout','60s','./...')
+        if ($Action -eq 'test') { return }
+    }
+    $app = Join-Path $PSScriptRoot 'bin/Termigo.exe'
+    $flags = "-s -w -H windowsgui -X github.com/kannafay/termigo/internal/config.version=$version"
+    Invoke-BuildTool go @('build','-trimpath','-tags','production','-buildvcs=false','-ldflags',$flags,'-o',$app,'./cmd/termigo')
+    Write-Output "Built $app"
+    if ($Action -eq 'run') {
+        Start-Process -FilePath $app -WindowStyle Normal
+    }
+    if ($Action -eq 'package') {
+        $prefix = "Termigo-$version-windows-$arch"
+        $marker = Join-Path $env:GOBIN 'portable.flag'
+        Set-Content -LiteralPath $marker -Value 'Termigo portable' -Encoding ASCII
+        Compress-Archive -LiteralPath $app,$marker -DestinationPath "bin/$prefix-portable.zip" -Force
+        $nsis=Join-Path $env:GOBIN 'nsis/nsis-3.13/makensis.exe'
+        if (!(Test-Path $nsis)) {
+            $nsis = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source
+            if (!$nsis) { $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe' }
+        }
+        if (!(Test-Path $nsis)) { throw 'NSIS 3 is required to build the Windows installer. The portable ZIP is ready.' }
+        Invoke-BuildTool $nsis @('/V2',"/DVERSION=$version","/DPREFIX=$prefix",'build/windows/installer.nsi')
+        Write-Output "Packaged bin/$prefix-portable.zip and bin/$prefix-setup.exe"
+    }
+} finally {
+    $env:GOBIN=$oldBin
+    $env:CGO_ENABLED=$oldCgo
+    Pop-Location
+}
