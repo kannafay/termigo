@@ -54,7 +54,7 @@ defineExpose({ focus: () => quick.value?.focus() })
           <path d="M152 141q0 7-7 8 7 1 7 8 1-7 8-8-7-1-8-8" fill="#7cdde1" />
           <circle cx="433" cy="63" r="3" fill="#70c2eb" />
         </svg>
-        <img src="/icons/512/termigo.png" alt="" draggable="false" />
+        <img src="/termigo.png" alt="" draggable="false" />
       </div>
       <h1>快速连接</h1>
       <form class="quick" @submit.prevent="connect">

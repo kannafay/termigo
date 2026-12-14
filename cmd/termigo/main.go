@@ -30,13 +30,20 @@ func main() {
 
 	hosts := host.New(profile.Directory)
 	sessions := session.New(hosts, profile.Directory)
+	icons, err := frontend.LoadIcons()
+	if err != nil {
+		log.Printf("加载应用图标失败: %v", err)
+	}
 	var window *application.WebviewWindow
 	key := sha256.Sum256([]byte(strings.ToLower(profile.Directory)))
 	app := application.New(application.Options{
 		Name:        "Termigo",
 		Description: "Termigo SSH Client",
 		Windows:     application.WindowsOptions{WebviewUserDataPath: filepath.Join(profile.Directory, "WebView2")},
-		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(frontend.Assets)},
+		Assets: application.AssetOptions{
+			Handler:    application.AssetFileServerFS(frontend.Assets),
+			Middleware: icons.Middleware,
+		},
 		Services: []application.Service{
 			application.NewService(config.New(profile)),
 			application.NewService(hosts),
@@ -59,9 +66,7 @@ func main() {
 		BackgroundColour:           application.NewRGB(24, 26, 34),
 		DefaultContextMenuDisabled: true,
 	})
-	if icon, err := frontend.TrayIcon(); err != nil {
-		log.Printf("加载托盘图标失败: %v", err)
-	} else {
+	if icon := icons[256]; len(icon) > 0 {
 		tray := app.SystemTray.New().SetIcon(icon)
 		tray.SetTooltip("Termigo")
 		tray.OnClick(func() {

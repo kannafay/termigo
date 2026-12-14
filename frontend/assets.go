@@ -7,7 +7,3 @@ import "embed"
 
 //go:embed all:dist
 var Assets embed.FS
-
-func TrayIcon() ([]byte, error) {
-	return Assets.ReadFile("dist/icons/256/termigo.png")
-}

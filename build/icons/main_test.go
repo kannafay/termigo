@@ -28,20 +28,22 @@ func TestVerifyPixelsIncludesTransparentRGB(t *testing.T) {
 	}
 }
 
-func TestBrandAssets(t *testing.T) {
-	read := func(name string) []byte {
-		t.Helper()
-		data, err := os.ReadFile(filepath.Join("../..", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
-	src, err := decode(read(source))
+func TestRejectNonSquareMaster(t *testing.T) {
+	raw, err := encode(image.NewNRGBA(image.Rect(0, 0, 3, 2)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	square, err := prepareMaster(src)
+	if _, err := render(raw); err == nil {
+		t.Fatal("expected a non-square master to be rejected")
+	}
+}
+
+func TestBrandAssets(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("../..", master))
+	if err != nil {
+		t.Fatal(err)
+	}
+	square, err := decode(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,10 +57,16 @@ func TestBrandAssets(t *testing.T) {
 			t.Fatalf("unexpected pixels for %d px image", expected.Bounds().Dx())
 		}
 	}
-	check(read(master), square)
-	check(read(workbench), resize(square, 512))
+	banner, err := os.ReadFile(filepath.Join("../..", workbench))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(banner, resize(square, 512))
 
-	data := read(icon)
+	data, err := os.ReadFile(filepath.Join("../..", icon))
+	if err != nil {
+		t.Fatal(err)
+	}
 	le := binary.LittleEndian
 	if len(data) < 6+19*16 || le.Uint32(data) != 0x10000 || le.Uint16(data[4:]) != 19 {
 		t.Fatal("expected a 19-frame ICO")
