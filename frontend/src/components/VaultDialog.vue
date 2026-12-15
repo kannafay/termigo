@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { shallowRef, useTemplateRef } from 'vue'
+import { shallowRef, useId, useTemplateRef } from 'vue'
 import { LockKeyhole } from 'lucide-vue-next'
 import { Hosts, message } from '../desktop'
 import AppDialog from './ui/AppDialog.vue'
@@ -10,11 +10,20 @@ const password = useTemplateRef('password')
 const repeat = useTemplateRef('repeat')
 const busy = shallowRef(false)
 const error = shallowRef('')
+const errorId = useId()
+const mismatch = shallowRef(false)
 
 async function submit() {
   if (busy.value || !password.value) return
+  mismatch.value = false
+  if (!password.value.value) {
+    error.value = '请输入主密码'
+    password.value.focus()
+    return
+  }
   if (props.create && repeat.value?.value !== password.value.value) {
-    error.value = '两次输入的主密码不一致'
+    mismatch.value = true
+    error.value = repeat.value?.value ? '两次输入的主密码不一致' : '请再次输入主密码'
     repeat.value?.select()
     return
   }
@@ -41,7 +50,7 @@ async function submit() {
     :busy="busy"
     @close="emit('close')"
   >
-    <form class="form" :class="{ setup: create }" autocomplete="off" @submit.prevent.stop="submit">
+    <form novalidate class="form" autocomplete="off" @submit.prevent.stop="submit">
       <label>
         主密码
         <input
@@ -51,6 +60,8 @@ async function submit() {
           data-autofocus
           required
           :placeholder="create ? '至少 8 个字符' : '输入主密码'"
+          :aria-invalid="!!error && !mismatch"
+          :aria-describedby="error && !mismatch ? errorId : undefined"
           :readonly="busy"
           @input="error = ''"
         />
@@ -61,12 +72,15 @@ async function submit() {
           ref="repeat"
           type="password"
           autocomplete="new-password"
+          placeholder="再次输入主密码"
+          :aria-invalid="!!error && mismatch"
+          :aria-describedby="error && mismatch ? errorId : undefined"
           required
           :readonly="busy"
           @input="error = ''"
         />
       </label>
-      <p v-if="error" role="alert" class="warning">{{ error }}</p>
+      <p v-if="error" :id="errorId" role="alert" class="warning">{{ error }}</p>
       <div class="actions">
         <button type="button" class="button" :disabled="busy" @click="emit('close')">取消</button>
         <button class="button primary" type="submit" :disabled="busy">
@@ -76,11 +90,3 @@ async function submit() {
     </form>
   </AppDialog>
 </template>
-
-<style scoped>
-.form label + label,
-.form .warning,
-.setup {
-  margin-top: 14px;
-}
-</style>

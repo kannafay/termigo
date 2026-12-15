@@ -82,7 +82,7 @@ defineExpose({ prepare })
 </script>
 
 <template>
-  <div class="auth">
+  <div class="field">
     <div class="options">
       <span>认证方式</span>
       <button
@@ -111,7 +111,7 @@ defineExpose({ prepare })
           v-model="identityFile"
           placeholder="选择私钥文件或输入完整路径"
           aria-label="私钥文件"
-          :aria-invalid="!!error"
+          :aria-invalid="!!error && !identityFile.trim()"
           spellcheck="false"
           @input="error = ''"
         />
@@ -129,6 +129,7 @@ defineExpose({ prepare })
       type="password"
       autocomplete="new-password"
       :aria-label="auth === 'password' ? 'SSH 密码' : '私钥口令'"
+      :aria-invalid="!!error && auth === 'password'"
       :placeholder="auth === 'password' ? '输入 SSH 密码' : '私钥口令（未加密可留空）'"
       @input="error = ''"
     />
@@ -141,13 +142,6 @@ defineExpose({ prepare })
 </template>
 
 <style scoped>
-.auth {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  min-width: 0;
-  color: var(--label);
-}
 .options,
 .option {
   display: flex;
@@ -168,7 +162,7 @@ code {
   overflow-wrap: anywhere;
 }
 .option {
-  padding: 1px 4px;
+  padding-inline: 4px;
   border-radius: 4px;
   color: var(--accent);
   font-size: 13px;
@@ -187,7 +181,10 @@ code {
 }
 .file {
   position: relative;
-  margin-top: 4px;
+}
+.file,
+.field > input {
+  margin-top: var(--label-gap);
 }
 .file input {
   padding-right: 38px;

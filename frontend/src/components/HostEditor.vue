@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { reactive, shallowRef, useId, useTemplateRef, watch } from 'vue'
-import { Network, Star } from 'lucide-vue-next'
+import { Folder, Network, Star } from 'lucide-vue-next'
 import EndpointFields from './EndpointFields.vue'
 import { Hosts, message, type CredentialEdit, type Host } from '../desktop'
 import HostAuth from './HostAuth.vue'
 import ProxyDialog from './ProxyDialog.vue'
 import VaultDialog from './VaultDialog.vue'
+import AppCombobox from './ui/AppCombobox.vue'
 
 const props = defineProps<{ initial: Host; hosts: Host[]; busy: boolean; groups: string[] }>()
 const emit = defineEmits<{ save: [host: Host, edit: CredentialEdit]; cancel: [] }>()
@@ -80,6 +81,7 @@ async function submit() {
       'save',
       {
         ...form,
+        group: form.group.trim() === '未分组' && !props.groups.includes('未分组') ? '' : form.group.trim(),
         auth: form.auth === 'auto' ? '' : form.auth,
         identityFile: form.auth === 'key' && (!form.hasSecret || edit.action) ? form.identityFile : '',
       },
@@ -99,7 +101,7 @@ async function submit() {
         v-model:port="form.port"
         autofocus
       />
-      <div class="username">
+      <div class="username validated">
         <label>
           用户名
           <input
@@ -129,12 +131,16 @@ async function submit() {
           名称
           <input v-model.trim="form.name" placeholder="默认使用主机地址" maxlength="80" />
         </label>
-        <label>
-          分组
-          <input v-model.trim="form.group" list="groups" placeholder="输入或选择分组" maxlength="40" />
-        </label>
+        <AppCombobox
+          v-model="form.group"
+          label="分组"
+          placeholder="输入或选择分组"
+          empty-label="未分组"
+          :icon="Folder"
+          :items="groups"
+          :maxlength="40"
+        />
       </div>
-      <datalist id="groups"><option v-for="g in groups" :key="g" :value="g" /></datalist>
       <div class="actions">
         <button
           type="button"
@@ -171,25 +177,10 @@ async function submit() {
 </template>
 
 <style scoped>
-.form {
-  display: grid;
-  min-width: 0;
-  gap: 16px;
-}
 .details {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-}
-.username {
-  position: relative;
-}
-.username .warning {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  font-size: 12px;
-  line-height: 16px;
 }
 .option {
   display: flex;
@@ -197,10 +188,9 @@ async function submit() {
   gap: 8px;
   color: var(--muted);
   border-radius: 6px;
-  padding: 6px;
-}
-.favorite {
-  margin-left: -6px;
+  height: var(--control-height);
+  padding-inline: 6px;
+  white-space: nowrap;
 }
 .proxy {
   margin-right: auto;
@@ -213,9 +203,6 @@ async function submit() {
 }
 .favorite[aria-pressed='true'] {
   color: var(--favorite);
-}
-.actions {
-  margin-top: 2px;
 }
 @media (max-height: 540px) {
   .form {
@@ -235,13 +222,6 @@ async function submit() {
     left: auto;
     right: 0;
     white-space: nowrap;
-  }
-  .actions {
-    margin-top: 0;
-    padding-top: 10px;
-  }
-  .form label {
-    gap: 3px;
   }
 }
 </style>

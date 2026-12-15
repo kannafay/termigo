@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useTemplateRef } from 'vue'
+import { computed, shallowRef, useId, useTemplateRef } from 'vue'
 import { Fingerprint, Network } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import type { Host, Login, OpenResult } from '../desktop'
@@ -9,16 +9,26 @@ import VaultDialog from './VaultDialog.vue'
 const { host, prompt } = defineProps<{ host: Host; prompt: OpenResult }>()
 const emit = defineEmits<{ submit: [reply: Login]; close: [] }>()
 const password = useTemplateRef('password')
+const missing = shallowRef(false)
+const errorId = useId()
 const proxy = computed(() => (prompt.jump ?? host).proxy)
 const jumpLogin = computed(() => prompt.step === 'jump')
 const trustJump = computed(() => prompt.step === 'trustJump')
+const secretLabel = computed(() =>
+  jumpLogin.value ? (prompt.jump?.auth === 'key' ? '私钥口令' : '跳板机密码') : '代理密码',
+)
 const endpoint = computed(() => {
   if (prompt.step === 'proxy' && proxy.value)
     return proxy.value.type.toUpperCase() + ' · ' + formatTarget(proxy.value)
   return formatTarget((trustJump.value || jumpLogin.value) && prompt.jump ? prompt.jump : host)
 })
 function submitPassword() {
-  if (!password.value?.value) return
+  if (!password.value?.value) {
+    missing.value = true
+    password.value?.focus()
+    return
+  }
+  missing.value = false
   emit(
     'submit',
     jumpLogin.value ? { jumpSecret: password.value.value } : { proxyPassword: password.value.value },
@@ -39,18 +49,22 @@ function confirm() {
     :description="endpoint"
     @close="emit('close')"
   >
-    <form class="form" autocomplete="off" @submit.prevent="submitPassword">
+    <form novalidate class="form" autocomplete="off" @submit.prevent="submitPassword">
       <label>
-        {{ jumpLogin ? (prompt.jump?.auth === 'key' ? '私钥口令' : '跳板机密码') : '代理密码' }}
+        {{ secretLabel }}
         <input
           ref="password"
           type="password"
           placeholder="仅用于本次连接"
           data-autofocus
           autocomplete="new-password"
+          :aria-invalid="missing"
+          :aria-describedby="missing ? errorId : undefined"
+          @input="missing = false"
           required
         />
       </label>
+      <p v-if="missing" :id="errorId" role="alert" class="warning">请输入{{ secretLabel }}</p>
       <div class="actions">
         <button type="button" class="button" @click="emit('close')">取消</button>
         <button class="button primary" type="submit">连接</button>
@@ -73,10 +87,6 @@ function confirm() {
   </AppDialog>
 </template>
 <style scoped>
-.form,
-.fingerprint {
-  margin-top: 12px;
-}
 .fingerprint {
   display: block;
   font: 13px/1.5 var(--mono);

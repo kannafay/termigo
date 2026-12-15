@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, useTemplateRef, watch, watchPostEffect, type Component } from 'vue'
+import { nextTick, useTemplateRef, watch, type Component } from 'vue'
 import { X } from 'lucide-vue-next'
 import {
   DialogClose,
@@ -32,6 +32,8 @@ watch(
   (open, _, onCleanup) => {
     const opener = document.activeElement
     if (!open || !(opener instanceof HTMLElement)) return
+    // Reopening during the exit animation reuses the mounted focus scope.
+    if (body.value) void nextTick(focusInitial)
     onCleanup(async () => {
       await nextTick()
       const active = document.activeElement
@@ -42,17 +44,22 @@ watch(
   },
 )
 
-watchPostEffect(() => {
+// Wait until Reka pauses the parent dialog's focus trap before focusing a nested form.
+function focusInitial() {
   if (!props.open) return
-  if (props.error) {
-    body.value?.querySelector<HTMLElement>('[role="alert"]')?.focus()
-  } else {
-    const target =
-      body.value?.querySelector<HTMLElement>('[data-autofocus]') ??
-      body.value?.closest<HTMLElement>('[role="dialog"]')
-    target?.focus({ preventScroll: true })
-  }
-})
+  const target =
+    body.value?.querySelector<HTMLElement>('[data-autofocus]') ??
+    body.value?.closest<HTMLElement>('[role="dialog"]')
+  target?.focus({ preventScroll: true })
+}
+
+watch(
+  () => props.error,
+  (error) => {
+    if (props.open && error) body.value?.querySelector<HTMLElement>('[role="alert"][tabindex]')?.focus()
+  },
+  { flush: 'post' },
+)
 
 function requestClose(open: boolean) {
   if (!open && !props.busy) emit('close')
@@ -68,7 +75,7 @@ function requestClose(open: boolean) {
         v-bind="description ? {} : { 'aria-describedby': undefined }"
         :aria-busy="busy"
         :inert="!open"
-        @open-auto-focus.prevent
+        @open-auto-focus.prevent="focusInitial"
       >
         <div class="heading">
           <DialogTitle class="title">
@@ -81,7 +88,11 @@ function requestClose(open: boolean) {
             </DialogClose>
           </AppTooltip>
         </div>
-        <ScrollArea class="dialog-scroll" padding="var(--dialog-padding, 16px 20px 18px)" fade>
+        <ScrollArea
+          class="dialog-scroll"
+          padding="var(--field-gap) var(--dialog-inset) var(--dialog-inset)"
+          fade
+        >
           <div ref="body">
             <DialogDescription v-if="description" class="description">{{ description }}</DialogDescription>
             <slot />
@@ -113,6 +124,9 @@ function requestClose(open: boolean) {
   overflow: clip;
   outline: none;
   --popup-scale: 0.975;
+  --dialog-inset: 24px;
+  --field-gap: 16px;
+  --label-gap: 6px;
 }
 .dialog-scroll {
   --scrollbar-inset: 8px;
@@ -121,18 +135,15 @@ function requestClose(open: boolean) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-inline: 20px;
-  padding-block: 12px;
+  margin-inline: var(--dialog-inset);
+  padding-block: var(--dialog-inset) var(--field-gap);
   border-bottom: 1px solid var(--separator);
-}
-.heading .icon-btn {
-  margin-right: -6px;
 }
 .title {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 16px;
+  gap: 8px;
+  font-size: 17px;
   font-weight: 600;
 }
 .title :deep(svg) {
@@ -142,15 +153,17 @@ function requestClose(open: boolean) {
   color: var(--label);
   overflow-wrap: anywhere;
 }
+.description:has(+ :not(.actions)) {
+  margin-bottom: var(--field-gap);
+}
 .warning {
   margin-top: 12px;
 }
 @media (max-height: 540px) {
-  .dialog-scroll {
-    --dialog-padding: 12px 20px;
-  }
-  .heading {
-    padding-block: 8px;
+  .dialog {
+    --dialog-inset: 16px;
+    --field-gap: 12px;
+    --label-gap: 4px;
   }
 }
 </style>

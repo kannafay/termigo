@@ -80,7 +80,6 @@ function submit() {
 
 <style scoped>
 .group-scroll {
-  margin-top: 8px;
   margin-inline-end: calc(-1 * var(--scrollbar-space));
   max-height: min(200px, 32vh);
 }

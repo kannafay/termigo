@@ -33,7 +33,7 @@ defineExpose({
 </script>
 
 <template>
-  <div class="endpoint">
+  <div class="endpoint validated">
     <label>
       {{ label }}
       <input
@@ -74,20 +74,8 @@ defineExpose({
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--port-width, 92px);
   gap: 12px;
-  position: relative;
-}
-.warning {
-  position: absolute;
-  top: 100%;
-  font-size: 12px;
-  line-height: 16px;
 }
 .port {
   right: 0;
-}
-@media (max-height: 540px) {
-  label {
-    gap: 3px;
-  }
 }
 </style>

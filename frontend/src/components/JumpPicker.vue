@@ -55,7 +55,6 @@ const matches = computed(() => {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  margin-top: 14px;
 }
 .filter {
   position: relative;
@@ -73,6 +72,7 @@ const matches = computed(() => {
 }
 .choices {
   max-height: min(220px, 36vh);
+  margin-inline-end: calc(-1 * var(--scrollbar-space));
 }
 .rows,
 .identity {

@@ -95,7 +95,7 @@ function select(item: Action) {
             />
             <component
               :is="context ? ContextMenuItem : DropdownMenuItem"
-              class="item"
+              class="menu-item"
               :class="{ danger: item.danger }"
               :disabled="item.disabled"
               @select="select(item)"
@@ -121,15 +121,7 @@ function select(item: Action) {
   overflow: clip;
   transform-origin: var(--reka-popper-transform-origin);
   outline: none;
-  --menu-inset: 5px;
   --popup-scale: 0.96;
-}
-.menu-scroll {
-  --menu-padding: var(--menu-inset);
-  --scrollbar-inset: 6px;
-}
-.menu-scroll:has(> .os-scrollbar-vertical.os-scrollbar-visible) {
-  --menu-padding: var(--menu-inset) var(--scrollbar-space) var(--menu-inset) var(--menu-inset);
 }
 .menu-anchor {
   width: 100%;
@@ -149,23 +141,10 @@ function select(item: Action) {
   margin: 4px 8px;
   background: var(--separator);
 }
-.item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 32px;
-  font-size: 13px;
-  padding-inline: 10px;
-  border-radius: 7px;
-  cursor: pointer;
-}
-.item:not(.danger, [data-disabled]) :deep(svg) {
+.menu-item:not(.danger, [data-disabled]) :deep(svg) {
   color: var(--label);
 }
-.item[data-highlighted] {
-  background: var(--item-highlight, #ffffff14);
-}
-.item[data-disabled] {
+.menu-item[data-disabled] {
   color: var(--muted);
   opacity: 0.72;
   cursor: default;
@@ -175,7 +154,7 @@ function select(item: Action) {
   color: var(--error);
 }
 /* A system-tray click is outside the WebView, so it can retain keyboard modality. */
-.standalone .item:hover {
+.standalone .menu-item:hover {
   outline: none;
 }
 </style>

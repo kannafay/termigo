@@ -32,6 +32,7 @@
   --highlight: #383b4b;
   --border: #3d414f;
   --input: #191b24;
+  --field-surface: color-mix(in srgb, var(--input) 78%, transparent);
   --input-border: #414452;
   --search: #2b2d39;
   --search-border: #323543;
@@ -211,20 +212,34 @@ kbd {
   overflow-wrap: anywhere;
   user-select: text;
 }
-.form label {
+.form {
   display: grid;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: var(--field-gap);
+}
+.form label,
+.form .field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--label-gap);
   color: var(--label);
+  font-size: 13px;
+  line-height: 20px;
 }
 .form input {
   width: 100%;
   min-width: 0;
   height: var(--control-height);
   border: 1px solid var(--input-border);
-  background: color-mix(in srgb, var(--input) 78%, transparent);
-  padding: 0 10px;
+  background: var(--field-surface);
+  padding: 0 12px;
   border-radius: var(--control-radius);
   color: var(--ink);
+  font: 14px/1.5 var(--font);
+}
+.form input:enabled:hover:not(:focus, [aria-invalid='true']) {
+  border-color: color-mix(in srgb, var(--input-border) 70%, var(--muted));
 }
 .form input:focus {
   outline: none;
@@ -237,14 +252,50 @@ kbd {
 .form input[aria-invalid='true']:focus {
   box-shadow: 0 0 0 1px var(--error);
 }
+.form .validated {
+  position: relative;
+}
+.form .validated:has(> .warning) {
+  margin-bottom: max(0px, 16px - var(--field-gap));
+}
+.form .validated > .warning {
+  position: absolute;
+  top: 100%;
+  font-size: 12px;
+  line-height: 16px;
+}
 .actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 18px;
+  margin-top: var(--field-gap);
   border-top: 1px solid var(--separator);
-  padding-top: 14px;
+  padding-top: var(--field-gap);
+}
+.form > .actions {
+  margin-top: 0;
+}
+.menu-scroll {
+  --menu-inset: 5px;
+  --menu-padding: var(--menu-inset);
+  --scrollbar-inset: 6px;
+}
+.menu-scroll:has(> .os-scrollbar-vertical.os-scrollbar-visible) {
+  --menu-padding: var(--menu-inset) var(--scrollbar-space) var(--menu-inset) var(--menu-inset);
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 13px;
+  padding-inline: 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.menu-item[data-highlighted] {
+  background: var(--item-highlight, #ffffff14);
 }
 .popup-surface {
   border: 1px solid var(--border);
@@ -269,7 +320,7 @@ kbd {
 }
 @media (prefers-reduced-motion: no-preference) {
   button,
-  [role='menuitem'],
+  .menu-item,
   .tab {
     transition:
       background-color 130ms var(--ease),

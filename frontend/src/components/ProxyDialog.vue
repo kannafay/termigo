@@ -112,12 +112,10 @@ function apply() {
 <style scoped>
 .notice {
   color: var(--muted);
-  margin-top: 16px;
   overflow-wrap: anywhere;
 }
 .fields {
   display: grid;
-  gap: 16px;
-  margin-top: 16px;
+  gap: var(--field-gap);
 }
 </style>
