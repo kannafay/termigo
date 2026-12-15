@@ -20,7 +20,7 @@ const props = defineProps<{
   size: number
   active: boolean
   focused: boolean
-  secondary: boolean
+  skipForwards: boolean
   paneActions: () => Action[]
   autoReconnect: boolean
 }>()
@@ -172,7 +172,7 @@ async function start(automatic = false) {
   try {
     // Confirmations and temporary passwords are never carried into a new login.
     const request: Login = automatic ? {} : { ...login }
-    if (props.secondary && props.host) request.skipForwards = true
+    if (props.skipForwards && props.host) request.skipForwards = true
     if (automatic && lastJump) request.jump = lastJump
     connecting = Sessions.Open(props.host, terminal.cols, terminal.rows, request)
     const result = await connecting

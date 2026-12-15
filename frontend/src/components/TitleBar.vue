@@ -4,6 +4,7 @@ import { Events, System, Window } from '@wailsio/runtime'
 import { Copy, House, Minus, PanelLeft, Plus, Square, SquareTerminal, Terminal, X } from 'lucide-vue-next'
 import type { Tab } from '../composables/useTabs'
 import { useTabActions } from '../composables/useTabActions'
+import { useTabDrag } from '../composables/useTabDrag'
 import { useTabScroll } from '../composables/useTabScroll'
 import { formatTarget } from '../composables/useHosts'
 import ActionMenu from './ui/ActionMenu.vue'
@@ -11,11 +12,19 @@ import AppTooltip from './ui/AppTooltip.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 
 const props = defineProps<{ tabs: Tab[]; active: number; sidebar: boolean }>()
-const emit = defineEmits<{ select: [key: number]; close: [keys: number | number[]]; local: []; toggle: [] }>()
+const emit = defineEmits<{
+  select: [key: number]
+  close: [keys: number | number[]]
+  move: [key: number, index: number]
+  duplicate: [key: number]
+  local: []
+  toggle: []
+}>()
 const { actions, confirming, request, confirmClose } = useTabActions(
   () => props.tabs,
   closeFromMenu,
   (key) => emit('select', key),
+  (key) => emit('duplicate', key),
 )
 const brand = useTemplateRef('brand')
 const folding = shallowRef(false)
@@ -25,6 +34,21 @@ const windowHover = shallowRef(false)
 const maximised = shallowRef(false)
 const maximiseLabel = computed(() => (maximised.value ? '还原' : '最大化'))
 const { onWheel, updateEdges, stop, edge } = useTabScroll(list, track, () => props.active)
+const { dragging, start, update, release, afterDrag } = useTabDrag(
+  list,
+  track,
+  () => props.tabs,
+  (key, index) => emit('move', key, index),
+)
+function moveByKey(event: KeyboardEvent, key: number, to: number) {
+  if (dragging.value || to < 0 || to >= props.tabs.length) return
+  const button = event.currentTarget as HTMLElement
+  emit('move', key, to)
+  void nextTick(() => {
+    button.focus({ preventScroll: true })
+    button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
+}
 const labels = computed(() => {
   const names = new Set<string>()
   const duplicates = new Set<string>()
@@ -137,11 +161,15 @@ watch(labels, measureSessions, { flush: 'post' })
       ref="list"
       aria-label="标签页"
       :style="{ scrollPaddingInline: edge + 'px' }"
-      @wheel="onWheel"
+      @wheel="dragging ? $event.preventDefault() : onWheel($event)"
       @scroll.passive="updateEdges"
       @pointerdown="stop"
+      @pointermove="update"
+      @pointerup="release"
+      @pointercancel="release"
+      @lostpointercapture="release"
     >
-      <div ref="track" class="tab-track">
+      <div ref="track" class="tab-track" :class="{ sorting: dragging }">
         <button
           class="tab home"
           :aria-current="active === 0 ? 'page' : undefined"
@@ -157,6 +185,9 @@ watch(labels, measureSessions, { flush: 'post' })
             :key="tab.key"
             class="tab session"
             :aria-current="active === tab.key ? 'page' : undefined"
+            @pointerdown="start($event, tab.key)"
+            @click.capture="afterDrag"
+            @contextmenu.capture="dragging && $event.preventDefault()"
             @mousedown.middle.prevent
             @auxclick.middle="$emit('close', tab.key)"
           >
@@ -169,8 +200,15 @@ watch(labels, measureSessions, { flush: 'post' })
             >
               <div class="tab-clip">
                 <div class="tab-body">
-                  <AppTooltip :text="tab.tooltip ?? tab.detail" :disabled="open">
-                    <button class="tab-name" :aria-label="tab.detail" @click="$emit('select', tab.key)">
+                  <AppTooltip :text="tab.tooltip ?? tab.detail" :disabled="open || dragging">
+                    <button
+                      class="tab-name"
+                      :aria-label="tab.detail"
+                      @click="$emit('select', tab.key)"
+                      aria-keyshortcuts="Control+Shift+ArrowLeft Control+Shift+ArrowRight"
+                      @keydown.ctrl.shift.left.exact.prevent="moveByKey($event, tab.key, index - 1)"
+                      @keydown.ctrl.shift.right.exact.prevent="moveByKey($event, tab.key, index + 1)"
+                    >
                       <component :is="tab.host ? SquareTerminal : Terminal" />
                       <span class="truncate">
                         {{ tab.label }}
@@ -180,7 +218,7 @@ watch(labels, measureSessions, { flush: 'post' })
                       </span>
                     </button>
                   </AppTooltip>
-                  <AppTooltip text="关闭会话" :disabled="open">
+                  <AppTooltip text="关闭会话" :disabled="open || dragging">
                     <button
                       class="icon-btn"
                       :aria-label="'关闭 ' + tab.detail"
@@ -358,6 +396,15 @@ nav[data-overflow] {
 }
 .session {
   width: var(--session-width, 0px);
+  touch-action: none;
+}
+.session[data-dragging] {
+  z-index: 2;
+  background: var(--bar);
+  box-shadow: var(--menu-shadow);
+}
+.session[data-dragging] :is(.tab-name, .tab-clip) {
+  cursor: grabbing;
 }
 /* Clip the label as the tab grows, leaving the lower corners outside the clip. */
 .tab-clip {
@@ -506,6 +553,9 @@ nav[data-overflow] {
   }
   .session[inert] {
     --tab-duration: 180ms;
+  }
+  .sorting .session:not([data-dragging]) {
+    transition: translate 135ms var(--focus-ease);
   }
   .session[inert] > .tab-surface {
     transition: opacity var(--tab-motion);

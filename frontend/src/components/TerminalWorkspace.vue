@@ -11,6 +11,7 @@ const props = defineProps<{
   host: Host | null
   size: number
   active: boolean
+  skipForwards: boolean
   autoReconnect: boolean
 }>()
 const emit = defineEmits<{ close: [] }>()
@@ -53,7 +54,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
       :size="size"
       :active="active"
       :focused="layout.current === pane.key"
-      :secondary="pane.key !== 0"
+      :skip-forwards="skipForwards || pane.key !== 0"
       :pane-actions="() => splitActions(layout, pane.key)"
       :auto-reconnect="autoReconnect"
       :class="{ selected: layout.current === pane.key && layout.geometry.panes.length > 1 }"

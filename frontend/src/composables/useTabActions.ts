@@ -1,5 +1,5 @@
 import { shallowRef } from 'vue'
-import { ArrowRightToLine, Columns2, FoldHorizontal, ListX, Rows2, X } from 'lucide-vue-next'
+import { ArrowRightToLine, Columns2, CopyPlus, FoldHorizontal, ListX, Rows2, X } from 'lucide-vue-next'
 import type { Tab } from './useTabs'
 import type { Axis, PaneLayout } from '../terminal/layout'
 
@@ -24,6 +24,7 @@ export function useTabActions(
   tabs: () => Tab[],
   close: (keys: number | number[]) => void,
   select: (key: number) => void,
+  duplicate: (key: number) => void,
 ) {
   const confirming = shallowRef(false)
   const request = shallowRef({ title: '', description: '', keys: [] as number[] })
@@ -54,6 +55,7 @@ export function useTabActions(
     }
 
     return [
+      { label: '复制会话', icon: CopyPlus, run: () => duplicate(key) },
       ...splitActions(layout, layout.current, () => select(key)),
       { label: '关闭', icon: X, separatorBefore: true, run: () => close(key) },
       {

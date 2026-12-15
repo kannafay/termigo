@@ -27,7 +27,7 @@ import { Config, message, type CredentialEdit, type Host, type Profile } from '.
 
 type Modal = 'editor' | 'group' | 'delete' | 'settings'
 const TerminalWorkspace = defineAsyncComponent(() => import('./components/TerminalWorkspace.vue'))
-const { active, tabs, open, close } = useTabs()
+const { active, tabs, workspaces, open, close, duplicate, move } = useTabs()
 const { hosts, load, save, remove, groups, createGroup, removeEmptyGroup, busy, error, loadError } =
   useHosts()
 const home = useTemplateRef('home')
@@ -169,6 +169,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
       :sidebar="sidebar"
       @select="selectTab"
       @local="open(null)"
+      @duplicate="duplicate"
+      @move="move"
       @close="close"
       @toggle="sidebar = !sidebar"
     />
@@ -212,11 +214,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
           @create="show('editor', $event)"
         />
         <TerminalWorkspace
-          v-for="tab in tabs"
+          v-for="tab in workspaces"
           ref="panes"
           :layout="tab.layout"
           :key="tab.key"
           :host="tab.host"
+          :skip-forwards="tab.skipForwards"
           :auto-reconnect="autoReconnect"
           :size="fontSize"
           :active="active === tab.key"
