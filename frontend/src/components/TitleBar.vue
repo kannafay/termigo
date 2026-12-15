@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { Window } from '@wailsio/runtime'
-import { House, Minus, PanelLeft, Plus, Square, SquareTerminal, Terminal, X } from 'lucide-vue-next'
+import { Events, System, Window } from '@wailsio/runtime'
+import { Copy, House, Minus, PanelLeft, Plus, Square, SquareTerminal, Terminal, X } from 'lucide-vue-next'
 import type { Tab } from '../composables/useTabs'
 import { useTabActions } from '../composables/useTabActions'
 import { useTabScroll } from '../composables/useTabScroll'
@@ -16,6 +16,8 @@ const { actions, confirming, request, confirmClose } = useTabActions(() => props
 const list = useTemplateRef('list')
 const track = useTemplateRef('track')
 const windowHover = shallowRef(false)
+const maximised = shallowRef(false)
+const maximiseLabel = computed(() => (maximised.value ? '还原' : '最大化'))
 const { onWheel, updateEdges, stop, edge } = useTabScroll(list, track, () => props.active)
 const labels = computed(() => {
   const names = new Set<string>()
@@ -58,20 +60,34 @@ function measureSessions() {
     tab.style.setProperty('--session-width', `${width}px`)
   }
 }
+// Native caption clicks stay in Windows. Older WebViews still deliver them to the DOM.
+function onTitleDoubleClick(event: MouseEvent) {
+  if (!System.IsDesktop() || event.defaultPrevented || !(event.target instanceof Element)) return
+  if (getComputedStyle(event.target).getPropertyValue('--wails-draggable').trim() === 'drag') {
+    void Window.ToggleMaximise()
+  }
+}
 // The WebView can keep :hover when it is hidden before the pointer leaves.
 function clearWindowHover() {
   windowHover.value = false
 }
-onMounted(() => {
+const stopMaximise = Events.On(Events.Types.Common.WindowMaximise, () => (maximised.value = true))
+const stopRestore = Events.On(Events.Types.Common.WindowRestore, () => (maximised.value = false))
+onMounted(async () => {
   measureSessions()
   window.addEventListener('blur', clearWindowHover)
+  if (System.IsDesktop()) maximised.value = await Window.IsMaximised()
 })
-onBeforeUnmount(() => window.removeEventListener('blur', clearWindowHover))
+onBeforeUnmount(() => {
+  stopMaximise()
+  stopRestore()
+  window.removeEventListener('blur', clearWindowHover)
+})
 watch(labels, measureSessions, { flush: 'post' })
 </script>
 
 <template>
-  <header class="titlebar">
+  <header class="titlebar" @dblclick.left="onTitleDoubleClick">
     <div class="brand" :class="{ compact: !sidebar }">
       <picture class="logo">
         <source media="(min-resolution: 1.75dppx)" :srcset="iconURL(256)" />
@@ -167,8 +183,11 @@ watch(labels, measureSessions, { flush: 'post' })
       <AppTooltip text="最小化">
         <button aria-label="最小化" @click="Window.Minimise()"><Minus :size="16" /></button>
       </AppTooltip>
-      <AppTooltip text="最大化 / 还原">
-        <button aria-label="最大化 / 还原" @click="Window.ToggleMaximise()"><Square :size="13" /></button>
+      <AppTooltip :text="maximiseLabel">
+        <button :aria-label="maximiseLabel" @click="Window.ToggleMaximise()">
+          <Copy v-if="maximised" class="restore" :size="14" />
+          <Square v-else :size="13" />
+        </button>
       </AppTooltip>
       <AppTooltip text="隐藏到系统托盘">
         <button aria-label="隐藏到系统托盘" @click="Window.Close()"><X :size="17" /></button>
@@ -205,10 +224,16 @@ nav,
   height: 48px;
   background: var(--bar);
   --wails-draggable: drag;
+  /* WebView2 needs the literal value here to register a native caption. */
+  app-region: drag;
+}
+.titlebar :is(nav, button) {
+  app-region: no-drag;
 }
 /* Keep one complete session tab accessible even with the widest sidebar. */
 .drag-space {
   flex: 1;
+  align-self: stretch;
   min-width: clamp(0px, var(--available) - 390px, 35px);
 }
 .brand {
@@ -388,6 +413,9 @@ nav[data-overflow] {
   place-items: center;
   width: clamp(32px, (var(--available) - 244px) / 3, 46px);
   height: 100%;
+}
+.restore {
+  scale: -1 1;
 }
 .window-buttons:not(.hover-enabled) button {
   transition: none;

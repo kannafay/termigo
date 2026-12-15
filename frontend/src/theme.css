@@ -243,6 +243,10 @@ kbd {
   gap: 8px;
   margin-top: 24px;
 }
+/* Portalled menus and dialogs can cover the native title bar. */
+.popup {
+  app-region: no-drag;
+}
 .popup[data-state='closed'] {
   pointer-events: none !important;
 }

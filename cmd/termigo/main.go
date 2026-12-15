@@ -66,6 +66,7 @@ func main() {
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Termigo", URL: "/", Width: 1160, Height: 740, MinWidth: 780, MinHeight: 500,
 		Frameless:                  true,
+		Windows:                    application.WindowsWindow{NonClientRegionSupport: true},
 		BackgroundColour:           application.NewRGB(24, 26, 34),
 		DefaultContextMenuDisabled: true,
 	})
