@@ -1,10 +1,12 @@
 import { shallowRef } from 'vue'
 import type { Host } from '../desktop'
+import { createPaneLayout, type PaneLayout } from '../terminal/layout'
 
 export type Tab = {
   key: number
   host: Host | null
   title: string
+  layout: PaneLayout
 }
 
 export function useTabs() {
@@ -14,7 +16,7 @@ export function useTabs() {
 
   function open(host: Host | null) {
     const key = next++
-    tabs.value = [...tabs.value, { key, host, title: host?.name || 'PowerShell' }]
+    tabs.value = [...tabs.value, { key, host, title: host?.name || 'PowerShell', layout: createPaneLayout() }]
     active.value = key
   }
 

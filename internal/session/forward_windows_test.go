@@ -169,6 +169,15 @@ func TestSSHForwards(t *testing.T) {
 			if peer.conn == nil {
 				t.Fatal("failed to start peer")
 			}
+			// A second pane must open independently while both ports are in use.
+			second := make(chan forwardingPeer, 1)
+			go serveForwardPeer(server, config, 0, second)
+			pane, err := s.Open(t.Context(), &list[0], 80, 24, Login{SkipForwards: true})
+			if err != nil || pane.ID == "" || pane.ID == r.ID {
+				t.Fatalf("open split pane: %+v %v", pane, err)
+			}
+			readUntil(t, s, pane.ID, "FORWARD-READY")
+			s.Close(pane.ID)
 			testLocalChannel(t, local.Addr().String(), peer.channels)
 			testRemoteChannel(t, peer.conn, port, app)
 			// Leave one channel open to check that tab close interrupts active I/O.

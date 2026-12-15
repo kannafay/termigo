@@ -1,4 +1,4 @@
-// Package session connects one desktop tab to one pseudo-terminal.
+// Package session connects each terminal pane to its own pseudo-terminal.
 package session
 
 import (
@@ -123,6 +123,7 @@ func (s *Service) command(target *host.Host, localPort int) (string, []string, e
 }
 
 type Login struct {
+	SkipForwards  bool       `json:"skipForwards,omitempty"`
 	Confirmed     string     `json:"confirmed,omitempty"`
 	ProxyPassword string     `json:"proxyPassword,omitempty"`
 	Jump          *host.Host `json:"jump,omitempty"`
@@ -143,6 +144,14 @@ func (s *Service) Open(ctx context.Context, target *host.Host, cols, rows int, l
 	h, err := s.resolve(target)
 	if err != nil {
 		return OpenResult{}, err
+	}
+	// Only the original pane owns the listeners. Validate the full saved route
+	// first and keep this option out of the jump host's login challenge.
+	if login.SkipForwards {
+		if h != nil {
+			h.Forwards = nil
+		}
+		login.SkipForwards = false
 	}
 	jump, err := s.resolveJump(h, login)
 	if err != nil {

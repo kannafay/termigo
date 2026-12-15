@@ -26,7 +26,7 @@ import { useTabs } from './composables/useTabs'
 import { Config, message, type CredentialEdit, type Host, type Profile } from './desktop'
 
 type Modal = 'editor' | 'group' | 'delete' | 'settings'
-const TerminalPane = defineAsyncComponent(() => import('./components/TerminalPane.vue'))
+const TerminalWorkspace = defineAsyncComponent(() => import('./components/TerminalWorkspace.vue'))
 const { active, tabs, open, close } = useTabs()
 const { hosts, load, save, remove, groups, createGroup, removeEmptyGroup, busy, error, loadError } =
   useHosts()
@@ -211,10 +211,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
           @local="open(null)"
           @create="show('editor', $event)"
         />
-        <TerminalPane
+        <TerminalWorkspace
           v-for="tab in tabs"
           ref="panes"
-          :inert="active !== tab.key"
+          :layout="tab.layout"
           :key="tab.key"
           :host="tab.host"
           :auto-reconnect="autoReconnect"

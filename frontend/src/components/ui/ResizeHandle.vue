@@ -5,9 +5,13 @@ import AppTooltip from './AppTooltip.vue'
 import AppTooltipProvider from './AppTooltipProvider.vue'
 
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{ size: number; min: number; max: number }>()
+const props = defineProps<{ size: number; min: number; max: number; split?: 'x' | 'y' }>()
 const emit = defineEmits<{ preview: [size?: number]; change: [size?: number] }>()
-const drag = shallowRef<{ id: number; handle: HTMLElement; x: number; size: number }>()
+const drag = shallowRef<{ id: number; handle: HTMLElement; origin: number; size: number }>()
+
+function coordinate(event: PointerEvent) {
+  return props.split === 'y' ? event.clientY : event.clientX
+}
 
 function clamp(size: number) {
   return Math.min(props.max, Math.max(props.min, Math.round(size)))
@@ -19,7 +23,7 @@ function start(event: PointerEvent) {
   event.preventDefault()
   const handle = event.currentTarget as HTMLElement
   handle.setPointerCapture(event.pointerId)
-  drag.value = { id: event.pointerId, handle, x: event.clientX, size: props.size }
+  drag.value = { id: event.pointerId, handle, origin: coordinate(event), size: props.size }
   window.addEventListener('blur', cancel)
   window.addEventListener('keydown', escape, true)
 }
@@ -27,7 +31,7 @@ function start(event: PointerEvent) {
 function resize(event: PointerEvent) {
   const start = drag.value
   if (!start || event.pointerId !== start.id) return
-  const size = clamp(start.size + event.clientX - start.x)
+  const size = clamp(start.size + coordinate(event) - start.origin)
   const moved = size !== Math.round(start.size)
   if (event.type === 'pointermove') {
     emit('preview', moved ? size : undefined)
@@ -57,10 +61,10 @@ function onKey(event: KeyboardEvent) {
   if (drag.value || event.ctrlKey || event.altKey || event.metaKey) return
   const step = event.shiftKey ? 1 : 8
   switch (event.key) {
-    case 'ArrowLeft':
+    case props.split === 'y' ? 'ArrowUp' : 'ArrowLeft':
       emit('change', clamp(props.size - step))
       break
-    case 'ArrowRight':
+    case props.split === 'y' ? 'ArrowDown' : 'ArrowRight':
       emit('change', clamp(props.size + step))
       break
     case 'Home':
@@ -84,11 +88,16 @@ onBeforeUnmount(cancel)
 <template>
   <!-- Crossing the divider from another tooltip must not skip the delay. -->
   <AppTooltipProvider :delay-duration="500" :skip-delay-duration="0">
-    <AppTooltip text="拖动调整宽度，双击恢复默认" side="right" :disabled="!!drag">
+    <AppTooltip
+      :text="split ? '拖动调整大小，双击均分' : '拖动调整宽度，双击恢复默认'"
+      :side="split === 'y' ? 'bottom' : 'right'"
+      :disabled="!!drag"
+    >
       <Separator
         v-bind="$attrs"
         class="resize-handle"
-        orientation="vertical"
+        :orientation="split === 'y' ? 'horizontal' : 'vertical'"
+        :data-split="split"
         tabindex="0"
         :aria-valuemin="min"
         :aria-valuemax="max"
@@ -127,6 +136,28 @@ onBeforeUnmount(cancel)
   background: var(--accent);
   opacity: 0;
 }
+.resize-handle[data-split] {
+  position: absolute;
+  margin: 0;
+}
+.resize-handle[data-split]::before {
+  inset: 0 auto 0 50%;
+  width: 1px;
+  background: var(--border);
+  opacity: 1;
+}
+.resize-handle[data-split='y'] {
+  cursor: row-resize;
+}
+.resize-handle[data-split='y']::before {
+  inset: 50% 0 auto;
+  width: auto;
+  height: 1px;
+}
+.resize-handle[data-split]:is(:hover, :focus-visible, [data-dragging])::before {
+  background: var(--accent);
+  opacity: 1;
+}
 .resize-handle[data-state='delayed-open']::before {
   opacity: 0.55;
 }
@@ -136,7 +167,9 @@ onBeforeUnmount(cancel)
 }
 @media (prefers-reduced-motion: no-preference) {
   .resize-handle::before {
-    transition: opacity 120ms var(--ease);
+    transition:
+      opacity 120ms var(--ease),
+      background-color 120ms var(--ease);
   }
 }
 </style>

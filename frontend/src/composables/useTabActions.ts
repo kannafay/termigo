@@ -1,15 +1,32 @@
 import { shallowRef } from 'vue'
-import { ArrowRightToLine, FoldHorizontal, ListX, X } from 'lucide-vue-next'
+import { ArrowRightToLine, Columns2, FoldHorizontal, ListX, Rows2, X } from 'lucide-vue-next'
 import type { Tab } from './useTabs'
+import type { Axis, PaneLayout } from '../terminal/layout'
 
 type Scope = 'others' | 'right' | 'all'
 const titles = { others: '关闭其他', right: '关闭右边', all: '全部关闭' }
 
-export function useTabActions(tabs: () => Tab[], close: (keys: number | number[]) => void) {
+export function splitActions(layout: PaneLayout, select: () => void, key = layout.current) {
+  function split(axis: Axis) {
+    select()
+    layout.split(axis, key)
+  }
+  return [
+    { label: '向右分屏', icon: Columns2, disabled: !layout.canSplit('x', key), run: () => split('x') },
+    { label: '向下分屏', icon: Rows2, disabled: !layout.canSplit('y', key), run: () => split('y') },
+  ]
+}
+
+export function useTabActions(
+  tabs: () => Tab[],
+  close: (keys: number | number[]) => void,
+  select: (key: number) => void,
+) {
   const confirming = shallowRef(false)
   const request = shallowRef({ title: '', description: '', keys: [] as number[] })
 
   function actions(key: number, label: string, index: number) {
+    const layout = tabs()[index]!.layout
     const prepare = (scope: Scope) => {
       const current = tabs()
       const target = current.findIndex((tab) => tab.key === key)
@@ -19,17 +36,25 @@ export function useTabActions(tabs: () => Tab[], close: (keys: number | number[]
         .filter((tab, i) => scope === 'all' || (scope === 'right' ? i > target : tab.key !== key))
         .map((tab) => tab.key)
       if (!keys.length) return
+      const total = current.reduce(
+        (n, tab) => n + (keys.includes(tab.key) ? tab.layout.geometry.panes.length : 0),
+        0,
+      )
       const descriptions = {
-        others: `保留「${label}」，关闭其他 ${keys.length} 个会话？`,
-        right: `关闭「${label}」右边的 ${keys.length} 个会话？`,
-        all: `关闭全部 ${keys.length} 个会话？`,
+        others: `保留「${label}」，关闭其他 ${total} 个会话？`,
+        right: `关闭「${label}」右边的 ${total} 个会话？`,
+        all: `关闭全部 ${total} 个会话？`,
       }
       request.value = { title: titles[scope], description: descriptions[scope], keys }
       confirming.value = true
     }
 
     return [
-      { label: '关闭', icon: X, run: () => close(key) },
+      ...splitActions(layout, () => select(key)),
+      ...(layout.geometry.panes.length > 1
+        ? [{ label: '关闭当前分屏', icon: X, run: () => layout.close(layout.current) }]
+        : []),
+      { label: '关闭', icon: X, separatorBefore: true, run: () => close(key) },
       {
         label: titles.others,
         icon: FoldHorizontal,

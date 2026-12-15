@@ -12,7 +12,14 @@ import AppTooltip from './ui/AppTooltip.vue'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
-const props = defineProps<{ host: Host | null; size: number; active: boolean; autoReconnect: boolean }>()
+const props = defineProps<{
+  host: Host | null
+  size: number
+  active: boolean
+  focused: boolean
+  secondary: boolean
+  autoReconnect: boolean
+}>()
 defineEmits<{ close: [] }>()
 const surface = useTemplateRef('surface')
 const ended = shallowRef('')
@@ -74,7 +81,8 @@ async function resize() {
   }
 }
 function focusActivePane() {
-  if (!disposed && props.active && surface.value?.clientWidth) terminal.focus()
+  if (!disposed && props.active && props.focused && !prompt.value && surface.value?.clientWidth)
+    terminal.focus()
 }
 defineExpose({ focus: focusActivePane })
 function fail(error: unknown) {
@@ -133,7 +141,8 @@ async function start(automatic = false) {
   const origin = document.activeElement
   try {
     // Confirmations and temporary passwords are never carried into a new login.
-    const request: Login = automatic ? {} : login
+    const request: Login = automatic ? {} : { ...login }
+    if (props.secondary && props.host) request.skipForwards = true
     if (automatic && lastJump) request.jump = lastJump
     connecting = Sessions.Open(props.host, terminal.cols, terminal.rows, request)
     const result = await connecting
@@ -220,6 +229,7 @@ onMounted(() => {
   bindTerminalInput(terminal, { session: () => id, send, warn })
   observer = new ResizeObserver(scheduleResize)
   observer.observe(surface.value!)
+  focusActivePane()
   void start()
 })
 watch(
@@ -229,7 +239,13 @@ watch(
     if (!active) return
     // Fit the incoming tab before its first paint. Only live drags need coalescing.
     void resize()
-    focusActivePane()
+  },
+  { flush: 'post' },
+)
+watch(
+  () => props.active && props.focused,
+  (focused) => {
+    if (focused) focusActivePane()
   },
   { flush: 'post' },
 )
@@ -253,7 +269,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="pane">
+  <div class="pane" @mousedown.left.self.prevent="focusActivePane">
     <div ref="surface" class="surface" />
     <div v-if="warning" class="pane-warning warning" role="status">{{ warning }}</div>
     <div v-if="ended || pending" class="ended" role="status">
@@ -272,7 +288,7 @@ onBeforeUnmount(() => {
       </AppTooltip>
     </div>
     <SessionLogin
-      v-if="active && host && prompt"
+      v-if="active && focused && host && prompt"
       :host="host"
       :prompt="prompt"
       @submit="resume"
@@ -284,15 +300,12 @@ onBeforeUnmount(() => {
 <style scoped>
 .pane {
   position: absolute;
-  inset: 0;
   display: flex;
   flex-direction: column;
+  overflow: clip;
+  container-type: inline-size;
   /* FitAddon already leaves space at the right edge for the floating thumb. */
   padding: 18px 0 10px 21px;
-}
-/* Keep the terminal grid measurable when the tab is in the background. */
-.pane[inert] {
-  visibility: hidden;
 }
 .surface {
   flex: 1;
@@ -326,5 +339,21 @@ onBeforeUnmount(() => {
   max-height: 6em;
   overflow-wrap: anywhere;
   user-select: text;
+}
+@container (width < 360px) {
+  .ended {
+    flex-wrap: wrap;
+    padding: 6px;
+    gap: 4px;
+  }
+  .reason {
+    flex-basis: 100%;
+    max-height: 3em;
+  }
+  .ended .button {
+    padding-inline: 6px;
+    min-width: 0;
+    font-size: 12px;
+  }
 }
 </style>

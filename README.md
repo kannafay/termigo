@@ -21,6 +21,8 @@ Termigo 是一款面向 Windows 的 SSH 桌面客户端，提供安装版和便�
 
 在终端中选中文字后按 `Ctrl+C` 复制。没有选区时，`Ctrl+C` 仍可中断命令。`Ctrl+V` 粘贴，`Ctrl+Shift+A` 全选终端文本。
 
+右键会话标签，选择「向右分屏」或「向下分屏」，在同一标签内打开独立的本地终端或连接同一主机。拖动分隔线调整大小，双击均分。选择「关闭当前分屏」只结束当前会话，关闭标签会结束其中所有会话。SSH 端口转发由初始会话持有，关闭它会释放端口。
+
 ## SSH 认证
 
 首次连接前请向管理员核对服务器指纹。Termigo 在数据目录的 `known_hosts` 中记录已信任的主机，不读取个人 SSH 配置。
@@ -80,7 +82,7 @@ HTTP 使用 [CONNECT](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6)
 | --- | --- |
 | `.\build.ps1 dev` | 启动或复用同一个开发窗口，Vue 和样式改动在原窗口热更新，数据保存在 `bin/dev/data` |
 | `.\build.ps1 run` | 构建并启动标准版 |
-| `.\build.ps1 test` | 前端类型检查与构建、Go 静态检查和测试 |
+| `.\build.ps1 test` | 前端类型检查、构建和分屏测试，Go 静态检查和测试 |
 | `.\build.ps1 icons` | 强制重新生成图标，无损压缩并逐像素验证 RGBA |
 | `.\build.ps1 build` | 生成 `bin/Termigo.exe` |
 | `.\build.ps1 package` | 测试并输出便携 ZIP 和安装程序，需要 NSIS 3 |

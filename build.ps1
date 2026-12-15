@@ -66,6 +66,7 @@ try {
     }
     Invoke-BuildTool npm.cmd @('run','build','--prefix','frontend')
     if ($Action -in @('test','package')) {
+        Invoke-BuildTool node @('--test','frontend/scripts/terminal-layout.test.mjs')
         Invoke-BuildTool go @('vet','-tags=integration','./...')
         Invoke-BuildTool go @('test','-tags=integration','-count=1','-timeout','60s','./...')
         if ($Action -eq 'test') { return }

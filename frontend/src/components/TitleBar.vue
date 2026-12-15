@@ -12,7 +12,11 @@ import ConfirmDialog from './ui/ConfirmDialog.vue'
 
 const props = defineProps<{ tabs: Tab[]; active: number; sidebar: boolean }>()
 const emit = defineEmits<{ select: [key: number]; close: [keys: number | number[]]; local: []; toggle: [] }>()
-const { actions, confirming, request, confirmClose } = useTabActions(() => props.tabs, closeFromMenu)
+const { actions, confirming, request, confirmClose } = useTabActions(
+  () => props.tabs,
+  closeFromMenu,
+  (key) => emit('select', key),
+)
 const brand = useTemplateRef('brand')
 const folding = shallowRef(false)
 const list = useTemplateRef('list')
