@@ -58,7 +58,7 @@ func (s *Service) resolve(target *host.Host) (*host.Host, error) {
 	}
 	if saved.Address != h.Address || saved.Port != h.Port || saved.User != h.User || saved.Auth != h.Auth ||
 		saved.HasSecret != h.HasSecret || saved.KeyFingerprint != h.KeyFingerprint ||
-		saved.IdentityFile != h.IdentityFile || saved.Proxy != h.Proxy {
+		saved.IdentityFile != h.IdentityFile || saved.Proxy != h.Proxy || saved.JumpID != h.JumpID {
 		return nil, errors.New("主机信息已更改，请从主机库重新打开")
 	}
 	return &saved, nil
@@ -99,7 +99,7 @@ func (s *Service) command(target *host.Host, localPort int) (string, []string, e
 			"-o", "IdentitiesOnly=yes", "-i", h.IdentityFile,
 		)
 	}
-	if h.Proxy.Type != "" {
+	if h.Proxy.Type != "" || h.JumpID != "" {
 		if localPort == 0 {
 			return "", nil, errors.New("代理通道尚未就绪")
 		}
@@ -112,15 +112,18 @@ func (s *Service) command(target *host.Host, localPort int) (string, []string, e
 }
 
 type Login struct {
-	Confirmed     string `json:"confirmed,omitempty"`
-	ProxyPassword string `json:"proxyPassword,omitempty"`
+	Confirmed     string     `json:"confirmed,omitempty"`
+	ProxyPassword string     `json:"proxyPassword,omitempty"`
+	Jump          *host.Host `json:"jump,omitempty"`
+	JumpSecret    string     `json:"jumpSecret,omitempty"`
+	JumpConfirmed string     `json:"jumpConfirmed,omitempty"`
 }
 
 type OpenResult struct {
-	ID          string `json:"id"`
-	Locked      bool   `json:"locked"`
-	ProxyLogin  bool   `json:"proxyLogin"`
-	Fingerprint string `json:"fingerprint"`
+	ID          string     `json:"id"`
+	Step        string     `json:"step"`
+	Jump        *host.Host `json:"jump,omitempty"`
+	Fingerprint string     `json:"fingerprint"`
 }
 
 // Open starts a local shell or SSH session. Pending prompts have no live socket.
@@ -129,17 +132,25 @@ func (s *Service) Open(ctx context.Context, target *host.Host, cols, rows int, l
 	if err != nil {
 		return OpenResult{}, err
 	}
-	if h != nil && h.HasSecret {
+	jump, err := s.resolveJump(h, login)
+	if err != nil {
+		return OpenResult{}, err
+	}
+	if h != nil && (h.HasSecret || jump != nil && jump.HasSecret) {
 		state, err := s.book.VaultState()
 		if err != nil {
 			return OpenResult{}, err
 		}
 		if state != "open" {
-			return OpenResult{Locked: true}, nil
+			return OpenResult{Step: "unlock", Jump: jump}, nil
 		}
 	}
-	if h != nil && h.Proxy.User != "" && login.ProxyPassword == "" {
-		return OpenResult{ProxyLogin: true}, nil
+	first := h
+	if jump != nil {
+		first = jump
+	}
+	if first != nil && first.Proxy.User != "" && login.ProxyPassword == "" {
+		return OpenResult{Step: "proxy", Jump: jump}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -156,14 +167,20 @@ func (s *Service) Open(ctx context.Context, target *host.Host, cols, rows int, l
 		delete(s.pending, id)
 		s.mu.Unlock()
 	}()
-	t, err := s.connect(ctx, h, cols, rows, login)
+	t, err := s.connect(ctx, h, jump, cols, rows, login)
 	if err != nil {
 		var challenge *unknownHost
 		switch {
 		case errors.As(err, &challenge):
-			return OpenResult{Fingerprint: challenge.fingerprint}, nil
+			step := "trust"
+			if challenge.jump {
+				step = "trustJump"
+			}
+			return OpenResult{Step: step, Jump: jump, Fingerprint: challenge.fingerprint}, nil
+		case errors.Is(err, errJumpLogin), errors.Is(err, host.ErrPassphrase):
+			return OpenResult{Step: "jump", Jump: jump}, nil
 		case errors.Is(err, host.ErrLocked):
-			return OpenResult{Locked: true}, nil
+			return OpenResult{Step: "unlock", Jump: jump}, nil
 		default:
 			return OpenResult{}, err
 		}
@@ -179,18 +196,18 @@ func (s *Service) Open(ctx context.Context, target *host.Host, cols, rows int, l
 	return OpenResult{ID: id}, nil
 }
 
-func (s *Service) connect(ctx context.Context, h *host.Host, cols, rows int, login Login) (*terminal, error) {
-	if h != nil && (h.HasSecret || h.Proxy.Type != "") {
-		conn, err := dialTarget(ctx, *h, login.ProxyPassword)
-		if err != nil {
-			return nil, err
-		}
-		if h.HasSecret {
-			return s.openSecure(ctx, conn, *h, cols, rows, login.Confirmed)
-		}
-		return s.openRelay(conn, h, cols, rows)
+func (s *Service) connect(ctx context.Context, h, jump *host.Host, cols, rows int, login Login) (*terminal, error) {
+	if h == nil || (!h.HasSecret && h.Proxy.Type == "" && jump == nil) {
+		return s.openNative(h, cols, rows, 0)
 	}
-	return s.openNative(h, cols, rows, 0)
+	conn, err := s.dialRoute(ctx, *h, jump, login)
+	if err != nil {
+		return nil, err
+	}
+	if h.HasSecret {
+		return s.openSecure(ctx, conn, *h, cols, rows, login.Confirmed)
+	}
+	return s.openRelay(conn, h, cols, rows)
 }
 
 func (s *Service) openNative(h *host.Host, cols, rows, localPort int) (*terminal, error) {

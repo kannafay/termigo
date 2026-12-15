@@ -107,7 +107,7 @@ function cancelLogin() {
 }
 
 function resume(reply: Login) {
-  login = { ...login, ...reply }
+  login = { ...login, jump: prompt.value?.jump, ...reply }
   void start()
 }
 
@@ -124,7 +124,7 @@ async function start() {
     connecting = Sessions.Open(props.host, terminal.cols, terminal.rows, login)
     const result = await connecting
     connecting = undefined
-    if (result.locked || result.fingerprint || result.proxyLogin) {
+    if (result.step) {
       if (!disposed) prompt.value = result
       return
     }

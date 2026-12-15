@@ -104,7 +104,7 @@ func testLogin(t *testing.T, mode string) {
 		t.Fatal("allowed fallback to ssh.exe")
 	}
 	book.LockVault()
-	if result, err := s.Open(t.Context(), &h, 90, 24, Login{}); err != nil || !result.Locked {
+	if result, err := s.Open(t.Context(), &h, 90, 24, Login{}); err != nil || result.Step != "unlock" {
 		t.Fatal("did not request unlock")
 	}
 	if err := book.UnlockVault(master, false); err != nil {
@@ -157,7 +157,7 @@ func testLogin(t *testing.T, mode string) {
 		t.Fatal("missing authentication attempts")
 	}
 	server.PreAuthConnCallback = func(ssh.ServerPreAuthConn) { book.LockVault() }
-	if result, err := connect("", false); err != nil || !result.Locked || attempts.Load() != count {
+	if result, err := connect("", false); err != nil || result.Step != "unlock" || attempts.Load() != count {
 		t.Fatalf("lock during handshake: %+v %v", result, err)
 	}
 	server.PreAuthConnCallback = nil

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useTemplateRef } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { Fingerprint, Network } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import type { Host, Login, OpenResult } from '../desktop'
@@ -9,24 +9,39 @@ import VaultDialog from './VaultDialog.vue'
 const { host, prompt } = defineProps<{ host: Host; prompt: OpenResult }>()
 const emit = defineEmits<{ submit: [reply: Login]; close: [] }>()
 const password = useTemplateRef('password')
-function submitProxy() {
-  if (password.value?.value) emit('submit', { proxyPassword: password.value.value })
+const proxy = computed(() => (prompt.jump ?? host).proxy)
+const jumpLogin = computed(() => prompt.step === 'jump')
+const trustJump = computed(() => prompt.step === 'trustJump')
+const endpoint = computed(() => {
+  if (prompt.step === 'proxy' && proxy.value)
+    return proxy.value.type.toUpperCase() + ' · ' + formatTarget(proxy.value)
+  return formatTarget((trustJump.value || jumpLogin.value) && prompt.jump ? prompt.jump : host)
+})
+function submitPassword() {
+  if (!password.value?.value) return
+  emit(
+    'submit',
+    jumpLogin.value ? { jumpSecret: password.value.value } : { proxyPassword: password.value.value },
+  )
+}
+function confirm() {
+  emit('submit', trustJump.value ? { jumpConfirmed: prompt.fingerprint } : { confirmed: prompt.fingerprint })
 }
 </script>
 
 <template>
-  <VaultDialog v-if="prompt.locked" @unlocked="emit('submit', {})" @close="emit('close')" />
+  <VaultDialog v-if="prompt.step === 'unlock'" @unlocked="emit('submit', {})" @close="emit('close')" />
   <AppDialog
-    v-else-if="prompt.proxyLogin && host.proxy"
+    v-else-if="prompt.step === 'proxy' || jumpLogin"
     open
     :icon="Network"
-    title="代理认证"
-    :description="host.proxy.type.toUpperCase() + ' · ' + formatTarget(host.proxy)"
+    :title="jumpLogin ? '跳板机认证' : '代理认证'"
+    :description="endpoint"
     @close="emit('close')"
   >
-    <form class="form" autocomplete="off" @submit.prevent="submitProxy">
-      <label
-        >代理密码
+    <form class="form" autocomplete="off" @submit.prevent="submitPassword">
+      <label>
+        {{ jumpLogin ? (prompt.jump?.auth === 'key' ? '私钥口令' : '跳板机密码') : '代理密码' }}
         <input
           ref="password"
           type="password"
@@ -46,16 +61,14 @@ function submitProxy() {
     v-else-if="prompt.fingerprint"
     open
     :icon="Fingerprint"
-    title="确认主机指纹"
-    :description="'首次连接 ' + formatTarget(host) + '，请先核对指纹。'"
+    :title="trustJump ? '确认跳板机指纹' : '确认主机指纹'"
+    :description="'首次连接 ' + endpoint + '，请先核对指纹。'"
     @close="emit('close')"
   >
     <code class="fingerprint">{{ prompt.fingerprint }}</code>
     <div class="actions">
       <button class="button" data-autofocus @click="emit('close')">取消</button>
-      <button class="button primary" @click="emit('submit', { confirmed: prompt.fingerprint })">
-        信任并连接
-      </button>
+      <button class="button primary" @click="confirm">信任并连接</button>
     </div>
   </AppDialog>
 </template>

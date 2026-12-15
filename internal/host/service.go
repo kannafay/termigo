@@ -117,12 +117,33 @@ func (s *Service) SaveCredential(item Host, edit CredentialEdit) ([]Host, error)
 	} else if i < 0 {
 		return nil, ErrNotFound
 	}
+	if item.JumpID != "" {
+		j := index(items, item.JumpID)
+		if j < 0 {
+			return nil, errors.New("跳板机已不存在，请重新选择")
+		}
+		if items[j].JumpID != "" {
+			return nil, errors.New("暂不支持多级跳板机")
+		}
+		if err := checkJumpUsage(items, item.ID); err != nil {
+			return nil, err
+		}
+	}
 	next, err := s.updateCredential(items[i], item, edit)
 	if err != nil {
 		return nil, err
 	}
 	items[i] = next
 	return public(items), s.persist(items)
+}
+
+func checkJumpUsage(items []record, id string) error {
+	for _, item := range items {
+		if item.JumpID == id {
+			return fmt.Errorf("「%s」正在使用这台跳板机，请先更改它的连接设置", item.Name)
+		}
+	}
+	return nil
 }
 
 func (s *Service) Delete(id string) ([]Host, error) {
@@ -135,6 +156,9 @@ func (s *Service) Delete(id string) ([]Host, error) {
 	i := index(items, id)
 	if i < 0 {
 		return nil, ErrNotFound
+	}
+	if err := checkJumpUsage(items, id); err != nil {
+		return nil, err
 	}
 	items = slices.Delete(items, i, i+1)
 	return public(items), s.persist(items)

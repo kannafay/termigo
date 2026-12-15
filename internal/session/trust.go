@@ -10,7 +10,10 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-type unknownHost struct{ fingerprint string }
+type unknownHost struct {
+	fingerprint string
+	jump        bool
+}
 
 func (e *unknownHost) Error() string { return "请先确认主机指纹" }
 
@@ -48,7 +51,7 @@ func (s *Service) verifyHost(confirmed string) ssh.HostKeyCallback {
 			return errHostKey
 		}
 		if confirmed == "" {
-			return &unknownHost{fp}
+			return &unknownHost{fingerprint: fp}
 		}
 		// Existing OpenSSH entries may lack a trailing newline.
 		if _, err := f.WriteString("\n" + knownhosts.Line([]string{addr}, key) + "\n"); err != nil || f.Sync() != nil {

@@ -230,7 +230,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
     :error="error"
     @close="dismiss"
   >
-    <HostEditor :initial="draft" :groups="groups" :busy="busy" @save="saveHost" @cancel="dismiss" />
+    <HostEditor
+      :initial="draft"
+      :hosts="hosts ?? []"
+      :groups="groups"
+      :busy="busy"
+      @save="saveHost"
+      @cancel="dismiss"
+    />
   </AppDialog>
   <AppDialog
     :open="modal === 'group'"

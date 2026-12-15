@@ -98,32 +98,42 @@ func (r *record) secretInput(secret string) ([]byte, error) {
 	}
 }
 
-func importIdentity(path, passphrase string) ([]byte, string, error) {
+var ErrPassphrase = errors.New("该私钥已加密，请输入私钥口令")
+
+func readIdentity(path, passphrase string) (any, error) {
 	const limit = 128 * 1024
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, "", errors.New("无法打开私钥文件")
+		return nil, errors.New("无法打开私钥文件")
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
-		return nil, "", errors.New("请选择不超过 128 KB 的私钥文件")
+		return nil, errors.New("请选择不超过 128 KB 的私钥文件")
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
 	defer clear(raw)
 	if err != nil || len(raw) > limit {
-		return nil, "", errors.New("无法读取私钥文件")
+		return nil, errors.New("无法读取私钥文件")
 	}
 	key, err := ssh.ParseRawPrivateKey(raw)
 	var missing *ssh.PassphraseMissingError
 	if errors.As(err, &missing) {
 		if passphrase == "" {
-			return nil, "", errors.New("该私钥已加密，请输入私钥口令")
+			return nil, ErrPassphrase
 		}
 		key, err = ssh.ParseRawPrivateKeyWithPassphrase(raw, []byte(passphrase))
 	}
 	if err != nil {
-		return nil, "", errors.New("私钥格式不支持或口令错误")
+		return nil, errors.New("私钥格式不支持或口令错误")
+	}
+	return key, nil
+}
+
+func importIdentity(path, passphrase string) ([]byte, string, error) {
+	key, err := readIdentity(path, passphrase)
+	if err != nil {
+		return nil, "", err
 	}
 	signer, err := ssh.NewSignerFromKey(key)
 	if err != nil {
@@ -135,6 +145,22 @@ func importIdentity(path, passphrase string) ([]byte, string, error) {
 	}
 	defer clear(block.Bytes)
 	return pem.EncodeToMemory(block), ssh.FingerprintSHA256(signer.PublicKey()), nil
+}
+
+// FileAuthentication reads a referenced key only when the jump host offers
+// public-key authentication and its host key has already been verified.
+func FileAuthentication(h Host, passphrase string) ssh.AuthMethod {
+	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+		key, err := readIdentity(h.IdentityFile, passphrase)
+		if err != nil {
+			return nil, err
+		}
+		signer, err := ssh.NewSignerFromKey(key)
+		if err != nil {
+			return nil, ErrInvalidCredential
+		}
+		return []ssh.Signer{signer}, nil
+	})
 }
 
 // Authentication stays off the Wails service's exported method set. The SSH

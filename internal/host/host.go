@@ -23,6 +23,7 @@ type Host struct {
 	HasSecret      bool   `json:"hasSecret,omitempty"`
 	KeyFingerprint string `json:"keyFingerprint,omitempty"`
 	Proxy          Proxy  `json:"proxy,omitzero"`
+	JumpID         string `json:"jumpId,omitempty"`
 }
 
 // Proxy contains only public connection settings. A proxy password is used
@@ -98,6 +99,14 @@ func Normalize(h Host) (Host, error) {
 	h.Group = strings.TrimSpace(h.Group)
 	if err := h.Proxy.normalize(); err != nil {
 		return Host{}, err
+	}
+	if h.JumpID != "" {
+		if h.JumpID == h.ID {
+			return Host{}, errors.New("不能将主机自身设为跳板机")
+		}
+		if h.Proxy.Type != "" {
+			return Host{}, errors.New("使用跳板机时，请在跳板机上配置代理")
+		}
 	}
 	if !validAddress(h.Address) {
 		return Host{}, errors.New("请输入有效的 IP 地址或主机名")

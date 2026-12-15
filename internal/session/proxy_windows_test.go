@@ -79,7 +79,7 @@ func testProxyLogin(t *testing.T, protocol string, stored bool) {
 	if err := os.WriteFile(path, []byte(line), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if pending, err := s.Open(t.Context(), &h, 80, 24, Login{}); err != nil || !pending.ProxyLogin || pending.ID != "" {
+	if pending, err := s.Open(t.Context(), &h, 80, 24, Login{}); err != nil || pending.Step != "proxy" || pending.ID != "" {
 		t.Fatalf("proxy prompt: %+v %v", pending, err)
 	}
 	login := Login{ProxyPassword: "test-proxy-password"}

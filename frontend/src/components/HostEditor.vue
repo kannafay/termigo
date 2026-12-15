@@ -7,12 +7,13 @@ import HostAuth from './HostAuth.vue'
 import ProxyDialog from './ProxyDialog.vue'
 import VaultDialog from './VaultDialog.vue'
 
-const props = defineProps<{ initial: Host; busy: boolean; groups: string[] }>()
+const props = defineProps<{ initial: Host; hosts: Host[]; busy: boolean; groups: string[] }>()
 const emit = defineEmits<{ save: [host: Host, edit: CredentialEdit]; cancel: [] }>()
 function draft(host: Host) {
   return {
     ...host,
     proxy: host.proxy,
+    jumpId: host.jumpId ?? '',
     auth: host.auth || 'auto',
     identityFile: host.identityFile ?? '',
     hasSecret: !!host.hasSecret,
@@ -147,19 +148,25 @@ async function submit() {
         <button
           type="button"
           class="option proxy"
-          :class="{ configured: form.proxy }"
+          :class="{ configured: form.proxy || form.jumpId }"
           aria-haspopup="dialog"
           @click="proxyOpen = true"
         >
           <Network :size="16" aria-hidden="true" />
-          {{ form.proxy ? form.proxy.type.toUpperCase() + ' 代理' : '代理设置' }}
+          {{ form.jumpId ? '跳板机' : form.proxy ? form.proxy.type.toUpperCase() + ' 代理' : '代理设置' }}
         </button>
         <button type="button" class="button" @click="$emit('cancel')">取消</button>
         <button class="button primary" type="submit">{{ busy ? '保存中…' : '保存' }}</button>
       </div>
     </fieldset>
   </form>
-  <ProxyDialog v-model:open="proxyOpen" v-model:proxy="form.proxy" />
+  <ProxyDialog
+    v-model:open="proxyOpen"
+    v-model:proxy="form.proxy"
+    v-model:jump-id="form.jumpId"
+    :host-id="initial.id"
+    :hosts="hosts"
+  />
   <VaultDialog v-if="vault" :create="vault === 'new'" @close="vault = ''" @unlocked="resumeSave" />
 </template>
 
