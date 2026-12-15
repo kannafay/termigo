@@ -1,28 +1,12 @@
 <script setup lang="ts">
-import { computed, shallowRef, useTemplateRef } from 'vue'
-import {
-  ChevronDown,
-  Ellipsis,
-  Pencil,
-  Plus,
-  Search,
-  Server,
-  Settings2,
-  Star,
-  Trash2,
-  X,
-} from 'lucide-vue-next'
-import {
-  DropdownMenuRoot,
-  DropdownMenuTrigger,
-  DropdownMenuPortal,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from 'reka-ui'
+import { computed, nextTick, reactive, shallowRef, useTemplateRef, watch } from 'vue'
+import { ChevronDown, Pencil, Plus, Search, Server, Settings2, Star, Trash2, X } from 'lucide-vue-next'
+import ActionMenu from './ui/ActionMenu.vue'
+import { formatTarget } from '../composables/useHosts'
 import type { Host } from '../desktop'
 
 const props = defineProps<{ hosts: Host[]; selected?: string; mode: string; error: string }>()
-defineEmits<{
+const emit = defineEmits<{
   create: []
   edit: [host: Host]
   remove: [host: Host]
@@ -34,7 +18,18 @@ defineEmits<{
 const input = useTemplateRef('input')
 const query = shallowRef('')
 const favorites = shallowRef(false)
-const collapsed = shallowRef<string[]>([])
+const hiddenGroups = reactive(new Set<string>())
+const hiddenMatches = reactive(new Set<string>())
+const collapsed = computed(() => (query.value.trim() ? hiddenMatches : hiddenGroups))
+watch(query, () => hiddenMatches.clear())
+
+function hostActions(host: Host) {
+  return [
+    { label: '编辑主机', icon: Pencil, run: () => emit('edit', host) },
+    { label: host.favorite ? '取消收藏' : '收藏主机', icon: Star, run: () => emit('favorite', host) },
+    { label: '删除主机', icon: Trash2, danger: true, run: () => emit('remove', host) },
+  ]
+}
 const groups = computed(() => {
   const buckets = new Map<string, Host[]>()
   const needle = query.value.toLowerCase().trim()
@@ -48,25 +43,38 @@ const groups = computed(() => {
   return [...buckets].sort(([a], [b]) => a.localeCompare(b, 'zh-CN'))
 })
 function toggleGroup(group: string) {
-  collapsed.value = collapsed.value.includes(group)
-    ? collapsed.value.filter((x) => x !== group)
-    : [...collapsed.value, group]
+  if (!collapsed.value.delete(group)) collapsed.value.add(group)
+}
+function clearSearch() {
+  query.value = ''
+  void nextTick(() => input.value?.focus())
 }
 function resetFilters() {
   query.value = ''
   favorites.value = false
-  collapsed.value = []
+  hiddenGroups.clear()
 }
-defineExpose({ focus: () => input.value?.focus(), resetFilters })
+defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), resetFilters })
 </script>
 
 <template>
   <aside>
-    <div class="search">
-      <Search />
-      <input ref="input" v-model="query" placeholder="搜索主机" aria-label="搜索主机" spellcheck="false" />
-      <button v-if="query" title="清除" @click="query = ''"><X :size="14" /></button>
-      <kbd v-else>Ctrl F</kbd>
+    <div class="search input-group">
+      <label>
+        <Search />
+        <input
+          ref="input"
+          v-model="query"
+          placeholder="搜索主机"
+          aria-label="搜索主机"
+          spellcheck="false"
+          @keydown.esc="clearSearch"
+        />
+        <kbd v-if="!query">Ctrl F</kbd>
+      </label>
+      <button v-if="query" class="icon-btn" title="清除搜索" aria-label="清除搜索" @click="clearSearch">
+        <X :size="14" />
+      </button>
     </div>
     <div class="heading">
       <h2>{{ favorites ? '我的收藏' : '主机库' }}</h2>
@@ -74,64 +82,58 @@ defineExpose({ focus: () => input.value?.focus(), resetFilters })
         class="icon-btn"
         :class="{ gold: favorites }"
         :aria-pressed="favorites"
+        aria-label="只看收藏"
         :title="favorites ? '显示全部主机' : '只看收藏'"
         @click="favorites = !favorites"
       >
         <Star :fill="favorites ? 'currentColor' : 'none'" />
       </button>
-      <button class="icon-btn" title="新建主机 (Ctrl+N)" @click="$emit('create')"><Plus :size="18" /></button>
+      <button class="icon-btn" aria-label="新建主机" title="新建主机 (Ctrl+N)" @click="$emit('create')">
+        <Plus :size="18" />
+      </button>
     </div>
     <div class="library">
-      <div v-if="error" class="warning px-2">
-        {{ error }} <button class="link" @click="$emit('reload')">重新加载</button>
+      <div v-if="error" class="warning px-2" role="alert">
+        {{ error }}
+        <button class="link" @click="$emit('reload')">重新加载</button>
       </div>
-      <p v-else-if="!groups.length" class="empty">
-        {{ query ? '没有匹配的主机' : favorites ? '还没有收藏主机' : '暂无保存的主机' }}
+      <p v-else-if="!groups.length" class="empty" role="status">
+        {{ query.trim() ? '没有匹配的主机' : favorites ? '还没有收藏主机' : '暂无保存的主机' }}
       </p>
       <section v-for="[group, items] in groups" :key="group">
-        <button class="group-title" :aria-expanded="!collapsed.includes(group)" @click="toggleGroup(group)">
-          <ChevronDown :size="14" :class="{ '-rotate-90': collapsed.includes(group) }" />
-          <span class="truncate">{{ group || '未分组' }}</span
-          ><span class="ml-auto">{{ items.length }}</span>
+        <button class="group-title" :aria-expanded="!collapsed.has(group)" @click="toggleGroup(group)">
+          <ChevronDown :size="14" :class="{ '-rotate-90': collapsed.has(group) }" />
+          <span class="truncate">{{ group || '未分组' }}</span>
+          <span class="ml-auto">{{ items.length }}</span>
         </button>
-        <div v-if="!collapsed.includes(group) || query">
-          <div v-for="h in items" :key="h.id" class="host" :class="{ selected: selected === h.id }">
-            <button
-              class="open-host"
-              :title="'连接 ' + h.user + '@' + h.address + ':' + h.port"
-              @click="$emit('connect', h)"
-            >
-              <span class="server"><Server :size="17" /></span>
-              <span class="min-w-0">
-                <span class="name"
-                  ><span class="truncate">{{ h.name }}</span
-                  ><Star v-if="h.favorite" :size="11" class="gold" fill="currentColor"
-                /></span>
-                <small class="block truncate">{{ h.user }}@{{ h.address }}</small>
-              </span>
-            </button>
-            <DropdownMenuRoot>
-              <DropdownMenuTrigger class="icon-btn" :aria-label="h.name + ' 更多操作'"
-                ><Ellipsis
-              /></DropdownMenuTrigger>
-              <DropdownMenuPortal>
-                <DropdownMenuContent class="menu" align="start" :side-offset="4" :collision-padding="10">
-                  <DropdownMenuItem @select="$emit('edit', h)"><Pencil />编辑主机</DropdownMenuItem>
-                  <DropdownMenuItem @select="$emit('favorite', h)"
-                    ><Star />{{ h.favorite ? '取消收藏' : '收藏主机' }}</DropdownMenuItem
-                  >
-                  <DropdownMenuItem class="danger" @select="$emit('remove', h)"
-                    ><Trash2 />删除主机</DropdownMenuItem
-                  >
-                </DropdownMenuContent>
-              </DropdownMenuPortal>
-            </DropdownMenuRoot>
+        <div class="group-body" :inert="collapsed.has(group)">
+          <div class="rows">
+            <div v-for="h in items" :key="h.id" class="host" :class="{ selected: selected === h.id }">
+              <button
+                class="open-host"
+                :title="h.name + ' · ' + formatTarget(h)"
+                :aria-label="'连接 ' + h.name + ' ' + formatTarget(h)"
+                @click="$emit('connect', h)"
+              >
+                <span class="server"><Server :size="17" /></span>
+                <span class="min-w-0">
+                  <span class="name">
+                    <span class="truncate">{{ h.name }}</span>
+                    <Star v-if="h.favorite" :size="11" class="gold" fill="currentColor" />
+                  </span>
+                  <small class="block truncate">{{ formatTarget(h, false) }}</small>
+                </span>
+              </button>
+              <ActionMenu :label="h.name + ' 更多操作'" :items="hostActions(h)" />
+            </div>
           </div>
         </div>
       </section>
     </div>
     <button class="settings" @click="$emit('settings')">
-      <Settings2 />设置<span>{{ mode }}</span>
+      <Settings2 />
+      设置
+      <span>{{ mode }}</span>
     </button>
   </aside>
 </template>
@@ -142,9 +144,14 @@ aside {
   flex-direction: column;
   flex: none;
   width: var(--rail);
-  background: #1f212b;
+  margin-inline-start: calc(-1 * var(--rail) * var(--rail-fold));
+  background: var(--sidebar);
   padding: 17px 12px 10px;
   min-height: 0;
+}
+aside[inert] {
+  --rail-fold: 1;
+  opacity: 0;
 }
 .search,
 .heading,
@@ -157,29 +164,30 @@ aside {
   align-items: center;
 }
 .search {
-  gap: 9px;
-  background: #2b2d39;
-  border: 1px solid #323543;
-  border-radius: 8px;
+  gap: 8px;
+  background: var(--search);
+  border: 1px solid var(--search-border);
+  border-radius: var(--control-radius);
   padding: 0 10px;
-  height: 35px;
+  height: var(--control-height);
   color: var(--muted);
   margin: 0 3px;
   flex: none;
 }
 .search:focus-within {
   border-color: var(--accent);
+  box-shadow: var(--focus-ring);
 }
 .search input {
-  flex: 1;
-  min-width: 0;
-  outline: none;
   color: var(--ink);
 }
 .search kbd {
   border: none;
   background: none;
   padding: 0;
+}
+.search button {
+  margin-right: -6px;
 }
 .heading {
   padding: 17px 0 7px 10px;
@@ -195,8 +203,8 @@ h2 {
   flex: 1;
 }
 .empty {
-  font-size: 12.5px;
-  color: #969aaf;
+  font-size: 12px;
+  color: var(--muted);
   margin: 5px 10px;
 }
 .group-title {
@@ -209,6 +217,19 @@ h2 {
 .group-title:hover {
   color: white;
 }
+.group-body {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.group-body[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.rows {
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+}
 .host {
   border-radius: 8px;
   padding: 0 5px 0 10px;
@@ -219,10 +240,14 @@ h2 {
   background: var(--hover);
 }
 .host.selected {
-  background: #38324e;
+  background: var(--selected);
+}
+.host.selected:hover {
+  background: var(--selected-hover);
 }
 .open-host {
-  gap: 10px;
+  gap: 8px;
+  border-radius: var(--control-radius);
   text-align: left;
   flex: 1;
   min-width: 0;
@@ -234,7 +259,7 @@ h2 {
   width: 32px;
   height: 32px;
   flex: none;
-  background: #aea0ff1a;
+  background: var(--accent-soft);
   color: var(--accent);
   border-radius: 8px;
 }
@@ -263,6 +288,32 @@ h2 {
   color: var(--muted);
 }
 .gold {
-  color: #ffc96b;
+  color: var(--favorite);
+}
+@media (prefers-reduced-motion: no-preference) {
+  aside {
+    transition:
+      var(--rail-motion),
+      opacity 200ms var(--ease);
+  }
+  .group-body {
+    transition:
+      grid-template-rows 200ms var(--ease),
+      opacity 160ms var(--ease);
+  }
+  .group-title svg {
+    transition: rotate 180ms var(--ease);
+  }
+  .name .gold {
+    transition:
+      scale 220ms var(--settle),
+      opacity 140ms var(--ease);
+  }
+  @starting-style {
+    .name .gold {
+      opacity: 0;
+      scale: 0.5;
+    }
+  }
 }
 </style>

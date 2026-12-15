@@ -21,6 +21,10 @@ let inputQueue = Promise.resolve()
 function resize() {
   if (!disposed && props.active && surface.value?.clientWidth) fit.fit()
 }
+function focusActivePane() {
+  if (!disposed && props.active && surface.value?.clientWidth) terminal.focus()
+}
+defineExpose({ focus: focusActivePane })
 function fail(error: unknown) {
   if (!disposed && !ended.value) ended.value = message(error)
 }
@@ -36,6 +40,7 @@ async function start() {
   ended.value = ''
   terminal.reset()
   resize()
+  const origin = document.activeElement
   try {
     const key = await Sessions.Open(props.host, terminal.cols, terminal.rows)
     if (disposed) {
@@ -43,7 +48,7 @@ async function start() {
       return
     }
     id = key
-    if (props.active) terminal.focus()
+    if (document.activeElement === origin || document.activeElement === document.body) focusActivePane()
     while (!disposed) {
       const data = await Sessions.Read(key)
       if (!data || disposed) break
@@ -60,8 +65,9 @@ async function start() {
 }
 
 onMounted(() => {
+  const theme = getComputedStyle(document.documentElement)
   terminal = new Terminal({
-    fontFamily: '"Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace',
+    fontFamily: theme.getPropertyValue('--mono').trim(),
     fontSize: props.size,
     lineHeight: 1.2,
     cursorBlink: true,
@@ -69,7 +75,7 @@ onMounted(() => {
     scrollback: 5000,
     allowProposedApi: false,
     theme: {
-      background: '#181a22',
+      background: theme.getPropertyValue('--canvas').trim(),
       foreground: '#e7e7f1',
       selectionBackground: '#8274af73',
       cursor: '#c4acff',
@@ -118,7 +124,7 @@ watch(
     if (active) {
       await nextTick()
       resize()
-      terminal.focus()
+      focusActivePane()
     }
   },
 )
@@ -141,9 +147,12 @@ onBeforeUnmount(() => {
   <div class="pane">
     <div ref="surface" class="surface" />
     <div v-if="ended" class="ended" role="status">
-      <span class="truncate" :title="ended">{{ ended }}</span>
-      <button class="button primary" @click="start"><RotateCw :size="14" />重新连接</button>
-      <button class="icon-btn" title="关闭会话" @click="$emit('close')"><X /></button>
+      <span>{{ ended }}</span>
+      <button class="button primary" @click="start">
+        <RotateCw :size="14" />
+        {{ host ? '重新连接' : '重新打开' }}
+      </button>
+      <button class="icon-btn" title="关闭会话" aria-label="关闭会话" @click="$emit('close')"><X /></button>
     </div>
   </div>
 </template>
@@ -165,15 +174,18 @@ onBeforeUnmount(() => {
 .ended {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--control-radius);
   background: var(--panel);
 }
 .ended span {
   flex: 1;
-  color: #c0c2d7;
+  color: var(--label);
+  max-height: 6em;
+  overflow: auto;
+  overflow-wrap: anywhere;
   user-select: text;
 }
 </style>

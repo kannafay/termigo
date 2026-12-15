@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { shallowRef, useTemplateRef } from 'vue'
+import { shallowRef, useId, useTemplateRef } from 'vue'
 import { ArrowRight, Plus, SquareTerminal, Terminal } from 'lucide-vue-next'
 import { message, type Host } from '../desktop'
 import { parseTarget } from '../composables/useHosts'
@@ -8,9 +8,11 @@ const emit = defineEmits<{ connect: [target: Host]; create: [prefill?: Host]; lo
 const quick = useTemplateRef('quick')
 const target = shallowRef('')
 const error = shallowRef('')
+const errorId = useId()
 
 function connect() {
   if (!target.value.trim()) return quick.value?.focus()
+  error.value = ''
   try {
     emit('connect', parseTarget(target.value))
   } catch (e) {
@@ -29,7 +31,7 @@ function create() {
   }
   emit('create', prefill)
 }
-defineExpose({ focus: () => quick.value?.focus() })
+defineExpose({ focus: () => quick.value?.focus(), create })
 </script>
 
 <template>
@@ -57,24 +59,38 @@ defineExpose({ focus: () => quick.value?.focus() })
         <img src="../assets/termigo-workspace.webp" alt="" draggable="false" />
       </div>
       <h1>快速连接</h1>
-      <form class="quick" @submit.prevent="connect">
-        <Terminal class="prompt" :size="21" />
-        <input
-          ref="quick"
-          v-model="target"
-          aria-label="快速连接地址"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="用户名@主机地址:端口"
-          @input="error = ''"
-        />
-        <kbd v-if="!target">Ctrl K</kbd>
-        <button class="connect" title="连接" type="submit"><ArrowRight :size="20" /></button>
+      <form class="quick input-group" :class="{ invalid: error }" @submit.prevent="connect">
+        <label>
+          <Terminal class="prompt" :size="21" />
+          <input
+            ref="quick"
+            v-model="target"
+            aria-label="快速连接地址"
+            :aria-invalid="!!error"
+            :aria-describedby="error ? errorId : undefined"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="用户名@主机地址:端口"
+            @input="error = ''"
+          />
+          <kbd v-if="!target">Ctrl K</kbd>
+        </label>
+        <button class="connect" aria-label="连接" title="连接" type="submit">
+          <ArrowRight :size="20" />
+        </button>
       </form>
-      <p v-if="error" class="warning mt-2" role="alert">{{ error }}</p>
+      <p v-if="error" :id="errorId" class="warning" role="alert">{{ error }}</p>
       <div class="shortcuts">
-        <button @click="create"><Plus />新建主机 <kbd>Ctrl N</kbd></button>
-        <button @click="$emit('local')"><SquareTerminal />本地终端 <kbd>Ctrl T</kbd></button>
+        <button @click="create">
+          <Plus />
+          新建主机
+          <kbd>Ctrl N</kbd>
+        </button>
+        <button @click="$emit('local')">
+          <SquareTerminal />
+          本地终端
+          <kbd>Ctrl T</kbd>
+        </button>
       </div>
     </div>
   </section>
@@ -91,6 +107,7 @@ defineExpose({ focus: () => quick.value?.focus() })
 }
 .launch {
   isolation: isolate;
+  position: relative;
   width: min(544px, 86%);
   padding-bottom: clamp(24px, 10vh, 92px);
 }
@@ -126,49 +143,60 @@ h1 {
   margin: 4px 0 23px;
 }
 .quick {
+  --depth: 0 7px 20px #08091226, inset 0 1px #ffffff04;
   display: flex;
   align-items: center;
+  height: 52px;
   gap: 13px;
   padding: 7px 8px 7px 18px;
   border-radius: 13px;
-  border: 1px solid #424454;
-  background: #262832;
-  box-shadow:
-    0 7px 20px #08091226,
-    inset 0 1px #ffffff04;
+  border: 1px solid var(--input-border);
+  background: var(--quick);
+  box-shadow: var(--depth);
 }
 .quick:focus-within {
-  border-color: #9f89ff;
-  box-shadow: 0 0 0 3px #9f89ff19;
+  border-color: var(--accent);
+  box-shadow:
+    var(--depth),
+    var(--focus-ring),
+    0 0 0 4px var(--accent-soft);
+}
+.quick.invalid {
+  border-color: var(--error);
+  box-shadow:
+    var(--depth),
+    0 0 0 1px var(--error);
+}
+.warning {
+  position: absolute;
+  width: 100%;
+  line-height: 22px;
 }
 .prompt {
   color: var(--accent);
 }
 .quick input {
-  flex: 1;
-  min-width: 0;
-  outline: none;
-  font:
-    15px 'Cascadia Mono',
-    'Microsoft YaHei UI',
-    monospace;
-  user-select: text;
+  font: 15px var(--mono);
 }
 .quick input::placeholder {
   font: 14px var(--font);
-  color: #9fa1b3;
+  color: var(--placeholder);
 }
 .connect {
   width: 38px;
-  height: 36px;
+  height: var(--control-height);
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  background: #b39bff;
-  color: #231643;
+  border-radius: var(--control-radius);
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .connect:hover {
-  background: #c9b9ff;
+  background: var(--accent-hover);
+}
+.connect:focus-visible {
+  outline-color: var(--accent-ink);
+  outline-offset: -4px;
 }
 .shortcuts {
   display: flex;
@@ -180,7 +208,7 @@ h1 {
   display: flex;
   align-items: center;
   gap: 8px;
-  border-radius: 7px;
+  border-radius: var(--control-radius);
   padding: 8px 10px;
   color: #d1d0e1;
 }
@@ -193,5 +221,45 @@ h1 {
 }
 .shortcuts kbd {
   font-size: 11px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .art {
+    transition:
+      opacity 220ms var(--ease),
+      translate 330ms var(--settle);
+  }
+  .art svg {
+    transition: rotate 420ms var(--ease);
+  }
+  .art::before {
+    transition: scale 360ms var(--ease);
+  }
+  .launch:has(.quick:focus-within) .art svg {
+    rotate: -4deg;
+  }
+  .launch:has(.quick:focus-within) .art::before {
+    scale: 1.14;
+  }
+  .connect:hover > svg {
+    translate: 2px 0;
+  }
+  .shortcuts button:hover > svg {
+    translate: 0 -2px;
+  }
+  .warning {
+    transition:
+      opacity 150ms var(--ease),
+      translate 180ms var(--ease);
+  }
+  @starting-style {
+    .art {
+      opacity: 0.45;
+      translate: 0 12px;
+    }
+    .warning {
+      opacity: 0;
+      translate: 0 -3px;
+    }
+  }
 }
 </style>

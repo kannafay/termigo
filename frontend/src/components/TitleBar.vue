@@ -1,64 +1,159 @@
 <script setup lang="ts">
-import { nextTick, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { Window } from '@wailsio/runtime'
 import { House, Minus, PanelLeft, Plus, Square, SquareTerminal, Terminal, X } from 'lucide-vue-next'
 import type { Tab } from '../composables/useTabs'
+import { useTabScroll } from '../composables/useTabScroll'
+import { formatTarget } from '../composables/useHosts'
+import AppTooltip from './ui/AppTooltip.vue'
 
 const props = defineProps<{ tabs: Tab[]; active: number; sidebar: boolean }>()
 defineEmits<{ select: [key: number]; close: [key: number]; local: []; toggle: [] }>()
 const list = useTemplateRef('list')
+const track = useTemplateRef('track')
+const windowHover = shallowRef(false)
+const { onWheel, updateEdges, stop, edge } = useTabScroll(list, track, () => props.active)
+const labels = computed(() => {
+  const names = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const { title } of props.tabs) {
+    if (names.has(title)) duplicates.add(title)
+    names.add(title)
+  }
+  return props.tabs.map(({ key, host, title }) => {
+    const duplicate = duplicates.has(title)
+    if (!host) {
+      return { key, host, label: title, duplicate, detail: duplicate ? `${title} ${key}` : title }
+    }
+    const target = formatTarget(host)
+    const label = duplicate ? `${key} · ${target}` : title
+    return { key, host, label, detail: `${title} · ${target}` }
+  })
+})
 // Wails serves these URLs directly from the Windows icon group.
 const iconURL = (size: number) => `/icons/${size}/termigo.png`
-watch(
-  () => props.active,
-  async () => {
-    await nextTick()
-    list.value?.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: 'nearest' })
-  },
-)
+function retireTab(tab: Element) {
+  // The session is gone. Only the header stays until its space has collapsed.
+  tab.setAttribute('inert', '')
+  tab.removeAttribute('aria-current')
+}
+function measureSessions() {
+  if (!track.value) return
+  // Read intrinsic widths before writing any animated widths. Duplicate names can change other tabs too.
+  const tabs = Array.from(track.value.querySelectorAll<HTMLElement>('.session:not([inert])'), (tab) => ({
+    tab,
+    width: tab.querySelector('.tab-body')!.getBoundingClientRect().width,
+  }))
+  for (const { tab, width } of tabs) {
+    tab.style.setProperty('--session-width', `${width}px`)
+  }
+}
+// The WebView can keep :hover when it is hidden before the pointer leaves.
+function clearWindowHover() {
+  windowHover.value = false
+}
+onMounted(() => {
+  measureSessions()
+  window.addEventListener('blur', clearWindowHover)
+})
+onBeforeUnmount(() => window.removeEventListener('blur', clearWindowHover))
+watch(labels, measureSessions, { flush: 'post' })
 </script>
 
 <template>
   <header class="titlebar">
     <div class="brand" :class="{ compact: !sidebar }">
-      <picture v-if="sidebar" class="logo">
+      <picture class="logo">
         <source media="(min-resolution: 1.75dppx)" :srcset="iconURL(256)" />
         <source media="(min-resolution: 1.5dppx)" :srcset="iconURL(128)" />
         <source media="(min-resolution: 1.25dppx)" :srcset="iconURL(56)" />
         <img :src="iconURL(84)" width="28" height="28" alt="" draggable="false" />
       </picture>
-      <strong v-if="sidebar">Termigo</strong>
-      <button class="icon-btn" title="切换主机栏 (Ctrl+B)" @click="$emit('toggle')"><PanelLeft /></button>
-    </div>
-    <nav ref="list" aria-label="标签页" @wheel.prevent="list?.scrollBy({ left: $event.deltaY })">
-      <button class="tab home" :aria-current="active === 0 ? 'page' : undefined" @click="$emit('select', 0)">
-        <House /> 工作台
-      </button>
-      <div
-        v-for="tab in tabs"
-        :key="tab.key"
-        class="tab"
-        :aria-current="active === tab.key ? 'page' : undefined"
-        @auxclick.middle="$emit('close', tab.key)"
+      <strong :aria-hidden="!sidebar">Termigo</strong>
+      <button
+        class="icon-btn"
+        aria-label="切换主机栏"
+        :aria-expanded="sidebar"
+        title="切换主机栏 (Ctrl+B)"
+        @click="$emit('toggle')"
       >
-        <button class="tab-name" :title="tab.title" @click="$emit('select', tab.key)">
-          <component :is="tab.host ? SquareTerminal : Terminal" /><span class="truncate">{{
-            tab.title
-          }}</span>
+        <PanelLeft />
+      </button>
+    </div>
+    <nav
+      ref="list"
+      aria-label="标签页"
+      :style="{ scrollPaddingInline: edge + 'px' }"
+      @wheel="onWheel"
+      @scroll.passive="updateEdges"
+      @pointerdown="stop"
+    >
+      <div ref="track" class="tab-track">
+        <button
+          class="tab home"
+          :aria-current="active === 0 ? 'page' : undefined"
+          @click="$emit('select', 0)"
+        >
+          <span class="tab-surface" aria-hidden="true" />
+          <House />
+          工作台
         </button>
-        <button class="icon-btn" :aria-label="'关闭 ' + tab.title" @click="$emit('close', tab.key)">
-          <X />
-        </button>
+        <TransitionGroup name="session" @before-leave="retireTab">
+          <div
+            v-for="tab in labels"
+            :key="tab.key"
+            class="tab session"
+            :aria-current="active === tab.key ? 'page' : undefined"
+            @auxclick.middle="$emit('close', tab.key)"
+          >
+            <span class="tab-surface" aria-hidden="true" />
+            <div class="tab-clip">
+              <div class="tab-body">
+                <AppTooltip :text="tab.detail">
+                  <button class="tab-name" :aria-label="tab.detail" @click="$emit('select', tab.key)">
+                    <component :is="tab.host ? SquareTerminal : Terminal" />
+                    <span class="truncate">
+                      {{ tab.label }}
+                      <span v-if="!tab.host" class="tab-number" :aria-hidden="!tab.duplicate">
+                        {{ tab.key }}
+                      </span>
+                    </span>
+                  </button>
+                </AppTooltip>
+                <button
+                  class="icon-btn"
+                  :aria-label="'关闭 ' + tab.detail"
+                  title="关闭会话"
+                  @click="$emit('close', tab.key)"
+                >
+                  <X :size="14" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </TransitionGroup>
       </div>
     </nav>
-    <button class="icon-btn" title="打开本地终端 (Ctrl+T)" @click="$emit('local')">
+    <button
+      class="icon-btn new-tab"
+      aria-label="打开本地终端"
+      title="打开本地终端 (Ctrl+T)"
+      @click="$emit('local')"
+    >
       <Plus :size="18" />
     </button>
     <div class="grow min-w-10" />
-    <div class="window-buttons">
+    <div
+      class="window-buttons"
+      :class="{ 'hover-enabled': windowHover }"
+      @pointermove="windowHover = true"
+      @pointercancel="clearWindowHover"
+      @mousedown.left.prevent
+      @click.capture="clearWindowHover"
+    >
       <button title="最小化" @click="Window.Minimise()"><Minus :size="16" /></button>
       <button title="最大化 / 还原" @click="Window.ToggleMaximise()"><Square :size="13" /></button>
-      <button title="关闭窗口" @click="Window.Close()"><X :size="17" /></button>
+      <button title="隐藏到系统托盘" @click="Window.Close()"><X :size="17" /></button>
     </div>
   </header>
 </template>
@@ -68,6 +163,7 @@ watch(
 .brand,
 nav,
 .tab,
+.tab-body,
 .window-buttons,
 .tab-name,
 .logo {
@@ -75,19 +171,25 @@ nav,
   align-items: center;
 }
 .titlebar {
+  --tab-height: 41px;
+  --tab-radius: 9px;
+  --tab-content-bottom: 2px;
   height: 48px;
   background: var(--bar);
   --wails-draggable: drag;
 }
 .brand {
   width: var(--rail);
+  margin-inline-start: calc((56px - var(--rail)) * var(--rail-fold));
   flex: none;
   gap: 10px;
   padding: 0 14px 0 19px;
 }
 .brand.compact {
-  width: 56px;
-  padding: 0 12px;
+  --rail-fold: 1;
+}
+.brand.compact :is(.logo, strong) {
+  opacity: 0;
 }
 .brand strong {
   font-size: 17px;
@@ -99,47 +201,106 @@ nav,
   flex: none;
 }
 nav {
-  --tab-radius: 9px;
   height: 100%;
   align-items: end;
   padding-inline-end: var(--tab-radius);
-  scroll-padding-inline: var(--tab-radius);
   overflow-x: auto;
   scrollbar-width: none;
   --wails-draggable: no-drag;
+}
+nav[data-overflow] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--fade-left),
+    black calc(100% - var(--fade-right)),
+    transparent
+  );
 }
 .brand.compact + nav {
   margin-inline-start: calc(-1 * var(--tab-radius));
   padding-inline-start: var(--tab-radius);
 }
-.tab {
-  height: 41px;
+.tab-track {
+  --tab-fade: 140ms cubic-bezier(0.3, 0, 0.28, 1);
+  display: flex;
   flex: none;
-  padding: 0 7px 2px 15px;
-  gap: 12px;
+  position: relative;
+  isolation: isolate;
+  height: var(--tab-height);
+}
+.new-tab {
+  --gap: calc((var(--tab-height) + var(--tab-content-bottom) - var(--icon-button-size)) / 2);
+  align-self: flex-end;
+  margin-bottom: var(--gap);
+  /* The scroll area already includes the space for the tab's outer corner. */
+  margin-inline-start: calc(var(--gap) - var(--tab-radius));
+}
+.tab,
+.tab-surface {
+  height: 100%;
   border-radius: var(--tab-radius) var(--tab-radius) 0 0;
+}
+.tab {
+  position: relative;
+  flex: none;
   color: var(--muted);
-  min-width: 152px;
-  max-width: 206px;
   font-size: 13px;
 }
+.session {
+  width: var(--session-width, 0px);
+}
+/* Clip the label as the tab grows, leaving the lower corners outside the clip. */
+.tab-clip {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  overflow: clip;
+}
+.tab-body {
+  width: max-content;
+  min-width: 152px;
+  max-width: 206px;
+  height: 100%;
+  gap: 12px;
+  padding: 0 7px var(--tab-content-bottom) 15px;
+}
+.home::before,
+.tab-clip::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  border-radius: var(--tab-radius) var(--tab-radius) 0 0;
+  background-color: var(--tab-hover, transparent);
+  pointer-events: none;
+}
 .tab:not([aria-current]):hover {
-  background: #ffffff07;
+  --tab-hover: #ffffff07;
   color: white;
 }
 .tab[aria-current] {
-  position: relative;
-  z-index: 1;
   color: #f5f5fb;
+}
+.tab-surface {
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  z-index: -1;
+  opacity: 0;
+  pointer-events: none;
   background: var(--canvas);
 }
-.tab[aria-current]::before,
-.tab[aria-current]::after {
+.tab[aria-current] > .tab-surface {
+  opacity: 1;
+}
+.tab-surface::before,
+.tab-surface::after {
   content: '';
   position: absolute;
   bottom: 0;
-  width: var(--tab-radius);
-  height: var(--tab-radius);
+  width: min(var(--tab-radius), 50%);
+  aspect-ratio: 1;
   pointer-events: none;
   background: radial-gradient(
     100% 100% at top right,
@@ -147,32 +308,37 @@ nav {
     var(--canvas) calc(100% + 0.5px)
   );
 }
-.tab[aria-current]::before {
+.tab-surface::before {
   right: 100%;
   transform: scaleX(-1);
 }
-.tab[aria-current]::after {
+.tab-surface::after {
   left: 100%;
 }
-.tab[aria-current] :deep(svg:first-child) {
+.tab.home[aria-current] > svg,
+.tab[aria-current] .tab-name > svg {
   color: var(--accent);
 }
 .tab-name {
   height: 100%;
   min-width: 0;
-  gap: 9px;
+  gap: 8px;
+  border-radius: 6px;
   flex: 1;
 }
-.tab .icon-btn {
-  width: 22px;
-  height: 22px;
+/* Reserve the session number from the start so toggling it never moves the close button. */
+.tab-number {
+  font-variant-numeric: tabular-nums;
 }
-.tab .icon-btn svg {
-  width: 14px;
-  color: var(--muted);
+.tab-number[aria-hidden='true'] {
+  opacity: 0;
+}
+.tab .icon-btn {
+  width: 24px;
+  height: 24px;
 }
 .home {
-  padding: 0 36px 2px 30px;
+  padding: 0 36px var(--tab-content-bottom) 30px;
   gap: 10px;
   font-weight: 500;
   justify-content: center;
@@ -189,11 +355,77 @@ nav {
   width: 46px;
   height: 100%;
 }
-.window-buttons button:hover {
+.window-buttons:not(.hover-enabled) button {
+  transition: none;
+}
+.window-buttons.hover-enabled button:hover {
   background: #ffffff12;
 }
-.window-buttons button:last-child:hover {
+.window-buttons.hover-enabled button:last-child:hover {
   background: #c63448;
   color: white;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brand {
+    transition: var(--rail-motion);
+  }
+  .brand :is(.logo, strong) {
+    transition: opacity 160ms var(--ease);
+  }
+  .tab-surface,
+  .tab-number,
+  .tab-body {
+    transition: opacity var(--tab-fade);
+  }
+  .tab-number {
+    transition-duration: 120ms;
+  }
+  /* Prepare the permanent home tab's curved edges before the first session opens. */
+  .home > .tab-surface {
+    will-change: opacity;
+  }
+  /* TransitionGroup counts transitionend on this element, including its pseudo-elements.
+     Keep color and hover transitions on children so only width can finish a removal. */
+  .session {
+    --tab-duration: 200ms;
+    --tab-motion: var(--tab-duration) cubic-bezier(0.32, 0.04, 0.32, 1);
+    transition: width var(--tab-motion);
+  }
+  .session[inert] {
+    --tab-duration: 180ms;
+  }
+  .session[inert] > .tab-surface {
+    transition: opacity var(--tab-motion);
+  }
+  .session-enter-active .tab-clip,
+  .session-leave-active .tab-clip {
+    margin-inline-end: 7px;
+  }
+  .session-enter-active .tab-body {
+    transition: opacity var(--tab-duration) cubic-bezier(0.52, 0, 0.38, 1);
+  }
+  .session-leave-active {
+    width: 0;
+  }
+  .session-leave-active .tab-body {
+    opacity: 0;
+    transition-duration: var(--tab-duration);
+  }
+  .home::before,
+  .tab-clip::before {
+    transition: background-color var(--tab-fade);
+  }
+  .home,
+  .tab-name,
+  .tab-name > svg,
+  .home > svg {
+    transition: color var(--tab-fade);
+  }
+  @starting-style {
+    .session[aria-current] > .tab-surface,
+    .tab-body {
+      opacity: 0;
+    }
+  }
 }
 </style>

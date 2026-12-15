@@ -1,20 +1,61 @@
 @import 'tailwindcss';
+/* Only the open/closed fraction animates. A resized window uses its new width immediately. */
+@property --rail-fold {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
 :root {
   color-scheme: dark;
   --font: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --mono: 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', monospace;
   --rail: clamp(222px, 21vw, 272px);
+  --control-height: 36px;
+  --icon-button-size: 28px;
+  --control-radius: 8px;
   --bar: #252731;
+  --sidebar: #1f212b;
   --panel: #242631;
   --canvas: #181a22;
   --ink: #ecedf5;
   --accent: #b79aff;
+  --accent-hover: #c9b9ff;
+  --accent-ink: #221638;
+  --accent-soft: #b79aff1a;
   --muted: #a3a6b8;
+  --label: #c3c5d8;
+  --placeholder: #9fa1b3;
   --hover: #ffffff0d;
+  --highlight: #383b4b;
+  --selected: #38324e;
+  --selected-hover: #403957;
   --border: #3d414f;
-  font: 13.5px/1.5 var(--font);
+  --input: #191b24;
+  --input-border: #414452;
+  --search: #2b2d39;
+  --search-border: #323543;
+  --quick: #262832;
+  --button: #373a48;
+  --button-hover: #444858;
+  --error: #ff98aa;
+  --danger: #bf4056;
+  --danger-soft: color-mix(in srgb, var(--danger) 26%, transparent);
+  --danger-hover: #ad374c;
+  --favorite: #ffc96b;
+  --overlay: #04050b99;
+  --shadow: 0 22px 65px #0708107a;
+  --menu-shadow: 0 3px 10px -2px #07081080, 0 1px 3px #07081040;
+  --focus-ring: 0 0 0 1px var(--accent);
+  --ease: cubic-bezier(0.66, 0, 0.34, 1);
+  --settle: cubic-bezier(0.22, 0.82, 0.32, 1.18);
+  --rail-motion: --rail-fold 250ms var(--ease);
+  font: 14px/1.5 var(--font);
   color: var(--ink);
   background: var(--canvas);
   user-select: none;
+}
+:root.tray {
+  background: transparent;
 }
 html,
 body,
@@ -31,6 +72,7 @@ body,
   display: flex;
   flex: 1;
   min-height: 0;
+  overflow: clip;
 }
 main {
   min-width: 0;
@@ -48,7 +90,8 @@ button {
   cursor: pointer;
   --wails-draggable: no-drag;
 }
-button:disabled {
+button:disabled,
+input:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -56,15 +99,45 @@ input {
   user-select: text;
   --wails-draggable: no-drag;
 }
-button:focus-visible {
+button:focus-visible,
+[role='menuitem']:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+button:enabled:active:not(.tab, .tab-name),
+[role='menuitem']:active {
+  opacity: 0.8;
+  transition-duration: 0s;
+}
 input::placeholder {
-  color: #9699ad;
+  color: var(--placeholder);
+}
+.input-group {
+  position: relative;
+}
+.input-group > label {
+  display: contents;
+  cursor: text;
+  border-radius: inherit;
+}
+/* Extend the label across the padding, behind the native text and button targets. */
+.input-group > label::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.input-group input,
+.input-group > button {
+  position: relative;
+}
+.input-group input {
+  flex: 1;
+  min-width: 0;
+  outline: none;
 }
 kbd {
-  font: 500 11.5px/17px var(--font);
+  font: 500 12px/17px var(--font);
   padding: 0 5px;
   color: #a8acbe;
   border-radius: 5px;
@@ -74,16 +147,16 @@ kbd {
 .icon-btn {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: var(--icon-button-size);
+  height: var(--icon-button-size);
   color: var(--muted);
   border-radius: 6px;
   flex: none;
 }
-.icon-btn:hover,
+.icon-btn:enabled:hover,
 .icon-btn[data-state='open'] {
-  color: white;
-  background: #ffffff10;
+  color: var(--ink);
+  background: var(--hover);
 }
 .link {
   color: var(--accent);
@@ -92,75 +165,38 @@ kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 7px 16px;
-  border-radius: 7px;
-  color: #e8e8ef;
-  background: #373a48;
+  gap: 8px;
+  height: var(--control-height);
+  padding: 0 16px;
+  border-radius: var(--control-radius);
+  color: var(--ink);
+  background: var(--button);
   min-width: 72px;
   white-space: nowrap;
 }
+.button:enabled:hover {
+  background: var(--button-hover);
+}
 .button.primary {
   background: var(--accent);
-  color: #221638;
+  color: var(--accent-ink);
   font-weight: 550;
+}
+.button.primary:enabled:hover {
+  background: var(--accent-hover);
+}
+.button:focus-visible {
+  outline-offset: 2px;
 }
 .button.delete {
   color: white;
-  background: #bf4056;
+  background: var(--danger);
 }
-.button:hover {
-  filter: brightness(1.1);
-}
-.veil {
-  position: fixed;
-  inset: 0;
-  background: #04050b99;
-  z-index: 10;
-}
-.dialog,
-.menu {
-  position: fixed;
-  border: 1px solid var(--border);
-  background: var(--panel);
-  box-shadow: 0 22px 65px #0708107a;
-}
-.dialog {
-  z-index: 11;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  border-radius: 14px;
-  padding: 22px 24px;
-  width: 430px;
-  max-height: 94vh;
-  overflow: auto;
-  outline: none;
-}
-.menu {
-  position: relative;
-  min-width: 152px;
-  border-radius: 9px;
-  padding: 5px;
-  z-index: 2;
-}
-.menu [role='menuitem'] {
-  outline: none;
-  border-radius: 6px;
-  padding: 8px 11px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.menu [data-highlighted] {
-  background: #383b4b;
-}
-.danger,
-.warning {
-  color: #ff98aa;
+.button.delete:enabled:hover {
+  background: var(--danger-hover);
 }
 .warning {
+  color: var(--error);
   font-size: 13px;
   overflow-wrap: anywhere;
   user-select: text;
@@ -169,8 +205,74 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
   margin-top: 24px;
+}
+.popup[data-state='closed'] {
+  pointer-events: none !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  [role='menuitem'],
+  .host,
+  .tab {
+    transition:
+      background-color 130ms var(--ease),
+      color 130ms var(--ease),
+      opacity 120ms var(--ease);
+  }
+  .input-group,
+  .form input {
+    transition:
+      border-color 140ms var(--ease),
+      box-shadow 190ms var(--ease);
+  }
+  .input-group > label > svg {
+    transition:
+      color 140ms var(--ease),
+      scale 230ms var(--settle);
+  }
+  .input-group:focus-within > label > svg {
+    scale: 1.1;
+    color: var(--accent);
+  }
+  :is(.icon-btn, .connect, .shortcuts button, .favorite, .settings) > svg {
+    transition:
+      scale 190ms var(--settle),
+      translate 160ms var(--ease),
+      fill 150ms var(--ease);
+  }
+  :is(.icon-btn, .connect, .shortcuts button, .favorite, .settings):enabled:active > svg {
+    scale: 0.82;
+    transition-duration: 65ms;
+  }
+  .popup {
+    --popup-duration: 200ms;
+    transition:
+      opacity var(--popup-duration) var(--ease),
+      scale var(--popup-duration) var(--ease),
+      transform var(--popup-duration) var(--ease);
+  }
+  @starting-style {
+    .popup[data-state='open'] {
+      opacity: 0;
+      scale: var(--popup-scale, 1);
+      transform: translateY(var(--popup-offset, 0px));
+    }
+  }
+  .popup[data-state='closed'] {
+    opacity: 0;
+    scale: var(--popup-scale, 1);
+    transform: translateY(var(--popup-offset, 0px));
+    transition-duration: 130ms;
+    /* Reka Presence waits for animationend. CSS transitions can reverse mid-flight. */
+    animation: dismiss 130ms forwards;
+  }
+  @keyframes dismiss {
+    to {
+      visibility: hidden;
+    }
+  }
 }
 ::-webkit-scrollbar {
   width: 7px;

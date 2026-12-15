@@ -6,6 +6,7 @@ param(
 $ErrorActionPreference = "Stop"
 $oldBin = $env:GOBIN
 $oldCgo = $env:CGO_ENABLED
+$devRunner = $null
 Push-Location -LiteralPath $PSScriptRoot
 
 function Invoke-BuildTool {
@@ -15,6 +16,15 @@ function Invoke-BuildTool {
 }
 
 try {
+    if ($Action -eq 'dev') {
+        # Keep one preview runner alive across the first build and Go restarts.
+        $firstRunner = $false
+        $devRunner = [System.Threading.Mutex]::new($false, 'Local\Termigo.Dev.9245', [ref]$firstRunner)
+        if (!$firstRunner) {
+            Write-Output 'Termigo 开发预览已启动，继续使用现有窗口。'
+            return
+        }
+    }
     $env:CGO_ENABLED = '0'
     $env:GOBIN = (New-Item -ItemType Directory -Force -Path 'bin/tools').FullName
     $wails = Join-Path $env:GOBIN 'wails3.exe'
@@ -74,6 +84,7 @@ try {
         Write-Output "Packaged bin/$prefix-portable.zip and bin/$prefix-setup.exe"
     }
 } finally {
+    if ($null -ne $devRunner) { $devRunner.Dispose() }
     $env:GOBIN=$oldBin
     $env:CGO_ENABLED=$oldCgo
     Pop-Location

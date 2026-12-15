@@ -17,15 +17,19 @@ Termigo 是一款面向 Windows 的 SSH 桌面客户端，提供安装版和便�
 
 也可用 `Termigo.exe --portable` 启动便携模式。两个模式分别保存主机列表、SSH 主机指纹和界面偏好。卸载时保留用户数据。
 
+点击窗口右上角的 × 或按 `Alt+F4` 可将 Termigo 隐藏到系统托盘，已打开的会话会继续运行。单击托盘图标恢复窗口。要结束所有会话并退出，请右键单击托盘图标，选择「退出 Termigo」。
+
 程序使用独立的 `known_hosts`，不读取系统或个人 SSH 配置文件。首次连接请核对主机指纹。密码在终端中输入，主机库不保存密码。系统 SSH 客户端仍可使用本机默认密钥和代理程序。
 
 ## 开发
+
+前端开发与验收遵循[前端设计规范](docs/frontend-design-standards-zh.md)。组件封装、工作区布局和终端交互的具体做法见 [Termigo 前端实现细则](docs/frontend-implementation-zh.md)。
 
 准备 Go 1.26 或更高版本、Node.js 24、npm 和 PowerShell 7。在仓库根目录运行以下命令。首次构建自动安装项目内的 Wails 3 CLI 和前端依赖。
 
 | 命令 | 用途 |
 | --- | --- |
-| `.\build.ps1 dev` | 启动桌面开发窗口，支持 Vue 热更新，使用 `bin/dev/data` |
+| `.\build.ps1 dev` | 启动或复用同一个开发窗口，Vue 和样式改动在原窗口热更新，数据保存在 `bin/dev/data` |
 | `.\build.ps1 run` | 构建并启动标准版 |
 | `.\build.ps1 test` | 前端类型检查与构建、Go 静态检查和测试 |
 | `.\build.ps1 icons` | 强制重新生成图标，无损压缩并逐像素验证 RGBA |
@@ -38,6 +42,6 @@ Termigo 是一款面向 Windows 的 SSH 桌面客户端，提供安装版和便�
 
 工作台插画单独维护在 `frontend/src/assets/termigo-workspace.webp`，使用 512 × 425 像素的透明无损 WebP。重新生成应用图标不会覆盖插画。其他专用图标按 `termigo-<用途>.png` 命名。
 
-## 后续计划
+## 开发进度
 
-分屏终端、按主机配置代理、SFTP 文件管理和远程开发工作区。
+查看[开发路线图](docs/roadmap.md)，了解当前功能和 SSH、SFTP、远程开发的后续计划。

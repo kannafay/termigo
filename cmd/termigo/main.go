@@ -52,10 +52,7 @@ func main() {
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: fmt.Sprintf("io.github.kannafay.termigo.%x", key[:12]),
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
-				if window != nil {
-					window.Restore()
-					window.Focus()
-				}
+				showWindow(window)
 			},
 		},
 		OnShutdown: sessions.Shutdown,
@@ -66,17 +63,19 @@ func main() {
 		BackgroundColour:           application.NewRGB(24, 26, 34),
 		DefaultContextMenuDisabled: true,
 	})
-	if icon := icons[256]; len(icon) > 0 {
-		tray := app.SystemTray.New().SetIcon(icon)
-		tray.SetTooltip("Termigo")
-		tray.OnClick(func() {
-			if window.IsMinimised() {
-				window.UnMinimise()
-			}
-			window.Focus()
-		})
-	}
+	configureTray(app, window, icons[256])
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func showWindow(window *application.WebviewWindow) {
+	if window == nil {
+		return
+	}
+	window.Show()
+	if window.IsMinimised() {
+		window.UnMinimise()
+	}
+	window.Focus()
 }

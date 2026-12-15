@@ -1,5 +1,7 @@
 import { createApp } from 'vue'
-import App from './App.vue'
 import './theme.css'
 
-createApp(App).mount('#app')
+const tray = new URLSearchParams(location.search).has('tray')
+document.documentElement.classList.toggle('tray', tray)
+const { default: Root } = await (tray ? import('./components/TrayMenu.vue') : import('./App.vue'))
+createApp(Root).mount('#app')
