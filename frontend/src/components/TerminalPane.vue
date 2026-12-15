@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { ClipboardPaste, Copy, RotateCw, Search, SquareDashed, X } from 'lucide-vue-next'
+import { nextTick, onBeforeUnmount, onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { ClipboardPaste, Copy, RotateCw, Search, SquareDashed, SquareTerminal, X } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
@@ -12,6 +12,7 @@ import { ScrollbarAddon } from '../terminal/scrollbar'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import TerminalSearch from './TerminalSearch.vue'
+import CommandSnippets from './CommandSnippets.vue'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
@@ -47,6 +48,7 @@ let terminal: Terminal
 let fit: FitAddon
 let observer: ResizeObserver
 const id = shallowRef('')
+const snippetSession = shallowRef('')
 let input: ReturnType<typeof bindTerminalInput>
 let running = false
 let disposed = false
@@ -105,12 +107,26 @@ function closeSearch() {
   focusActivePane()
 }
 
+function openSnippets() {
+  searching.value = false
+  snippetSession.value = id.value
+}
+async function insertSnippet(text: string) {
+  const target = snippetSession.value
+  snippetSession.value = ''
+  await nextTick()
+  if (disposed || !target || target !== id.value || !props.active || !props.focused) return
+  terminal.focus()
+  input.paste(text)
+}
+
 function actions(): Action[] {
   return [
     { label: '复制', icon: Copy, shortcut: 'Ctrl+C', disabled: !hasSelection.value, run: input.copy },
     { label: '粘贴', icon: ClipboardPaste, shortcut: 'Ctrl+V', disabled: !id.value, run: input.paste },
     { label: '全选', icon: SquareDashed, shortcut: 'Ctrl+Shift+A', run: () => terminal.selectAll() },
     { label: '搜索终端', icon: Search, shortcut: 'Ctrl+Shift+F', separatorBefore: true, run: search },
+    { label: '命令片段', icon: SquareTerminal, disabled: !id.value, run: openSnippets },
     ...props.paneActions().map((action, index) => ({ ...action, separatorBefore: index === 0 })),
   ]
 }
@@ -120,6 +136,7 @@ function fail(error: unknown) {
 }
 function finish() {
   const old = id.value
+  snippetSession.value = ''
   id.value = ''
   repaintUntil = 0
   if (old) void Sessions.Close(old).catch(fail)
@@ -311,6 +328,7 @@ onUnmounted(() => terminal?.dispose())
       <TerminalSearch v-if="searching" ref="searchBox" :terminal="terminal" @close="closeSearch" />
     </div>
     <div v-if="warning" class="pane-warning warning" role="status">{{ warning }}</div>
+    <CommandSnippets :open="!!snippetSession" @close="snippetSession = ''" @insert="insertSnippet" />
     <div v-if="ended || pending" class="ended" role="status">
       <ScrollArea class="reason">
         <template v-if="pending">正在重新连接…</template>

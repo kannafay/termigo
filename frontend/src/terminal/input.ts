@@ -31,12 +31,12 @@ export function bindTerminalInput(
     queue = queue.then(() => clipboard.SetText(selection)).catch(() => warn('无法复制到剪贴板'))
   }
 
-  function paste() {
+  function paste(value?: string) {
     const key = session()
     if (!key) return
     queue = queue
       .then(async () => {
-        const text = await clipboard.Text()
+        const text = value ?? (await clipboard.Text())
         const area = terminal.textarea
         if (!text || session() !== key || !area || area.ownerDocument.activeElement !== area) return
         pasting = true
