@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,6 +46,7 @@ func main() {
 	app := application.New(application.Options{
 		Name:        "Termigo",
 		Description: "Termigo SSH Client",
+		LogLevel:    slog.LevelWarn, // Debug RPC traces may contain form arguments.
 		Windows:     application.WindowsOptions{WebviewUserDataPath: filepath.Join(profile.Directory, "WebView2")},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(frontend.Assets),
@@ -61,7 +63,10 @@ func main() {
 				showWindow(window)
 			},
 		},
-		OnShutdown: sessions.Shutdown,
+		OnShutdown: func() {
+			hosts.LockVault()
+			sessions.Shutdown()
+		},
 	})
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Termigo", URL: "/", Width: 1160, Height: 740, MinWidth: 780, MinHeight: 500,

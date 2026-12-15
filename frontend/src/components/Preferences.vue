@@ -1,14 +1,43 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue'
-import { Check, Copy, Minus, Plus } from 'lucide-vue-next'
+import { onMounted, shallowRef } from 'vue'
+import { Check, Copy, LockKeyhole, LockKeyholeOpen, Minus, Plus } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
-import { message, type Profile } from '../desktop'
+import { Hosts, message, type Profile } from '../desktop'
+import VaultDialog from './VaultDialog.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
 defineProps<{ profile: Profile }>()
 const size = defineModel<number>('size', { required: true })
 const copied = shallowRef(false)
 const error = shallowRef('')
+const vault = shallowRef('')
+const unlock = shallowRef(false)
+onMounted(async () => {
+  try {
+    vault.value = await Hosts.VaultState()
+  } catch (e) {
+    error.value = message(e)
+  }
+})
+
+function unlocked() {
+  vault.value = 'open'
+  unlock.value = false
+}
+
+async function toggleVault() {
+  if (vault.value !== 'open') {
+    unlock.value = true
+    return
+  }
+  try {
+    await Hosts.LockVault()
+    vault.value = 'locked'
+  } catch (e) {
+    error.value = message(e)
+  }
+}
+
 async function copyPath(path: string) {
   error.value = ''
   copied.value = false
@@ -37,6 +66,13 @@ async function copyPath(path: string) {
     </AppTooltip>
   </div>
   <div class="pref">
+    <span>凭据库</span>
+    <button class="button" :disabled="!vault" @click="toggleVault">
+      <component :is="vault === 'locked' ? LockKeyholeOpen : LockKeyhole" :size="14" aria-hidden="true" />
+      {{ vault === 'open' ? '锁定' : vault === 'new' ? '设置主密码' : '解锁' }}
+    </button>
+  </div>
+  <div class="pref">
     <span>运行模式</span>
     {{ profile.portable ? '便携模式' : '标准模式' }}
   </div>
@@ -56,6 +92,7 @@ async function copyPath(path: string) {
     <span>Termigo</span>
     {{ profile.version === 'dev' ? '开发版' : 'v' + profile.version }}
   </div>
+  <VaultDialog v-if="unlock" :create="vault === 'new'" @unlocked="unlocked" @close="unlock = false" />
 </template>
 
 <style scoped>

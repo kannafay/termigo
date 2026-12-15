@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,19 +18,16 @@ import (
 	"github.com/kannafay/termigo/internal/host"
 )
 
-type Book interface {
-	Lookup(string) (host.Host, error)
-}
-
 type Service struct {
 	mu        sync.Mutex
-	book      Book
+	trustMu   sync.Mutex
+	book      *host.Service
 	directory string
 	tabs      map[string]*terminal
 	stopped   bool
 }
 
-func New(book Book, directory string) *Service {
+func New(book *host.Service, directory string) *Service {
 	return &Service{book: book, directory: directory, tabs: make(map[string]*terminal)}
 }
 
@@ -52,6 +50,9 @@ func (s *Service) command(target *host.Host) (string, []string, error) {
 	h, err := host.Normalize(h)
 	if err != nil {
 		return "", nil, err
+	}
+	if h.HasSecret {
+		return "", nil, errors.New("主机已保存凭据，请从主机库重新打开")
 	}
 	ssh := filepath.Join(system, "OpenSSH", "ssh.exe")
 	if _, err := os.Stat(ssh); err != nil {
@@ -167,14 +168,26 @@ func (s *Service) Shutdown() {
 
 func clamp(n int) int { return max(2, min(n, 1000)) }
 
+type console interface {
+	io.Writer
+	Resize(cols, rows int) error
+}
+
 type terminal struct {
-	console pty.Pty
-	process *os.Process
+	console console
+	kill    func() error
 	out     chan string
 	cancel  chan struct{}
 	done    chan struct{}
 	mu      sync.Mutex
 	exited  bool
+}
+
+func newTerminal(c console, kill func() error) *terminal {
+	return &terminal{
+		console: c, kill: kill, out: make(chan string, 16),
+		cancel: make(chan struct{}), done: make(chan struct{}),
+	}
 }
 
 func start(program string, args []string, cols, rows int) (*terminal, error) {
@@ -195,8 +208,8 @@ func start(program string, args []string, cols, rows int) (*terminal, error) {
 		console.Close()
 		return nil, err
 	}
-	t := &terminal{console: console, process: cmd.Process, out: make(chan string, 16), cancel: make(chan struct{}), done: make(chan struct{})}
-	go t.pump()
+	t := newTerminal(console, cmd.Process.Kill)
+	go t.pump(console)
 	go func() {
 		_ = cmd.Wait()
 		t.mu.Lock()
@@ -208,16 +221,13 @@ func start(program string, args []string, cols, rows int) (*terminal, error) {
 	return t, nil
 }
 
-func (t *terminal) pump() {
+func (t *terminal) pump(r io.Reader) {
 	defer close(t.out)
 	buf := make([]byte, 32*1024)
 	for {
-		n, err := t.console.Read(buf)
+		n, err := r.Read(buf)
 		if n > 0 {
-			select {
-			case t.out <- base64.StdEncoding.EncodeToString(buf[:n]):
-			case <-t.cancel: // Drain outstanding output during Windows ConPTY shutdown.
-			}
+			_, _ = t.Write(buf[:n])
 		}
 		if err != nil {
 			return
@@ -225,8 +235,17 @@ func (t *terminal) pump() {
 	}
 }
 
+// Write streams PTY output to the renderer, including concurrent SSH stderr.
+func (t *terminal) Write(data []byte) (int, error) {
+	select {
+	case t.out <- base64.StdEncoding.EncodeToString(data):
+	case <-t.cancel: // Drain outstanding output during shutdown.
+	}
+	return len(data), nil
+}
+
 func (t *terminal) stop() {
 	close(t.cancel)
-	_ = t.process.Kill()
+	_ = t.kill()
 	<-t.done
 }

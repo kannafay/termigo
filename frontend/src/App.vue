@@ -23,7 +23,7 @@ import ResizeHandle from './components/ui/ResizeHandle.vue'
 import { emptyHost, useHosts } from './composables/useHosts'
 import { useSidebar } from './composables/useSidebar'
 import { useTabs } from './composables/useTabs'
-import { Config, message, type Host, type Profile } from './desktop'
+import { Config, message, type CredentialEdit, type Host, type Profile } from './desktop'
 
 type Modal = 'editor' | 'group' | 'delete' | 'settings'
 const TerminalPane = defineAsyncComponent(() => import('./components/TerminalPane.vue'))
@@ -61,8 +61,8 @@ function dismiss() {
   modal.value = undefined
 }
 
-async function saveHost(item: Host) {
-  if (await save(item)) {
+async function saveHost(item: Host, edit?: CredentialEdit) {
+  if (await save(item, edit)) {
     sidebar.value = true
     library.value?.reveal(item.group.trim(), item.favorite)
     dismiss()

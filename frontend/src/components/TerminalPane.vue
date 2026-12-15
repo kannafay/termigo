@@ -1,19 +1,25 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { RotateCw, X } from 'lucide-vue-next'
+import { Fingerprint, RotateCw, X } from 'lucide-vue-next'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { message, Sessions, type Host } from '../desktop'
+import { formatTarget } from '../composables/useHosts'
 import { bindTerminalInput } from '../terminal/input'
 import { ScrollbarAddon } from '../terminal/scrollbar'
 import AppTooltip from './ui/AppTooltip.vue'
+import AppDialog from './ui/AppDialog.vue'
+import VaultDialog from './VaultDialog.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
 const props = defineProps<{ host: Host | null; size: number; active: boolean }>()
 defineEmits<{ close: [] }>()
 const surface = useTemplateRef('surface')
 const ended = shallowRef('')
+const locked = shallowRef(false)
+const fingerprint = shallowRef('')
+let connecting: ReturnType<typeof Sessions.OpenSecure> | undefined
 const clipboardError = shallowRef('')
 let terminal: Terminal
 let fit: FitAddon
@@ -96,16 +102,37 @@ function send(key: string, text: string) {
     })
 }
 
-async function start() {
+function cancelLogin() {
+  locked.value = false
+  fingerprint.value = ''
+  ended.value = '已取消连接'
+}
+
+async function start(confirmed = '') {
   if (running || disposed) return
   running = true
+  locked.value = false
+  fingerprint.value = ''
   ended.value = ''
   window.clearTimeout(resizeTimer)
   terminal.reset()
   fit.fit()
   const origin = document.activeElement
   try {
-    const key = await Sessions.Open(props.host, terminal.cols, terminal.rows)
+    let key: string
+    if (props.host?.hasSecret) {
+      connecting = Sessions.OpenSecure(props.host, terminal.cols, terminal.rows, confirmed)
+      const result = await connecting
+      connecting = undefined
+      if (result.locked || result.fingerprint) {
+        locked.value = result.locked
+        fingerprint.value = result.fingerprint
+        return
+      }
+      key = result.id
+    } else {
+      key = await Sessions.Open(props.host, terminal.cols, terminal.rows)
+    }
     if (disposed) {
       await Sessions.Close(key)
       return
@@ -125,6 +152,7 @@ async function start() {
   } catch (e) {
     fail(e)
   } finally {
+    connecting = undefined
     finish()
     running = false
   }
@@ -139,8 +167,7 @@ onMounted(() => {
     cursorBlink: true,
     cursorStyle: 'bar',
     scrollback: 5000,
-    // Both PowerShell and Windows OpenSSH run in a local ConPTY.
-    windowsPty: { backend: 'conpty' },
+    windowsPty: props.host?.hasSecret ? undefined : { backend: 'conpty' },
     allowProposedApi: false,
     theme: {
       background: theme.getPropertyValue('--canvas').trim(),
@@ -184,6 +211,7 @@ watch(
 )
 onBeforeUnmount(() => {
   disposed = true
+  void connecting?.cancel()
   window.clearTimeout(resizeTimer)
   window.clearTimeout(clipboardTimer)
   observer?.disconnect()
@@ -198,7 +226,7 @@ onBeforeUnmount(() => {
     <div v-if="clipboardError" class="clipboard-error warning" role="status">{{ clipboardError }}</div>
     <div v-if="ended" class="ended" role="status">
       <ScrollArea class="reason">{{ ended }}</ScrollArea>
-      <button class="button primary" @click="start">
+      <button class="button primary" @click="start()">
         <RotateCw :size="14" />
         {{ host ? '重新连接' : '重新打开' }}
       </button>
@@ -206,10 +234,33 @@ onBeforeUnmount(() => {
         <button class="icon-btn" aria-label="关闭会话" @click="$emit('close')"><X /></button>
       </AppTooltip>
     </div>
+    <VaultDialog v-if="active && locked" @unlocked="start()" @close="cancelLogin" />
+    <AppDialog
+      v-if="active && host && fingerprint"
+      open
+      :icon="Fingerprint"
+      title="确认主机指纹"
+      :description="'首次连接 ' + formatTarget(host) + '，请先核对指纹。'"
+      @close="cancelLogin"
+    >
+      <code class="fingerprint">{{ fingerprint }}</code>
+      <div class="actions">
+        <button class="button" data-autofocus @click="cancelLogin">取消</button>
+        <button class="button primary" @click="start(fingerprint)">信任并连接</button>
+      </div>
+    </AppDialog>
   </div>
 </template>
 
 <style scoped>
+.fingerprint {
+  display: block;
+  margin-top: 12px;
+  font: 13px/1.5 var(--mono);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .pane {
   position: absolute;
   inset: 0;

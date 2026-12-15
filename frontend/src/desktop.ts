@@ -1,5 +1,9 @@
 export { Service as Config, type Profile } from '../bindings/github.com/kannafay/termigo/internal/config'
-export { Service as Hosts, type Host } from '../bindings/github.com/kannafay/termigo/internal/host'
+export {
+  Service as Hosts,
+  type Host,
+  type CredentialEdit,
+} from '../bindings/github.com/kannafay/termigo/internal/host'
 export { Service as Sessions } from '../bindings/github.com/kannafay/termigo/internal/session'
 
 export function message(error: unknown) {

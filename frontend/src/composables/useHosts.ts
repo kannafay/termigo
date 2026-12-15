@@ -1,5 +1,5 @@
 import { computed, shallowRef } from 'vue'
-import { Hosts, message, type Host } from '../desktop'
+import { Hosts, message, type Host, type CredentialEdit } from '../desktop'
 
 // hosts.json owns group membership. Only empty folders need separate storage.
 const folderKey = 'hostFolders'
@@ -84,7 +84,8 @@ export function useHosts() {
     createGroup,
     removeEmptyGroup,
     load: () => change(Hosts.List, loadError),
-    save: (host: Host) => change(() => Hosts.Save(host)),
+    save: (host: Host, edit?: CredentialEdit) =>
+      change(() => (edit?.action ? Hosts.SaveCredential(host, edit) : Hosts.Save(host))),
     remove: (id: string) => change(() => Hosts.Delete(id)),
   }
 }

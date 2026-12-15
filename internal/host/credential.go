@@ -1,0 +1,192 @@
+package host
+
+import (
+	"bytes"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"io"
+	"os"
+
+	"golang.org/x/crypto/ssh"
+)
+
+// CredentialEdit is input-only. Empty edits preserve existing credentials.
+type CredentialEdit struct {
+	Action string `json:"action"`
+	Secret string `json:"secret"`
+}
+
+func (r record) validSecret() bool {
+	if !r.HasSecret {
+		return r.KeyFingerprint == ""
+	}
+	if r.Auth == AuthPassword {
+		return r.KeyFingerprint == "" && r.IdentityFile == ""
+	}
+	return r.Auth == AuthKey && r.IdentityFile == "" && r.KeyFingerprint != ""
+}
+
+// Bind ciphertext to the login target, but permit renames and reorganising while locked.
+func binding(h Host) []byte {
+	data, _ := json.Marshal([]any{
+		"termigo/credential/1", h.ID, h.Auth, h.Address, h.Port, h.User, h.KeyFingerprint,
+	})
+	return data
+}
+
+func (s *Service) updateCredential(old record, h Host, edit CredentialEdit) (record, error) {
+	h.HasSecret = false
+	h.KeyFingerprint = ""
+	r := record{Host: h}
+	switch edit.Action {
+	case "":
+		if old.HasSecret {
+			r.HasSecret = true
+			r.KeyFingerprint = old.KeyFingerprint
+			if !bytes.Equal(binding(old.Host), binding(r.Host)) || r.IdentityFile != "" {
+				return record{}, errors.New("登录目标或认证方式已更改，请重新提供凭据或移除原凭据")
+			}
+			r.Box = old.Box
+		}
+	case "forget":
+		// The original private key file is never modified.
+	case "store":
+		if len(s.key) == 0 {
+			return record{}, ErrLocked
+		}
+		data, err := r.secretInput(edit.Secret)
+		if err != nil {
+			return record{}, err
+		}
+		defer clear(data)
+		box, err := aead(s.key)
+		if err != nil {
+			return record{}, err
+		}
+		r.HasSecret = true
+		r.Box = box.Seal(nil, nil, data, binding(r.Host))
+	default:
+		return record{}, errors.New("无效的凭据操作")
+	}
+	if r.Auth == AuthKey && !r.HasSecret && r.IdentityFile == "" {
+		return record{}, errors.New("请选择私钥文件")
+	}
+	return r, nil
+}
+
+func (r *record) secretInput(secret string) ([]byte, error) {
+	if len(secret) > 4096 {
+		return nil, errors.New("密码或私钥口令过长")
+	}
+	switch r.Auth {
+	case AuthPassword:
+		if secret == "" {
+			return nil, errors.New("请输入要保存的 SSH 密码")
+		}
+		return []byte(secret), nil
+	case AuthKey:
+		key, fp, err := importIdentity(r.IdentityFile, secret)
+		if err != nil {
+			return nil, err
+		}
+		r.IdentityFile = ""
+		r.KeyFingerprint = fp
+		return key, nil
+	default:
+		return nil, errors.New("自动认证不保存凭据")
+	}
+}
+
+func importIdentity(path, passphrase string) ([]byte, string, error) {
+	const limit = 128 * 1024
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, "", errors.New("无法打开私钥文件")
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, "", errors.New("请选择不超过 128 KB 的私钥文件")
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	defer clear(raw)
+	if err != nil || len(raw) > limit {
+		return nil, "", errors.New("无法读取私钥文件")
+	}
+	key, err := ssh.ParseRawPrivateKey(raw)
+	var missing *ssh.PassphraseMissingError
+	if errors.As(err, &missing) {
+		if passphrase == "" {
+			return nil, "", errors.New("该私钥已加密，请输入私钥口令")
+		}
+		key, err = ssh.ParseRawPrivateKeyWithPassphrase(raw, []byte(passphrase))
+	}
+	if err != nil {
+		return nil, "", errors.New("私钥格式不支持或口令错误")
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		return nil, "", errors.New("不支持该私钥类型")
+	}
+	block, err := ssh.MarshalPrivateKey(key, "")
+	if err != nil {
+		return nil, "", errors.New("无法导入该私钥类型")
+	}
+	defer clear(block.Bytes)
+	return pem.EncodeToMemory(block), ssh.FingerprintSHA256(signer.PublicKey()), nil
+}
+
+// Authentication stays off the Wails service's exported method set. The SSH
+// callbacks read credentials only after host verification and recheck the lock.
+func Authentication(s *Service, h Host) ssh.AuthMethod {
+	if h.Auth == AuthPassword {
+		return ssh.PasswordCallback(func() (string, error) {
+			data, err := s.credential(h)
+			if err != nil {
+				return "", err
+			}
+			defer clear(data)
+			return string(data), nil
+		})
+	}
+	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+		data, err := s.credential(h)
+		if err != nil {
+			return nil, err
+		}
+		defer clear(data)
+		signer, err := ssh.ParsePrivateKey(data)
+		if err != nil || ssh.FingerprintSHA256(signer.PublicKey()) != h.KeyFingerprint {
+			return nil, ErrInvalidCredential
+		}
+		return []ssh.Signer{signer}, nil
+	})
+}
+
+var ErrInvalidCredential = errors.New("凭据无法验证，请检查主机信息或重新保存凭据")
+
+func (s *Service) credential(h Host) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.key) == 0 {
+		return nil, ErrLocked
+	}
+	items, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	i := index(items, h.ID)
+	if i < 0 || !items[i].HasSecret || !bytes.Equal(binding(h), binding(items[i].Host)) {
+		return nil, errors.New("主机凭据已更改，请重新打开会话")
+	}
+	box, err := aead(s.key)
+	if err != nil {
+		return nil, err
+	}
+	data, err := box.Open(nil, nil, items[i].Box, binding(h))
+	if err != nil {
+		return nil, ErrInvalidCredential
+	}
+	return data, nil
+}

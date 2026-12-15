@@ -1,4 +1,4 @@
-// Package host manages SSH bookmarks. Credentials are never part of a bookmark.
+// Package host manages SSH bookmarks. Only public metadata crosses the list API.
 package host
 
 import (
@@ -11,15 +11,17 @@ import (
 )
 
 type Host struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Address      string `json:"address"`
-	Port         int    `json:"port"`
-	User         string `json:"user"`
-	Group        string `json:"group"`
-	Favorite     bool   `json:"favorite"`
-	Auth         string `json:"auth,omitempty"`
-	IdentityFile string `json:"identityFile,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Address        string `json:"address"`
+	Port           int    `json:"port"`
+	User           string `json:"user"`
+	Group          string `json:"group"`
+	Favorite       bool   `json:"favorite"`
+	Auth           string `json:"auth,omitempty"`
+	IdentityFile   string `json:"identityFile,omitempty"`
+	HasSecret      bool   `json:"hasSecret,omitempty"`
+	KeyFingerprint string `json:"keyFingerprint,omitempty"`
 }
 
 const (
@@ -75,6 +77,9 @@ func Normalize(h Host) (Host, error) {
 	case "", AuthPassword:
 		h.IdentityFile = ""
 	case AuthKey:
+		if h.HasSecret && h.IdentityFile == "" {
+			break
+		}
 		h.IdentityFile = strings.TrimSpace(h.IdentityFile)
 		if !validIdentityPath(h.IdentityFile) {
 			return Host{}, errors.New("请选择本机上的 SSH 私钥文件")

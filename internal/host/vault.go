@@ -1,0 +1,142 @@
+package host
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"os"
+	"unicode/utf8"
+
+	"golang.org/x/crypto/argon2"
+)
+
+var ErrLocked = errors.New("请先解锁凭据库")
+
+const vaultVersion = "termigo/vault/1"
+
+type envelope struct {
+	Version string `json:"version"`
+	Salt    []byte `json:"salt"`
+	Wrapped []byte `json:"wrappedKey"`
+}
+
+func aead(key []byte) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCMWithRandomNonce(block)
+}
+
+// Version 1 uses the memory-constrained Argon2id profile from RFC 9106.
+func wrappingCipher(password string, salt []byte) (cipher.AEAD, error) {
+	input := []byte(password)
+	defer clear(input)
+	key := argon2.IDKey(input, salt, 3, 64*1024, 4, 32)
+	defer clear(key)
+	return aead(key)
+}
+
+func (s *Service) VaultState() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.key) != 0 {
+		return "open", nil
+	}
+	if _, err := os.Stat(s.vaultPath); errors.Is(err, os.ErrNotExist) {
+		if err := s.checkNewVault(); err != nil {
+			return "", err
+		}
+		return "new", nil
+	} else if err != nil {
+		return "", errors.New("无法访问凭据库")
+	}
+	return "locked", nil
+}
+
+func (s *Service) LockVault() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.key)
+	s.key = nil
+}
+
+func (s *Service) UnlockVault(password string, create bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(password) > 1024 || utf8.RuneCountInString(password) < 8 {
+		return errors.New("主密码至少需要 8 个字符，最多 1024 字节")
+	}
+	if create {
+		return s.createVault(password)
+	}
+	data, err := os.ReadFile(s.vaultPath)
+	if err != nil {
+		return errors.New("无法打开 vault.json，请检查凭据库文件")
+	}
+	var v envelope
+	if json.Unmarshal(data, &v) != nil || v.Version != vaultVersion || len(v.Salt) != 16 {
+		return errors.New("凭据库格式无效，原文件已保留")
+	}
+	box, err := wrappingCipher(password, v.Salt)
+	if err != nil {
+		return err
+	}
+	key, err := box.Open(nil, nil, v.Wrapped, []byte(v.Version))
+	if err != nil || len(key) != 32 {
+		return errors.New("主密码错误或凭据库已损坏")
+	}
+	clear(s.key)
+	s.key = key
+	return nil
+}
+
+func (s *Service) checkNewVault() error {
+	items, err := s.load()
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.HasSecret {
+			return errors.New("已有加密凭据，请恢复原来的 vault.json")
+		}
+	}
+	return nil
+}
+
+func (s *Service) createVault(password string) error {
+	if err := s.checkNewVault(); err != nil {
+		return err
+	}
+	v := envelope{Version: vaultVersion, Salt: make([]byte, 16)}
+	rand.Read(v.Salt)
+	box, err := wrappingCipher(password, v.Salt)
+	if err != nil {
+		return err
+	}
+	key := make([]byte, 32)
+	defer clear(key)
+	rand.Read(key)
+	v.Wrapped = box.Seal(nil, nil, key, []byte(v.Version))
+	// Never overwrite an existing vault, including on a removable drive.
+	f, err := os.OpenFile(s.vaultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return errors.New("无法创建凭据库，请检查目录或重新打开设置")
+	}
+	err = json.NewEncoder(f).Encode(v)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(s.vaultPath)
+		return errors.New("凭据库写入失败")
+	}
+	clear(s.key)
+	s.key = append([]byte{}, key...)
+	return nil
+}
