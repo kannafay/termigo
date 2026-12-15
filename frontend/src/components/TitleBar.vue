@@ -13,6 +13,8 @@ import ConfirmDialog from './ui/ConfirmDialog.vue'
 const props = defineProps<{ tabs: Tab[]; active: number; sidebar: boolean }>()
 const emit = defineEmits<{ select: [key: number]; close: [keys: number | number[]]; local: []; toggle: [] }>()
 const { actions, confirming, request, confirmClose } = useTabActions(() => props.tabs, closeFromMenu)
+const brand = useTemplateRef('brand')
+const folding = shallowRef(false)
 const list = useTemplateRef('list')
 const track = useTemplateRef('track')
 const windowHover = shallowRef(false)
@@ -60,6 +62,14 @@ function measureSessions() {
     tab.style.setProperty('--session-width', `${width}px`)
   }
 }
+// Check before the first animation frame and after cancellation, including reduced motion.
+function syncFold() {
+  folding.value = !!brand.value
+    ?.getAnimations()
+    .some((animation) => animation instanceof CSSTransition && animation.transitionProperty === '--rail-fold')
+}
+watch(() => props.sidebar, syncFold, { flush: 'post' })
+
 // Native caption clicks stay in Windows. Older WebViews still deliver them to the DOM.
 function onTitleDoubleClick(event: MouseEvent) {
   if (!System.IsDesktop() || event.defaultPrevented || !(event.target instanceof Element)) return
@@ -88,19 +98,13 @@ watch(labels, measureSessions, { flush: 'post' })
 
 <template>
   <header class="titlebar" @dblclick.left="onTitleDoubleClick">
-    <div class="brand" :class="{ compact: !sidebar }">
-      <AppTooltip text="切换主机栏 (Ctrl+B)">
-        <button
-          type="button"
-          class="icon-btn"
-          aria-label="切换主机栏"
-          aria-controls="host-library"
-          :aria-expanded="sidebar"
-          @click="$emit('toggle')"
-        >
-          <PanelLeft />
-        </button>
-      </AppTooltip>
+    <div
+      ref="brand"
+      class="brand"
+      :class="{ compact: !sidebar }"
+      @transitionend.self="syncFold"
+      @transitioncancel.self="syncFold"
+    >
       <picture class="logo">
         <source media="(min-resolution: 1.75dppx)" :srcset="iconURL(256)" />
         <source media="(min-resolution: 1.5dppx)" :srcset="iconURL(128)" />
@@ -108,6 +112,20 @@ watch(labels, measureSessions, { flush: 'post' })
         <img :src="iconURL(84)" width="28" height="28" alt="" draggable="false" />
       </picture>
       <strong :aria-hidden="!sidebar">Termigo</strong>
+      <AppTooltip text="切换主机栏 (Ctrl+B)">
+        <button
+          type="button"
+          class="icon-btn"
+          aria-label="切换主机栏"
+          aria-controls="host-library"
+          :aria-expanded="sidebar"
+          :aria-disabled="folding"
+          @click="!folding && $emit('toggle')"
+        >
+          <PanelLeft />
+        </button>
+      </AppTooltip>
+      <span v-if="folding" class="toggle-guard" aria-hidden="true" />
     </div>
     <nav
       ref="list"
@@ -224,6 +242,7 @@ nav,
   align-items: center;
 }
 .titlebar {
+  position: relative;
   --available: calc(100vw - var(--rail));
   --tab-height: 41px;
   --tab-radius: 9px;
@@ -244,15 +263,24 @@ nav,
   min-width: clamp(0px, var(--available) - 390px, 35px);
 }
 .brand {
-  /* Fold the brand's trailing edge so the toggle never moves under the pointer. */
-  width: calc(var(--rail) + (56px - var(--rail)) * var(--rail-fold));
-  overflow: clip;
+  width: var(--rail);
+  margin-inline-start: calc((56px - var(--rail)) * var(--rail-fold));
   flex: none;
   gap: 10px;
-  padding-inline: 14px;
+  padding: 0 14px 0 19px;
 }
-.brand > .icon-btn {
-  margin-inline-end: 4px;
+/* Catch repeat clicks at the old button position while the tabs slide underneath. */
+.toggle-guard {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 14px;
+  width: var(--icon-button-size);
+  height: var(--icon-button-size);
+  --wails-draggable: no-drag;
+  app-region: no-drag;
+}
+.brand.compact .toggle-guard {
+  inset-inline-start: calc(var(--rail) - 14px - var(--icon-button-size));
 }
 .brand.compact {
   --rail-fold: 1;
