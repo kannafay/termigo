@@ -5,20 +5,30 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { message, Sessions, type Host, type Login, type OpenResult } from '../desktop'
+import { useReconnect } from '../composables/useReconnect'
 import { bindTerminalInput } from '../terminal/input'
 import { ScrollbarAddon } from '../terminal/scrollbar'
 import AppTooltip from './ui/AppTooltip.vue'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
-const props = defineProps<{ host: Host | null; size: number; active: boolean }>()
+const props = defineProps<{ host: Host | null; size: number; active: boolean; autoReconnect: boolean }>()
 defineEmits<{ close: [] }>()
 const surface = useTemplateRef('surface')
 const ended = shallowRef('')
 const prompt = shallowRef<OpenResult>()
 let login: Login = {}
 let connecting: ReturnType<typeof Sessions.Open> | undefined
-const clipboardError = shallowRef('')
+let lastJump: Login['jump']
+const { seconds, pending, schedule, reset, stop } = useReconnect(
+  () => props.autoReconnect && !!props.host?.hasSecret,
+  () => void start(true),
+  () => {
+    ended.value = '已取消自动重连'
+    void connecting?.cancel()
+  },
+)
+const warning = shallowRef('')
 let terminal: Terminal
 let fit: FitAddon
 let observer: ResizeObserver
@@ -26,7 +36,7 @@ let id = ''
 let running = false
 let disposed = false
 let inputQueue = Promise.resolve()
-let clipboardTimer: number | undefined
+let warningTimer: number | undefined
 let resizeTimer: number | undefined
 let resizing = false
 let repaintUntil = 0
@@ -58,10 +68,7 @@ async function resize() {
   try {
     await Sessions.Resize(key, terminal.cols, terminal.rows)
   } catch (e) {
-    if (id === key) {
-      fail(e)
-      finish()
-    }
+    handleIOError(key, e)
   } finally {
     resizing = false
   }
@@ -80,11 +87,20 @@ function finish() {
   if (old) void Sessions.Close(old).catch(fail)
 }
 
-function warnClipboard(text: string) {
+function handleIOError(key: string, e: unknown) {
+  if (id !== key) return
+  // A transport failure can race a resize or keystroke. Let Read drain the
+  // authenticated session and report the final exit reason in that case.
+  if (props.host?.hasSecret) return warn(message(e))
+  fail(e)
+  finish()
+}
+
+function warn(text: string) {
   if (disposed || !props.active) return
-  clipboardError.value = text
-  window.clearTimeout(clipboardTimer)
-  clipboardTimer = window.setTimeout(() => (clipboardError.value = ''), 2500)
+  warning.value = text
+  window.clearTimeout(warningTimer)
+  warningTimer = window.setTimeout(() => (warning.value = ''), 2500)
 }
 
 function send(key: string, text: string) {
@@ -92,12 +108,7 @@ function send(key: string, text: string) {
     .then(async () => {
       if (id === key) await Sessions.Write(key, text)
     })
-    .catch((e) => {
-      if (id === key) {
-        fail(e)
-        finish()
-      }
-    })
+    .catch((e) => handleIOError(key, e))
 }
 
 function cancelLogin() {
@@ -111,45 +122,67 @@ function resume(reply: Login) {
   void start()
 }
 
-async function start() {
+async function start(automatic = false) {
   if (running || disposed) return
+  if (!automatic) reset()
   running = true
   prompt.value = undefined
   ended.value = ''
   window.clearTimeout(resizeTimer)
-  terminal.reset()
   fit.fit()
   const origin = document.activeElement
   try {
-    connecting = Sessions.Open(props.host, terminal.cols, terminal.rows, login)
+    // Confirmations and temporary passwords are never carried into a new login.
+    const request: Login = automatic ? {} : login
+    if (automatic && lastJump) request.jump = lastJump
+    connecting = Sessions.Open(props.host, terminal.cols, terminal.rows, request)
     const result = await connecting
     connecting = undefined
+    if (disposed || (automatic && !pending.value)) {
+      if (result.id) await Sessions.Close(result.id)
+      return
+    }
+    pending.value = false
+    if (result.offline) {
+      login = {}
+      ended.value = result.offline
+      if (automatic) schedule()
+      return
+    }
     if (result.step) {
-      if (!disposed) prompt.value = result
+      if (automatic) ended.value = '需要重新验证，请手动连接'
+      else prompt.value = result
       return
     }
     login = {}
+    lastJump = result.jump
     const key = result.id
-    if (disposed) {
-      await Sessions.Close(key)
-      return
-    }
     id = key
+    const connectedAt = performance.now()
+    terminal.reset()
     expectRepaint()
     scheduleResize()
     if (document.activeElement === origin || document.activeElement === document.body) focusActivePane()
     while (!disposed) {
-      const data = await Sessions.Read(key)
-      if (!data || disposed) break
+      const { data, disconnected } = await Sessions.Read(key)
+      if (disposed || key !== id) return
+      if (!data) {
+        ended.value = disconnected ? '连接已中断' : '会话已结束'
+        if (disconnected) {
+          if (performance.now() - connectedAt >= 30000) reset()
+          schedule()
+        }
+        return
+      }
       const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
       await new Promise<void>((resolve) => terminal.write(bytes, resolve))
       repaintUntil = 0
     }
-    if (!disposed && !ended.value) ended.value = '会话已结束'
   } catch (e) {
     login = {}
     fail(e)
   } finally {
+    pending.value = false
     connecting = undefined
     finish()
     running = false
@@ -184,7 +217,7 @@ onMounted(() => {
   terminal.loadAddon(fit)
   terminal.open(surface.value!)
   terminal.loadAddon(new ScrollbarAddon())
-  bindTerminalInput(terminal, { session: () => id, send, warn: warnClipboard })
+  bindTerminalInput(terminal, { session: () => id, send, warn })
   observer = new ResizeObserver(scheduleResize)
   observer.observe(surface.value!)
   void start()
@@ -212,7 +245,7 @@ onBeforeUnmount(() => {
   login = {}
   void connecting?.cancel()
   window.clearTimeout(resizeTimer)
-  window.clearTimeout(clipboardTimer)
+  window.clearTimeout(warningTimer)
   observer?.disconnect()
   finish()
   terminal?.dispose()
@@ -222,12 +255,17 @@ onBeforeUnmount(() => {
 <template>
   <div class="pane">
     <div ref="surface" class="surface" />
-    <div v-if="clipboardError" class="clipboard-error warning" role="status">{{ clipboardError }}</div>
-    <div v-if="ended" class="ended" role="status">
-      <ScrollArea class="reason">{{ ended }}</ScrollArea>
-      <button class="button primary" @click="start()">
+    <div v-if="warning" class="pane-warning warning" role="status">{{ warning }}</div>
+    <div v-if="ended || pending" class="ended" role="status">
+      <ScrollArea class="reason">
+        <template v-if="pending">正在重新连接…</template>
+        <template v-else-if="seconds">连接已中断，{{ seconds }} 秒后重连</template>
+        <template v-else>{{ ended }}</template>
+      </ScrollArea>
+      <button v-if="seconds || pending" class="button" @click="stop">取消</button>
+      <button v-if="!pending" class="button primary" @click="start()">
         <RotateCw :size="14" />
-        {{ host ? '重新连接' : '重新打开' }}
+        {{ seconds ? '立即重连' : host ? '重新连接' : '重新打开' }}
       </button>
       <AppTooltip text="关闭会话" side="top">
         <button class="icon-btn" aria-label="关闭会话" @click="$emit('close')"><X /></button>
@@ -262,7 +300,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   user-select: text;
 }
-.clipboard-error {
+.pane-warning {
   position: absolute;
   bottom: 16px;
   right: 20px;

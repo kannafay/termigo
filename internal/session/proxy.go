@@ -21,6 +21,9 @@ func destination(h host.Host) string {
 	return net.JoinHostPort(strings.ToLower(h.Address), strconv.Itoa(h.Port))
 }
 
+// Only transport setup failures are retryable. Never retry rejected credentials.
+type dialFailure struct{ error }
+
 // Route both SSH implementations through the same dialer. With a proxy, only
 // its address is resolved locally. Failed tunnels never fall back to direct TCP.
 func dialTarget(ctx context.Context, h host.Host, password string) (net.Conn, error) {
@@ -29,7 +32,7 @@ func dialTarget(ctx context.Context, h host.Host, password string) (net.Conn, er
 	if p == (host.Proxy{}) {
 		c, err := (&net.Dialer{}).DialContext(ctx, "tcp", target)
 		if err != nil {
-			return nil, errors.New("无法连接到 SSH 服务器，请检查地址、端口和网络")
+			return nil, &dialFailure{errors.New("无法连接到 SSH 服务器，请检查地址、端口和网络")}
 		}
 		return c, nil
 	}
@@ -51,6 +54,11 @@ func dialTarget(ctx context.Context, h host.Host, password string) (net.Conn, er
 		}
 		c, err := d.(proxy.ContextDialer).DialContext(ctx, "tcp", target)
 		if err != nil {
+			var op *net.OpError
+			// SOCKS wraps the initial TCP dial as well as subsequent negotiation.
+			if errors.As(errors.Unwrap(err), &op) && op.Op == "dial" {
+				return nil, &dialFailure{errors.New("无法连接 SOCKS5 代理，请检查代理地址和端口")}
+			}
 			return nil, errors.New("SOCKS5 代理连接失败，请检查代理地址、认证信息和目标主机")
 		}
 		return c, nil
@@ -70,7 +78,7 @@ func (c *bufferedConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
 func connectHTTP(ctx context.Context, addr, target, user, password string) (net.Conn, error) {
 	c, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, errors.New("无法连接 HTTP 代理，请检查代理地址和端口")
+		return nil, &dialFailure{errors.New("无法连接 HTTP 代理，请检查代理地址和端口")}
 	}
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	ready := false

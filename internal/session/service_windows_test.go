@@ -25,10 +25,10 @@ func readUntil(t *testing.T, svc *Service, id string, needle string) {
 	var output strings.Builder
 	for !strings.Contains(output.String(), needle) {
 		chunk, err := svc.Read(ctx, id)
-		if err != nil || chunk == "" {
+		if err != nil || chunk.Data == "" {
 			t.Fatalf("did not see %q: %v, got %q", needle, err, output.String())
 		}
-		decoded, err := base64.StdEncoding.DecodeString(chunk)
+		decoded, err := base64.StdEncoding.DecodeString(chunk.Data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -67,6 +67,9 @@ func TestSessionAuthentication(t *testing.T) {
 	_, args, err := svc.command(&h, 0)
 	if err != nil || strings.Contains(strings.Join(args, " "), "PreferredAuthentications") {
 		t.Fatalf("legacy OpenSSH defaults: %v %v", args, err)
+	}
+	if !slices.Contains(args, "ServerAliveInterval=30") || !slices.Contains(args, "ServerAliveCountMax=3") {
+		t.Fatalf("missing SSH keepalives: %v", args)
 	}
 	h.Auth = host.AuthPassword
 	_, args, err = svc.command(&h, 0)

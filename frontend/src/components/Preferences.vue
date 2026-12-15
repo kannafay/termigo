@@ -4,10 +4,12 @@ import { Check, Copy, LockKeyhole, LockKeyholeOpen, Minus, Plus } from 'lucide-v
 import { Clipboard } from '@wailsio/runtime'
 import { Hosts, message, type Profile } from '../desktop'
 import VaultDialog from './VaultDialog.vue'
+import AppSwitch from './ui/AppSwitch.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
 defineProps<{ profile: Profile }>()
 const size = defineModel<number>('size', { required: true })
+const autoReconnect = defineModel<boolean>('autoReconnect', { required: true })
 const copied = shallowRef(false)
 const error = shallowRef('')
 const vault = shallowRef('')
@@ -63,6 +65,12 @@ async function copyPath(path: string) {
       <button class="icon-btn" aria-label="增大字号" :disabled="size >= 24" @click="size++">
         <Plus />
       </button>
+    </AppTooltip>
+  </div>
+  <div class="pref">
+    <span>已保存凭据的主机断线重连</span>
+    <AppTooltip text="自动尝试最多 3 次，重连后开启新会话" side="left">
+      <AppSwitch v-model="autoReconnect" aria-label="已保存凭据的主机断线重连" />
     </AppTooltip>
   </div>
   <div class="pref">

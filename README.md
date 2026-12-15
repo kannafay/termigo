@@ -49,6 +49,12 @@ HTTP 使用 [CONNECT](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6)
 
 跳板机和目标主机分别认证，首次连接时请分别核对指纹。跳板机使用内置 SSH 客户端，可用凭据库、指定私钥文件或临时密码。跳板机选「自动」时使用临时密码。代理密码、临时密码和私钥口令只用于当次连接。目标主机沿用自己的认证方式。
 
+## 保活与重连
+
+内置 SSH 和系统 [OpenSSH](https://man.openbsd.org/ssh_config#ServerAliveInterval) 都启用 30 秒间隔的保活。到「设置」开启「已保存凭据的主机断线重连」，可让已保存密码或已导入私钥的主机在意外断网后自动建立新会话。此选项默认关闭。
+
+重试间隔为 3、5、10 秒，等待时可立即重连或取消。正常退出、认证失败、指纹变化和需要交互验证时停止自动重试。重连不会恢复远端进程或重发命令。快速连接和未保存凭据的主机仍需手动重连，避免将系统 [OpenSSH 的认证错误](https://man.openbsd.org/ssh#EXIT_STATUS) 误判成断网。
+
 ## 开发
 
 前端开发与验收遵循[前端设计规范](docs/frontend-design-standards-zh.md)。组件封装、工作区布局和终端交互的具体做法见 [Termigo 前端实现细则](docs/frontend-implementation-zh.md)。

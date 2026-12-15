@@ -85,6 +85,8 @@ func (s *Service) command(target *host.Host, localPort int) (string, []string, e
 	args := []string{
 		"-F", "none", "-o", `UserKnownHostsFile="` + known + `"`,
 		"-o", "StrictHostKeyChecking=ask",
+		"-o", "ServerAliveInterval=" + strconv.Itoa(int(aliveInterval/time.Second)),
+		"-o", "ServerAliveCountMax=" + strconv.Itoa(aliveLimit),
 	}
 	switch h.Auth {
 	case host.AuthPassword:
@@ -122,6 +124,7 @@ type Login struct {
 type OpenResult struct {
 	ID          string     `json:"id"`
 	Step        string     `json:"step"`
+	Offline     string     `json:"offline,omitempty"`
 	Jump        *host.Host `json:"jump,omitempty"`
 	Fingerprint string     `json:"fingerprint"`
 }
@@ -170,7 +173,10 @@ func (s *Service) Open(ctx context.Context, target *host.Host, cols, rows int, l
 	t, err := s.connect(ctx, h, jump, cols, rows, login)
 	if err != nil {
 		var challenge *unknownHost
+		var offline *dialFailure
 		switch {
+		case errors.As(err, &offline) && !errors.Is(ctx.Err(), context.Canceled):
+			return OpenResult{Offline: err.Error()}, nil
 		case errors.As(err, &challenge):
 			step := "trust"
 			if challenge.jump {
@@ -193,7 +199,7 @@ func (s *Service) Open(ctx context.Context, target *host.Host, cols, rows int, l
 	}
 	s.tabs[id] = t
 	s.mu.Unlock()
-	return OpenResult{ID: id}, nil
+	return OpenResult{ID: id, Jump: jump}, nil
 }
 
 func (s *Service) connect(ctx context.Context, h, jump *host.Host, cols, rows int, login Login) (*terminal, error) {
@@ -228,18 +234,23 @@ func (s *Service) get(id string) *terminal {
 	return s.tabs[id]
 }
 
-// Read returns one chunk at a time. The renderer controls the rate and xterm
-// decodes UTF-8 across chunk boundaries. An empty result means EOF.
-func (s *Service) Read(ctx context.Context, id string) (string, error) {
+type ReadResult struct {
+	Data         string `json:"data"`
+	Disconnected bool   `json:"disconnected,omitempty"`
+}
+
+// An empty chunk is EOF. Only a lost, authenticated SSH transport permits retry.
+func (s *Service) Read(ctx context.Context, id string) (ReadResult, error) {
 	t := s.get(id)
 	if t == nil {
-		return "", nil
+		return ReadResult{}, nil
 	}
 	select {
-	case data := <-t.out:
-		return data, nil
+	case data, ok := <-t.out:
+		// Closing out publishes the exit reason after all buffered output.
+		return ReadResult{Data: data, Disconnected: !ok && t.disconnected}, nil
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return ReadResult{}, ctx.Err()
 	}
 }
 
@@ -298,13 +309,14 @@ type console interface {
 }
 
 type terminal struct {
-	console console
-	kill    func() error
-	out     chan string
-	cancel  chan struct{}
-	done    chan struct{}
-	mu      sync.Mutex
-	exited  bool
+	console      console
+	kill         func() error
+	out          chan string
+	cancel       chan struct{}
+	done         chan struct{}
+	mu           sync.Mutex
+	exited       bool
+	disconnected bool
 }
 
 func newTerminal(c console, kill func() error) *terminal {

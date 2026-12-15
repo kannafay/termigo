@@ -40,6 +40,7 @@ const confirmRestart = shallowRef(false)
 const draft = shallowRef<Host>(emptyHost())
 const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
 const fontSize = shallowRef(Math.min(24, Math.max(11, Number(localStorage.getItem('fontSize')) || 15)))
+const autoReconnect = shallowRef(localStorage.getItem('autoReconnect') === 'true')
 const selected = computed(() => tabs.value.find((t) => t.key === active.value)?.host?.id)
 const mode = computed(() => (profile.value ? (profile.value.portable ? '便携版' : '标准版') : ''))
 
@@ -147,6 +148,7 @@ const stopRestart = Events.On('tray:restart', ({ sender }) => {
 onBeforeUnmount(stopRestart)
 
 watch(fontSize, (value) => localStorage.setItem('fontSize', String(value)))
+watch(autoReconnect, (value) => localStorage.setItem('autoReconnect', String(value)))
 onMounted(async () => {
   window.addEventListener('keydown', shortcuts, true)
   try {
@@ -215,6 +217,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
           :inert="active !== tab.key"
           :key="tab.key"
           :host="tab.host"
+          :auto-reconnect="autoReconnect"
           :size="fontSize"
           :active="active === tab.key"
           @close="close(tab.key)"
@@ -261,7 +264,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
     @close="dismiss"
   />
   <AppDialog :open="modal === 'settings'" title="设置" :icon="Settings2" @close="dismiss">
-    <Preferences v-if="profile" v-model:size="fontSize" :profile="profile" />
+    <Preferences
+      v-if="profile"
+      v-model:size="fontSize"
+      v-model:auto-reconnect="autoReconnect"
+      :profile="profile"
+    />
     <p v-else>{{ initError || '正在读取配置…' }}</p>
   </AppDialog>
   <ConfirmDialog

@@ -5,18 +5,64 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync/atomic"
+	"time"
 
 	"github.com/kannafay/termigo/internal/host"
 	"golang.org/x/crypto/ssh"
 )
 
+const (
+	aliveInterval = 30 * time.Second
+	aliveLimit    = 3
+)
+
+// An SSH channel may close without exit-status while the transport is still
+// healthy. Only a failed transport read qualifies as a lost connection.
+type monitoredConn struct {
+	net.Conn
+	lost atomic.Bool
+}
+
+func (c *monitoredConn) Read(data []byte) (int, error) {
+	n, err := c.Conn.Read(data)
+	if err != nil {
+		c.lost.Store(true)
+	}
+	return n, err
+}
+
+// A negative reply is still proof of life. Keep at most one request in
+// flight and bound it by closing the connection if replies stop arriving.
+func keepAlive(client *ssh.Client, done <-chan struct{}, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+			expiry := time.AfterFunc(interval*aliveLimit, func() { _ = client.Close() })
+			_, _, err := client.SendRequest("keepalive@openssh.com", true, nil)
+			if !expiry.Stop() {
+				return
+			}
+			if err != nil {
+				_ = client.Close()
+				return
+			}
+		}
+	}
+}
+
 func (s *Service) openSecure(ctx context.Context, conn net.Conn, h host.Host, cols, rows int, confirmed string) (*terminal, error) {
-	client, err := s.sshClient(ctx, conn, h, confirmed, host.Authentication(s.book, h))
+	transport := &monitoredConn{Conn: conn}
+	client, err := s.sshClient(ctx, transport, h, confirmed, host.Authentication(s.book, h))
 	if err != nil {
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
-	t, err := openShell(client, cols, rows)
+	t, err := openShell(client, transport, cols, rows)
 	ready := stop()
 	if err != nil {
 		_ = client.Close()
@@ -26,6 +72,7 @@ func (s *Service) openSecure(ctx context.Context, conn net.Conn, h host.Host, co
 		t.stop()
 		return nil, errors.New("连接超时或已取消")
 	}
+	go keepAlive(client, t.done, aliveInterval)
 	return t, nil
 }
 
@@ -78,7 +125,7 @@ func (c remoteConsole) Resize(cols, rows int) error {
 	return c.session.WindowChange(rows, cols)
 }
 
-func openShell(client *ssh.Client, cols, rows int) (*terminal, error) {
+func openShell(client *ssh.Client, transport *monitoredConn, cols, rows int) (*terminal, error) {
 	shell, err := client.NewSession()
 	if err != nil {
 		return nil, err
@@ -96,7 +143,9 @@ func openShell(client *ssh.Client, cols, rows int) (*terminal, error) {
 		return nil, err
 	}
 	go func() {
-		_ = shell.Wait()
+		err := shell.Wait()
+		var missing *ssh.ExitMissingError
+		t.disconnected = errors.As(err, &missing) && transport.lost.Load()
 		t.mu.Lock()
 		t.exited = true
 		t.mu.Unlock()
