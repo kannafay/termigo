@@ -66,8 +66,8 @@ try {
     }
     Invoke-BuildTool npm.cmd @('run','build','--prefix','frontend')
     if ($Action -in @('test','package')) {
-        Invoke-BuildTool go @('vet','./...')
-        Invoke-BuildTool go @('test','-count=1','-timeout','60s','./...')
+        Invoke-BuildTool go @('vet','-tags=integration','./...')
+        Invoke-BuildTool go @('test','-tags=integration','-count=1','-timeout','60s','./...')
         if ($Action -eq 'test') { return }
     }
     $app = Join-Path $PSScriptRoot 'bin/Termigo.exe'

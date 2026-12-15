@@ -25,7 +25,7 @@ func (s *Service) resolveJump(target *host.Host, login Login) (*host.Host, error
 	if jump.JumpID != "" || jump.ID == target.ID {
 		return nil, errors.New("跳板机配置无效，请选择直接连接或使用代理的主机")
 	}
-	if login != (Login{}) && (login.Jump == nil || *login.Jump != jump) {
+	if login != (Login{}) && (login.Jump == nil || !sameConnection(*login.Jump, jump)) {
 		return nil, errors.New("跳板机信息已更改，请重新连接")
 	}
 	return &jump, nil

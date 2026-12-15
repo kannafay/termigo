@@ -3,6 +3,7 @@ package host
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -25,7 +26,7 @@ func TestHostLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored, err := New(dir).Lookup(saved.ID)
-	if err != nil || restored != saved {
+	if err != nil || !reflect.DeepEqual(restored, saved) {
 		t.Fatalf("restore: %+v %v", restored, err)
 	}
 	if list, err = book.Delete(saved.ID); err != nil || len(list) != 0 {

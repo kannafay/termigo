@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { reactive, shallowRef, useId, useTemplateRef, watch } from 'vue'
-import { Folder, Network, Star } from 'lucide-vue-next'
+import { ArrowLeftRight, Folder, Network, Star } from 'lucide-vue-next'
 import EndpointFields from './EndpointFields.vue'
 import { Hosts, message, type CredentialEdit, type Host } from '../desktop'
 import HostAuth from './HostAuth.vue'
+import ForwardDialog from './ForwardDialog.vue'
 import ProxyDialog from './ProxyDialog.vue'
 import VaultDialog from './VaultDialog.vue'
 import AppCombobox from './ui/AppCombobox.vue'
+import AppTooltip from './ui/AppTooltip.vue'
 
 const props = defineProps<{ initial: Host; hosts: Host[]; busy: boolean; groups: string[] }>()
 const emit = defineEmits<{ save: [host: Host, edit: CredentialEdit]; cancel: [] }>()
@@ -14,6 +16,7 @@ function draft(host: Host) {
   return {
     ...host,
     proxy: host.proxy,
+    forwards: host.forwards,
     jumpId: host.jumpId ?? '',
     auth: host.auth || 'auto',
     identityFile: host.identityFile ?? '',
@@ -23,6 +26,7 @@ function draft(host: Host) {
 }
 const vault = shallowRef('')
 const proxyOpen = shallowRef(false)
+const forwardOpen = shallowRef(false)
 const vaultError = shallowRef('')
 const checking = shallowRef(false)
 const form = reactive(draft(props.initial))
@@ -38,6 +42,7 @@ watch(
   (host) => {
     Object.assign(form, draft(host))
     proxyOpen.value = false
+    forwardOpen.value = false
     vault.value = vaultError.value = ''
     userInvalid.value = false
     endpoint.value?.reset()
@@ -142,18 +147,20 @@ async function submit() {
         />
       </div>
       <div class="actions">
+        <AppTooltip :text="form.favorite ? '取消收藏' : '收藏'">
+          <button
+            type="button"
+            class="icon-btn favorite"
+            aria-label="收藏"
+            :aria-pressed="form.favorite"
+            @click="form.favorite = !form.favorite"
+          >
+            <Star :fill="form.favorite ? 'currentColor' : 'none'" />
+          </button>
+        </AppTooltip>
         <button
           type="button"
-          class="option favorite"
-          :aria-pressed="form.favorite"
-          @click="form.favorite = !form.favorite"
-        >
-          <Star :fill="form.favorite ? 'currentColor' : 'none'" />
-          收藏
-        </button>
-        <button
-          type="button"
-          class="option proxy"
+          class="option"
           :class="{ configured: form.proxy || form.jumpId }"
           aria-haspopup="dialog"
           @click="proxyOpen = true"
@@ -161,11 +168,22 @@ async function submit() {
           <Network :size="16" aria-hidden="true" />
           {{ form.jumpId ? '跳板机' : form.proxy ? form.proxy.type.toUpperCase() + ' 代理' : '代理设置' }}
         </button>
+        <button
+          type="button"
+          class="option forwarding"
+          :class="{ configured: form.forwards?.some((rule) => !rule.disabled) }"
+          aria-haspopup="dialog"
+          @click="forwardOpen = true"
+        >
+          <ArrowLeftRight :size="16" aria-hidden="true" />
+          端口转发
+        </button>
         <button type="button" class="button" @click="$emit('cancel')">取消</button>
         <button class="button primary" type="submit">{{ busy ? '保存中…' : '保存' }}</button>
       </div>
     </fieldset>
   </form>
+  <ForwardDialog v-model:open="forwardOpen" v-model="form.forwards" />
   <ProxyDialog
     v-model:open="proxyOpen"
     v-model:proxy="form.proxy"
@@ -182,17 +200,25 @@ async function submit() {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
+.actions {
+  gap: 4px;
+}
+.actions .primary {
+  margin-left: 4px;
+  padding-inline: 8px;
+}
 .option {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   color: var(--muted);
+  font-size: 13px;
   border-radius: 6px;
   height: var(--control-height);
-  padding-inline: 6px;
+  padding-inline: 4px;
   white-space: nowrap;
 }
-.proxy {
+.forwarding {
   margin-right: auto;
 }
 .configured {

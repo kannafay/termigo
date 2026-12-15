@@ -62,10 +62,15 @@ func (s *Service) openSecure(ctx context.Context, conn net.Conn, h host.Host, co
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
-	t, err := openShell(client, transport, cols, rows)
+	closeSession, err := startForwards(client, h.Forwards)
+	if err != nil {
+		stop()
+		return nil, err
+	}
+	t, err := openShell(client, transport, cols, rows, closeSession)
 	ready := stop()
 	if err != nil {
-		_ = client.Close()
+		closeSession()
 		return nil, errors.New("服务器无法启动交互终端")
 	}
 	if !ready || ctx.Err() != nil {
@@ -125,7 +130,7 @@ func (c remoteConsole) Resize(cols, rows int) error {
 	return c.session.WindowChange(rows, cols)
 }
 
-func openShell(client *ssh.Client, transport *monitoredConn, cols, rows int) (*terminal, error) {
+func openShell(client *ssh.Client, transport *monitoredConn, cols, rows int, closeSession func()) (*terminal, error) {
 	shell, err := client.NewSession()
 	if err != nil {
 		return nil, err
@@ -149,7 +154,7 @@ func openShell(client *ssh.Client, transport *monitoredConn, cols, rows int) (*t
 		t.mu.Lock()
 		t.exited = true
 		t.mu.Unlock()
-		_ = client.Close()
+		closeSession()
 		close(t.out)
 		close(t.done)
 	}()

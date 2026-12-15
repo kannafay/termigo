@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -67,7 +68,7 @@ func TestVaultPortable(t *testing.T) {
 		t.Fatal("changed target without re-entering password")
 	}
 	listed, err := s.List()
-	if err != nil || listed[0] != h {
+	if err != nil || !reflect.DeepEqual(listed[0], h) {
 		t.Fatal("metadata update failed")
 	}
 	api, _ := json.Marshal(listed)

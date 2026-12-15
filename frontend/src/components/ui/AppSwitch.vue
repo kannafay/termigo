@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { SwitchRoot, SwitchThumb } from 'reka-ui'
+// A tooltip trigger may forward an undefined type. Never submit the parent form.
+defineOptions({ inheritAttrs: false })
 const checked = defineModel<boolean>({ required: true })
 </script>
 
 <template>
-  <SwitchRoot v-model="checked" class="switch" type="button">
+  <SwitchRoot v-bind="$attrs" v-model="checked" class="switch" type="button">
     <SwitchThumb class="thumb" />
   </SwitchRoot>
 </template>

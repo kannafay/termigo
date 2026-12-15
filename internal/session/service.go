@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,12 +57,19 @@ func (s *Service) resolve(target *host.Host) (*host.Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	if saved.Address != h.Address || saved.Port != h.Port || saved.User != h.User || saved.Auth != h.Auth ||
-		saved.HasSecret != h.HasSecret || saved.KeyFingerprint != h.KeyFingerprint ||
-		saved.IdentityFile != h.IdentityFile || saved.Proxy != h.Proxy || saved.JumpID != h.JumpID {
+	if !sameConnection(saved, h) {
 		return nil, errors.New("主机信息已更改，请从主机库重新打开")
 	}
 	return &saved, nil
+}
+
+// Ignore cosmetic edits, but never apply a changed route or forwarding rule
+// to a pending login or a reconnect from an existing tab.
+func sameConnection(a, b host.Host) bool {
+	return a.ID == b.ID && a.Address == b.Address && a.Port == b.Port && a.User == b.User &&
+		a.Auth == b.Auth && a.HasSecret == b.HasSecret && a.KeyFingerprint == b.KeyFingerprint &&
+		a.IdentityFile == b.IdentityFile && a.Proxy == b.Proxy && a.JumpID == b.JumpID &&
+		slices.Equal(a.Forwards, b.Forwards)
 }
 
 func (s *Service) command(target *host.Host, localPort int) (string, []string, error) {
@@ -109,6 +117,7 @@ func (s *Service) command(target *host.Host, localPort int) (string, []string, e
 		args = append(args, "-o", "HostKeyAlias="+knownhosts.Normalize(destination(h)), "-o", "CheckHostIP=no", "-o", "HostName=127.0.0.1")
 		h.Port = localPort
 	}
+	args = appendForwards(args, h.Forwards)
 	args = append(args, "-p", strconv.Itoa(h.Port), "-l", h.User, "--", h.Address)
 	return ssh, args, nil
 }

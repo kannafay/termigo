@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -171,7 +172,7 @@ func testJumpLogin(t *testing.T, mode string) {
 			t.Fatalf("want %q, got %+v %v", want, r, err)
 		}
 		if want != "" {
-			if r.ID != "" || r.Jump == nil || *r.Jump != jumpHost || <-done == nil {
+			if r.ID != "" || r.Jump == nil || !reflect.DeepEqual(*r.Jump, jumpHost) || <-done == nil {
 				t.Fatal("invalid login challenge")
 			}
 			login.Jump = r.Jump

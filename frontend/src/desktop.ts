@@ -2,6 +2,7 @@ export { Service as Config, type Profile } from '../bindings/github.com/kannafay
 export {
   Service as Hosts,
   type Host,
+  type Forward,
   type CredentialEdit,
 } from '../bindings/github.com/kannafay/termigo/internal/host'
 export {

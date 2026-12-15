@@ -11,19 +11,20 @@ import (
 )
 
 type Host struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Address        string `json:"address"`
-	Port           int    `json:"port"`
-	User           string `json:"user"`
-	Group          string `json:"group"`
-	Favorite       bool   `json:"favorite"`
-	Auth           string `json:"auth,omitempty"`
-	IdentityFile   string `json:"identityFile,omitempty"`
-	HasSecret      bool   `json:"hasSecret,omitempty"`
-	KeyFingerprint string `json:"keyFingerprint,omitempty"`
-	Proxy          Proxy  `json:"proxy,omitzero"`
-	JumpID         string `json:"jumpId,omitempty"`
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	Address        string    `json:"address"`
+	Port           int       `json:"port"`
+	User           string    `json:"user"`
+	Group          string    `json:"group"`
+	Favorite       bool      `json:"favorite"`
+	Auth           string    `json:"auth,omitempty"`
+	IdentityFile   string    `json:"identityFile,omitempty"`
+	HasSecret      bool      `json:"hasSecret,omitempty"`
+	KeyFingerprint string    `json:"keyFingerprint,omitempty"`
+	Proxy          Proxy     `json:"proxy,omitzero"`
+	JumpID         string    `json:"jumpId,omitempty"`
+	Forwards       []Forward `json:"forwards,omitempty"`
 }
 
 // Proxy contains only public connection settings. A proxy password is used
@@ -98,6 +99,11 @@ func Normalize(h Host) (Host, error) {
 	h.User = strings.TrimSpace(h.User)
 	h.Group = strings.TrimSpace(h.Group)
 	if err := h.Proxy.normalize(); err != nil {
+		return Host{}, err
+	}
+	var err error
+	h.Forwards, err = normalizeForwards(h.Forwards)
+	if err != nil {
 		return Host{}, err
 	}
 	if h.JumpID != "" {
