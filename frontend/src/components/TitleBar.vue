@@ -97,7 +97,7 @@ watch(labels, measureSessions, { flush: 'post' })
 </script>
 
 <template>
-  <header class="titlebar" @dblclick.left="onTitleDoubleClick">
+  <header class="titlebar" :class="{ folding }" @dblclick.left="onTitleDoubleClick">
     <div
       ref="brand"
       class="brand"
@@ -105,13 +105,15 @@ watch(labels, measureSessions, { flush: 'post' })
       @transitionend.self="syncFold"
       @transitioncancel.self="syncFold"
     >
-      <picture class="logo">
-        <source media="(min-resolution: 1.75dppx)" :srcset="iconURL(256)" />
-        <source media="(min-resolution: 1.5dppx)" :srcset="iconURL(128)" />
-        <source media="(min-resolution: 1.25dppx)" :srcset="iconURL(56)" />
-        <img :src="iconURL(84)" width="28" height="28" alt="" draggable="false" />
-      </picture>
-      <strong :aria-hidden="!sidebar">Termigo</strong>
+      <div class="brand-caption">
+        <picture class="logo">
+          <source media="(min-resolution: 1.75dppx)" :srcset="iconURL(256)" />
+          <source media="(min-resolution: 1.5dppx)" :srcset="iconURL(128)" />
+          <source media="(min-resolution: 1.25dppx)" :srcset="iconURL(56)" />
+          <img :src="iconURL(84)" width="28" height="28" alt="" draggable="false" />
+        </picture>
+        <strong :aria-hidden="!sidebar">Termigo</strong>
+      </div>
       <AppTooltip text="切换主机栏 (Ctrl+B)">
         <button
           type="button"
@@ -232,6 +234,7 @@ watch(labels, measureSessions, { flush: 'post' })
 <style scoped>
 .titlebar,
 .brand,
+.brand-caption,
 nav,
 .tab,
 .tab-body,
@@ -250,11 +253,11 @@ nav,
   height: 48px;
   background: var(--bar);
   --wails-draggable: drag;
-  /* WebView2 needs the literal value here to register a native caption. */
-  app-region: drag;
 }
-.titlebar :is(nav, button) {
-  app-region: no-drag;
+.titlebar:not(.folding) :is(.brand-caption, .drag-space) {
+  /* Register two solid caption rectangles. Cutting moving buttons out of one large
+     drag region makes WebView2 rebuild native windows on every animation frame. */
+  app-region: drag;
 }
 /* Keep one complete session tab accessible even with the widest sidebar. */
 .drag-space {
@@ -266,8 +269,14 @@ nav,
   width: var(--rail);
   margin-inline-start: calc((56px - var(--rail)) * var(--rail-fold));
   flex: none;
+  align-self: stretch;
+  padding-inline-end: 14px;
+}
+.brand-caption {
+  flex: 1;
+  align-self: stretch;
   gap: 10px;
-  padding: 0 14px 0 19px;
+  padding-inline: 19px 10px;
 }
 /* Catch repeat clicks at the old button position while the tabs slide underneath. */
 .toggle-guard {
@@ -277,7 +286,6 @@ nav,
   width: var(--icon-button-size);
   height: var(--icon-button-size);
   --wails-draggable: no-drag;
-  app-region: no-drag;
 }
 .brand.compact .toggle-guard {
   inset-inline-start: calc(var(--rail) - 14px - var(--icon-button-size));
