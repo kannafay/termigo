@@ -18,9 +18,10 @@ import {
 import AppTooltip from './AppTooltip.vue'
 import ScrollArea from './ScrollArea.vue'
 
-type Action = {
+export type Action = {
   label: string
   icon: Component
+  shortcut?: string
   disabled?: boolean
   danger?: boolean
   separatorBefore?: boolean
@@ -30,7 +31,7 @@ type Action = {
 const props = defineProps<{
   label: string
   tooltip?: string
-  items: Action[]
+  items: Action[] | (() => Action[])
   standalone?: boolean
   nativeBackdrop?: boolean
   context?: boolean
@@ -49,7 +50,7 @@ const placement = computed(() => {
 function rememberTrigger(event: MouseEvent) {
   const root = event.currentTarget as HTMLElement
   const target = event.target as Element
-  trigger.value = target.closest('button') ?? root.querySelector('button')
+  trigger.value = target.closest('button') ?? root.querySelector<HTMLElement>('button, textarea')
 }
 
 function select(item: Action) {
@@ -87,7 +88,7 @@ function select(item: Action) {
         @close-auto-focus="emit('closed')"
       >
         <ScrollArea class="menu-scroll" padding="var(--menu-padding)">
-          <template v-for="item in items" :key="item.label">
+          <template v-for="item in typeof items === 'function' ? items() : items" :key="item.label">
             <component
               :is="context ? ContextMenuSeparator : DropdownMenuSeparator"
               v-if="item.separatorBefore"
@@ -102,6 +103,7 @@ function select(item: Action) {
             >
               <component :is="item.icon" />
               {{ item.label }}
+              <span v-if="item.shortcut" class="shortcut" aria-hidden="true">{{ item.shortcut }}</span>
             </component>
           </template>
         </ScrollArea>
@@ -143,6 +145,12 @@ function select(item: Action) {
 }
 .menu-item:not(.danger, [data-disabled]) :deep(svg) {
   color: var(--label);
+}
+.shortcut {
+  margin-inline-start: auto;
+  padding-inline-start: 14px;
+  font-size: 12px;
+  color: var(--muted);
 }
 .menu-item[data-disabled] {
   color: var(--muted);

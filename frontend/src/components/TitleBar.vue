@@ -165,7 +165,7 @@ watch(labels, measureSessions, { flush: 'post' })
               v-slot="{ open }"
               context
               :label="tab.detail + ' 会话操作'"
-              :items="actions(tab.key, tab.detail, index)"
+              :items="() => actions(tab.key, tab.detail, index)"
             >
               <div class="tab-clip">
                 <div class="tab-body">

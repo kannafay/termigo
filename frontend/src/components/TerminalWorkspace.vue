@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
 import type { Host } from '../desktop'
+import { splitActions } from '../composables/useTabActions'
 import type { PaneLayout } from '../terminal/layout'
 import TerminalPane from './TerminalPane.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
@@ -53,6 +54,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
       :active="active"
       :focused="layout.current === pane.key"
       :secondary="pane.key !== 0"
+      :pane-actions="() => splitActions(layout, pane.key)"
       :auto-reconnect="autoReconnect"
       :class="{ selected: layout.current === pane.key && layout.geometry.panes.length > 1 }"
       @pointerdown.capture="layout.current = pane.key"

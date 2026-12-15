@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { RotateCw, X } from 'lucide-vue-next'
+import { onBeforeUnmount, onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { ClipboardPaste, Copy, RotateCw, Search, SquareDashed, X } from 'lucide-vue-next'
+import { Clipboard } from '@wailsio/runtime'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
@@ -8,7 +9,9 @@ import { message, Sessions, type Host, type Login, type OpenResult } from '../de
 import { useReconnect } from '../composables/useReconnect'
 import { bindTerminalInput } from '../terminal/input'
 import { ScrollbarAddon } from '../terminal/scrollbar'
+import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
+import TerminalSearch from './TerminalSearch.vue'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
@@ -18,10 +21,14 @@ const props = defineProps<{
   active: boolean
   focused: boolean
   secondary: boolean
+  paneActions: () => Action[]
   autoReconnect: boolean
 }>()
 defineEmits<{ close: [] }>()
 const surface = useTemplateRef('surface')
+const searchBox = useTemplateRef('searchBox')
+const searching = shallowRef(false)
+const hasSelection = shallowRef(false)
 const ended = shallowRef('')
 const prompt = shallowRef<OpenResult>()
 let login: Login = {}
@@ -39,7 +46,8 @@ const warning = shallowRef('')
 let terminal: Terminal
 let fit: FitAddon
 let observer: ResizeObserver
-let id = ''
+const id = shallowRef('')
+let input: ReturnType<typeof bindTerminalInput>
 let running = false
 let disposed = false
 let inputQueue = Promise.resolve()
@@ -63,10 +71,10 @@ function scheduleResize() {
 }
 
 async function resize() {
-  if (disposed || !props.active || (running && !id)) return
+  if (disposed || !props.active || (running && !id.value)) return
   if (!surface.value?.clientWidth || !surface.value.clientHeight) return
   if (resizing || performance.now() < repaintUntil) return scheduleResize()
-  const key = id
+  const key = id.value
   const { cols, rows } = terminal
   fit.fit()
   if (!key || (terminal.cols === cols && terminal.rows === rows)) return
@@ -81,22 +89,44 @@ async function resize() {
   }
 }
 function focusActivePane() {
-  if (!disposed && props.active && props.focused && !prompt.value && surface.value?.clientWidth)
-    terminal.focus()
+  if (disposed || !props.active || !props.focused || prompt.value || !surface.value?.clientWidth) return
+  if (searching.value) searchBox.value?.focus()
+  else terminal.focus()
 }
 defineExpose({ focus: focusActivePane })
+
+function search() {
+  if (searching.value) searchBox.value?.focus()
+  else searching.value = true
+}
+
+function closeSearch() {
+  searching.value = false
+  focusActivePane()
+}
+
+function actions(): Action[] {
+  return [
+    { label: '复制', icon: Copy, shortcut: 'Ctrl+C', disabled: !hasSelection.value, run: input.copy },
+    { label: '粘贴', icon: ClipboardPaste, shortcut: 'Ctrl+V', disabled: !id.value, run: input.paste },
+    { label: '全选', icon: SquareDashed, shortcut: 'Ctrl+Shift+A', run: () => terminal.selectAll() },
+    { label: '搜索终端', icon: Search, shortcut: 'Ctrl+Shift+F', separatorBefore: true, run: search },
+    ...props.paneActions().map((action, index) => ({ ...action, separatorBefore: index === 0 })),
+  ]
+}
+
 function fail(error: unknown) {
   if (!disposed && !ended.value) ended.value = message(error)
 }
 function finish() {
-  const old = id
-  id = ''
+  const old = id.value
+  id.value = ''
   repaintUntil = 0
   if (old) void Sessions.Close(old).catch(fail)
 }
 
 function handleIOError(key: string, e: unknown) {
-  if (id !== key) return
+  if (id.value !== key) return
   // A transport failure can race a resize or keystroke. Let Read drain the
   // authenticated session and report the final exit reason in that case.
   if (props.host?.hasSecret) return warn(message(e))
@@ -114,7 +144,7 @@ function warn(text: string) {
 function send(key: string, text: string) {
   inputQueue = inputQueue
     .then(async () => {
-      if (id === key) await Sessions.Write(key, text)
+      if (id.value === key) await Sessions.Write(key, text)
     })
     .catch((e) => handleIOError(key, e))
 }
@@ -166,15 +196,17 @@ async function start(automatic = false) {
     login = {}
     lastJump = result.jump
     const key = result.id
-    id = key
+    id.value = key
     const connectedAt = performance.now()
+    searching.value = false
+    hasSelection.value = false
     terminal.reset()
     expectRepaint()
     scheduleResize()
     if (document.activeElement === origin || document.activeElement === document.body) focusActivePane()
     while (!disposed) {
       const { data, disconnected } = await Sessions.Read(key)
-      if (disposed || key !== id) return
+      if (disposed || key !== id.value) return
       if (!data) {
         ended.value = disconnected ? '连接已中断' : '会话已结束'
         if (disconnected) {
@@ -208,7 +240,8 @@ onMounted(() => {
     cursorStyle: 'bar',
     scrollback: 5000,
     windowsPty: props.host?.hasSecret ? undefined : { backend: 'conpty' },
-    allowProposedApi: false,
+    // The search addon uses xterm's decoration API to highlight matches.
+    allowProposedApi: true,
     theme: {
       background: theme.getPropertyValue('--canvas').trim(),
       foreground: '#e7e7f1',
@@ -226,7 +259,8 @@ onMounted(() => {
   terminal.loadAddon(fit)
   terminal.open(surface.value!)
   terminal.loadAddon(new ScrollbarAddon())
-  bindTerminalInput(terminal, { session: () => id, send, warn })
+  input = bindTerminalInput(terminal, { session: () => id.value, send, warn, search, clipboard: Clipboard })
+  terminal.onSelectionChange(() => (hasSelection.value = terminal.hasSelection()))
   observer = new ResizeObserver(scheduleResize)
   observer.observe(surface.value!)
   focusActivePane()
@@ -264,13 +298,18 @@ onBeforeUnmount(() => {
   window.clearTimeout(warningTimer)
   observer?.disconnect()
   finish()
-  terminal?.dispose()
 })
+onUnmounted(() => terminal?.dispose())
 </script>
 
 <template>
   <div class="pane" @mousedown.left.self.prevent="focusActivePane">
-    <div ref="surface" class="surface" />
+    <div class="screen" @mousedown.left.self.prevent="focusActivePane">
+      <ActionMenu context label="终端操作" :items="actions">
+        <div ref="surface" class="surface" @pointerdown.left="searching = false" />
+      </ActionMenu>
+      <TerminalSearch v-if="searching" ref="searchBox" :terminal="terminal" @close="closeSearch" />
+    </div>
     <div v-if="warning" class="pane-warning warning" role="status">{{ warning }}</div>
     <div v-if="ended || pending" class="ended" role="status">
       <ScrollArea class="reason">
@@ -304,12 +343,18 @@ onBeforeUnmount(() => {
   flex-direction: column;
   overflow: clip;
   container-type: inline-size;
-  /* FitAddon already leaves space at the right edge for the floating thumb. */
-  padding: 18px 0 10px 21px;
+  padding-bottom: 10px;
 }
-.surface {
+.screen {
+  position: relative;
   flex: 1;
   min-height: 0;
+  /* FitAddon already leaves space at the right edge for the floating thumb. */
+  padding: 18px 0 0 21px;
+}
+.surface {
+  height: 100%;
+  isolation: isolate;
   overflow: hidden;
   user-select: text;
 }
@@ -327,7 +372,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-right: 12px;
+  margin-inline: 21px 12px;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--control-radius);

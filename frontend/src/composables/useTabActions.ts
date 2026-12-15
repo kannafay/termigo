@@ -6,14 +6,17 @@ import type { Axis, PaneLayout } from '../terminal/layout'
 type Scope = 'others' | 'right' | 'all'
 const titles = { others: '关闭其他', right: '关闭右边', all: '全部关闭' }
 
-export function splitActions(layout: PaneLayout, select: () => void, key = layout.current) {
+export function splitActions(layout: PaneLayout, key = layout.current, select?: () => void) {
   function split(axis: Axis) {
-    select()
+    select?.()
     layout.split(axis, key)
   }
   return [
     { label: '向右分屏', icon: Columns2, disabled: !layout.canSplit('x', key), run: () => split('x') },
     { label: '向下分屏', icon: Rows2, disabled: !layout.canSplit('y', key), run: () => split('y') },
+    ...(layout.geometry.panes.length > 1
+      ? [{ label: '关闭当前分屏', icon: X, run: () => layout.close(key) }]
+      : []),
   ]
 }
 
@@ -26,7 +29,8 @@ export function useTabActions(
   const request = shallowRef({ title: '', description: '', keys: [] as number[] })
 
   function actions(key: number, label: string, index: number) {
-    const layout = tabs()[index]!.layout
+    const layout = tabs()[index]?.layout
+    if (!layout) return []
     const prepare = (scope: Scope) => {
       const current = tabs()
       const target = current.findIndex((tab) => tab.key === key)
@@ -50,10 +54,7 @@ export function useTabActions(
     }
 
     return [
-      ...splitActions(layout, () => select(key)),
-      ...(layout.geometry.panes.length > 1
-        ? [{ label: '关闭当前分屏', icon: X, run: () => layout.close(layout.current) }]
-        : []),
+      ...splitActions(layout, layout.current, () => select(key)),
       { label: '关闭', icon: X, separatorBefore: true, run: () => close(key) },
       {
         label: titles.others,
