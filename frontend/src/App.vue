@@ -9,29 +9,35 @@ import {
   useTemplateRef,
   watch,
 } from 'vue'
+import { Events } from '@wailsio/runtime'
 import TitleBar from './components/TitleBar.vue'
 import HostLibrary from './components/HostLibrary.vue'
 import HomeView from './components/HomeView.vue'
 import HostEditor from './components/HostEditor.vue'
+import GroupEditor from './components/GroupEditor.vue'
 import Preferences from './components/Preferences.vue'
 import AppDialog from './components/ui/AppDialog.vue'
 import ConfirmDialog from './components/ui/ConfirmDialog.vue'
+import ResizeHandle from './components/ui/ResizeHandle.vue'
 import { emptyHost, useHosts } from './composables/useHosts'
+import { useSidebar } from './composables/useSidebar'
 import { useTabs } from './composables/useTabs'
 import { Config, message, type Host, type Profile } from './desktop'
 
-type Modal = 'editor' | 'delete' | 'settings'
+type Modal = 'editor' | 'group' | 'delete' | 'settings'
 const TerminalPane = defineAsyncComponent(() => import('./components/TerminalPane.vue'))
 const { active, tabs, open, close } = useTabs()
-const { hosts, load, save, remove, groups, busy, error } = useHosts()
+const { hosts, load, save, remove, groups, createGroup, removeEmptyGroup, busy, error, loadError } =
+  useHosts()
 const home = useTemplateRef('home')
 const library = useTemplateRef('library')
 const panes = useTemplateRef('panes')
 const profile = shallowRef<Profile>()
 const initError = shallowRef('')
 const modal = shallowRef<Modal>()
+const confirmRestart = shallowRef(false)
 const draft = shallowRef<Host>(emptyHost())
-const sidebar = shallowRef(localStorage.getItem('sidebar') !== 'hidden')
+const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
 const fontSize = shallowRef(Math.min(24, Math.max(11, Number(localStorage.getItem('fontSize')) || 15)))
 const selected = computed(() => tabs.value.find((t) => t.key === active.value)?.host?.id)
 const mode = computed(() => (profile.value ? (profile.value.portable ? '便携版' : '标准版') : ''))
@@ -57,9 +63,20 @@ function dismiss() {
 async function saveHost(item: Host) {
   if (await save(item)) {
     sidebar.value = true
-    library.value?.resetFilters()
+    library.value?.reveal(item.group.trim(), item.favorite)
     dismiss()
+    await nextTick()
+    if (document.activeElement === document.body) library.value?.focus()
   }
+}
+function saveGroup(name: string) {
+  if (draft.value.id) return saveHost({ ...draft.value, group: name })
+  if (!createGroup(name)) return
+  library.value?.reveal(name)
+  dismiss()
+}
+function forgetGroup(name: string) {
+  if (removeEmptyGroup(name)) library.value?.focus()
 }
 async function toggleFavorite(item: Host) {
   if (!(await save({ ...item, favorite: !item.favorite }))) return
@@ -75,8 +92,17 @@ async function deleteHost() {
   library.value?.focus()
 }
 function shortcuts(e: KeyboardEvent) {
-  if (modal.value || e.isComposing || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
-  if (e.target instanceof Element && e.target.closest('.pane, [role="menu"]')) return
+  if (
+    modal.value ||
+    confirmRestart.value ||
+    e.isComposing ||
+    !e.ctrlKey ||
+    e.altKey ||
+    e.metaKey ||
+    e.shiftKey
+  )
+    return
+  if (e.target instanceof Element && e.target.closest('.pane, [role="menu"], [role="dialog"]')) return
   switch (e.code) {
     case 'KeyT':
       if (!e.repeat) open(null)
@@ -105,7 +131,20 @@ function shortcuts(e: KeyboardEvent) {
   e.preventDefault()
   e.stopPropagation()
 }
-watch(sidebar, (value) => localStorage.setItem('sidebar', value ? 'visible' : 'hidden'))
+
+function restart() {
+  confirmRestart.value = false
+  void Events.Emit('app:restart')
+}
+
+const stopRestart = Events.On('tray:restart', ({ sender }) => {
+  if (sender !== 'tray') return
+  if (!tabs.value.length && !modal.value) return restart()
+  void Events.Emit('tray:show')
+  confirmRestart.value = true
+})
+onBeforeUnmount(stopRestart)
+
 watch(fontSize, (value) => localStorage.setItem('fontSize', String(value)))
 onMounted(async () => {
   window.addEventListener('keydown', shortcuts, true)
@@ -120,50 +159,67 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
 </script>
 
 <template>
-  <TitleBar
-    :tabs="tabs"
-    :active="active"
-    :sidebar="sidebar"
-    @select="selectTab"
-    @local="open(null)"
-    @close="close"
-    @toggle="sidebar = !sidebar"
-  />
-  <div class="workspace">
-    <HostLibrary
-      ref="library"
-      :inert="!sidebar"
-      :hosts="hosts"
-      :selected="selected"
-      :mode="mode"
-      :error="!modal ? error : ''"
-      @connect="open"
-      @create="show('editor')"
-      @edit="show('editor', $event)"
-      @remove="show('delete', $event)"
-      @favorite="toggleFavorite"
-      @settings="show('settings')"
-      @reload="load"
+  <div class="contents" :style="{ '--rail': width + 'px' }">
+    <TitleBar
+      :tabs="tabs"
+      :active="active"
+      :sidebar="sidebar"
+      @select="selectTab"
+      @local="open(null)"
+      @close="close"
+      @toggle="sidebar = !sidebar"
     />
-    <main>
-      <HomeView
-        v-show="!active"
-        ref="home"
+    <div class="workspace">
+      <HostLibrary
+        id="host-library"
+        ref="library"
+        :inert="!sidebar"
+        :hosts="hosts"
+        :groups="groups"
+        :selected="selected"
+        :mode="mode"
+        :error="loadError || (!modal ? error : '')"
         @connect="open"
-        @local="open(null)"
         @create="show('editor', $event)"
+        @create-group="show('group')"
+        @remove-empty-group="forgetGroup"
+        @move="show('group', $event)"
+        @edit="show('editor', $event)"
+        @remove="show('delete', $event)"
+        @favorite="toggleFavorite"
+        @settings="show('settings')"
+        @reload="load"
       />
-      <TerminalPane
-        v-for="tab in tabs"
-        ref="panes"
-        v-show="active === tab.key"
-        :key="tab.key"
-        :host="tab.host"
-        :size="fontSize"
-        :active="active === tab.key"
-        @close="close(tab.key)"
+      <ResizeHandle
+        v-if="sidebar"
+        aria-label="调整主机栏宽度"
+        aria-controls="host-library"
+        :size="width"
+        :min="minWidth"
+        :max="maxWidth"
+        @preview="preview = $event"
+        @change="setWidth"
       />
-    </main>
+      <main>
+        <HomeView
+          v-show="!active"
+          ref="home"
+          @connect="open"
+          @local="open(null)"
+          @create="show('editor', $event)"
+        />
+        <TerminalPane
+          v-for="tab in tabs"
+          ref="panes"
+          :inert="active !== tab.key"
+          :key="tab.key"
+          :host="tab.host"
+          :size="fontSize"
+          :active="active === tab.key"
+          @close="close(tab.key)"
+        />
+      </main>
+    </div>
   </div>
   <AppDialog
     :open="modal === 'editor'"
@@ -173,6 +229,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
     @close="dismiss"
   >
     <HostEditor :initial="draft" :groups="groups" :busy="busy" @save="saveHost" @cancel="dismiss" />
+  </AppDialog>
+  <AppDialog
+    :open="modal === 'group'"
+    :title="draft.id ? '移动到分组' : '新建分组'"
+    :busy="busy"
+    :error="error"
+    @close="dismiss"
+  >
+    <GroupEditor :host="draft" :groups="groups" :busy="busy" @save="saveGroup" @cancel="dismiss" />
   </AppDialog>
   <ConfirmDialog
     :open="modal === 'delete'"
@@ -188,4 +253,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
     <Preferences v-if="profile" v-model:size="fontSize" :profile="profile" />
     <p v-else>{{ initError || '正在读取配置…' }}</p>
   </AppDialog>
+  <ConfirmDialog
+    :open="confirmRestart"
+    title="重启 Termigo"
+    description="重启会关闭所有会话，未保存的更改将丢失。"
+    confirm-label="重启"
+    :busy="busy"
+    @confirm="restart"
+    @close="confirmRestart = false"
+  />
 </template>

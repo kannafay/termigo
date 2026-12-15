@@ -150,32 +150,6 @@ function submit() {
   left: auto;
   right: 0;
 }
-label {
-  display: grid;
-  gap: 6px;
-  color: var(--label);
-}
-input {
-  width: 100%;
-  min-width: 0;
-  height: var(--control-height);
-  border: 1px solid var(--input-border);
-  background: var(--input);
-  padding: 0 10px;
-  border-radius: var(--control-radius);
-  color: var(--ink);
-}
-input:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: var(--focus-ring);
-}
-input[aria-invalid='true'] {
-  border-color: var(--error);
-}
-input[aria-invalid='true']:focus {
-  box-shadow: 0 0 0 1px var(--error);
-}
 .favorite {
   margin-right: auto;
   display: flex;

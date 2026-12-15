@@ -18,13 +18,17 @@ export function useTabs() {
     active.value = key
   }
 
-  function close(key: number) {
-    const index = tabs.value.findIndex((tab) => tab.key === key)
-    if (index < 0) return
-    tabs.value = tabs.value.filter((tab) => tab.key !== key)
-    if (active.value === key) {
-      active.value = (tabs.value[index] ?? tabs.value[index - 1])?.key ?? 0
+  function close(keys: number | readonly number[]) {
+    const closing = new Set(typeof keys === 'number' ? [keys] : keys)
+    const current = tabs.value
+    const remaining = current.filter((tab) => !closing.has(tab.key))
+    if (remaining.length === current.length) return
+    if (closing.has(active.value)) {
+      const index = current.findIndex((tab) => tab.key === active.value)
+      const next = current.find((tab, i) => i > index && !closing.has(tab.key))
+      active.value = (next ?? remaining.at(-1))?.key ?? 0
     }
+    tabs.value = remaining
   }
 
   return { active, tabs, open, close }

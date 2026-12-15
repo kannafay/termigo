@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"github.com/kannafay/termigo/frontend"
 	"github.com/kannafay/termigo/internal/config"
@@ -19,6 +20,11 @@ import (
 func main() {
 	portable := flag.Bool("portable", false, "将用户数据保存在程序旁的 data 目录")
 	flag.Parse()
+	if err := waitForPreviousInstance(); err != nil {
+		log.Fatalf("等待 Termigo 退出失败: %v", err)
+	}
+	devRunner := os.Getenv("TERMIGO_DEV_RUNNER") == "1"
+	os.Unsetenv("TERMIGO_DEV_RUNNER")
 	exe, err := os.Executable()
 	if err != nil {
 		log.Fatal(err)
@@ -64,8 +70,27 @@ func main() {
 		DefaultContextMenuDisabled: true,
 	})
 	configureTray(app, window, icons[256])
+	var restarting atomic.Bool
+	app.Event.On("app:restart", func(event *application.CustomEvent) {
+		if event.Sender != window.Name() || !restarting.CompareAndSwap(false, true) {
+			return
+		}
+		if !devRunner {
+			if err := startReplacement(exe, os.Args[1:]); err != nil {
+				restarting.Store(false)
+				showWindow(window)
+				app.Dialog.Error().SetTitle("无法重启 Termigo").SetMessage(err.Error()).Show()
+				return
+			}
+		}
+		app.Quit()
+	})
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
+	}
+	if restarting.Load() && devRunner {
+		// The dev runner owns Vite and must keep it alive between instances.
+		os.Exit(75)
 	}
 }
 

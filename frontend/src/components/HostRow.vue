@@ -1,0 +1,144 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { FolderInput, Pencil, Server, Star, Trash2 } from 'lucide-vue-next'
+import { formatTarget } from '../composables/useHosts'
+import type { Host } from '../desktop'
+import ActionMenu from './ui/ActionMenu.vue'
+import AppTooltip from './ui/AppTooltip.vue'
+
+const { host } = defineProps<{ host: Host; selected: boolean; inFavorites: boolean }>()
+const emit = defineEmits<{ connect: []; edit: []; move: []; favorite: []; remove: [] }>()
+const actions = computed(() => [
+  { label: '编辑主机', icon: Pencil, run: () => emit('edit') },
+  { label: '移动到分组', icon: FolderInput, run: () => emit('move') },
+  { label: host.favorite ? '取消收藏' : '收藏主机', icon: Star, run: () => emit('favorite') },
+  { label: '删除主机', icon: Trash2, danger: true, separatorBefore: true, run: () => emit('remove') },
+])
+</script>
+
+<template>
+  <ActionMenu v-slot="{ open }" context :label="host.name + ' 主机操作'" :items="actions">
+    <div class="host">
+      <AppTooltip
+        :text="[host.name, host.group, formatTarget(host)].filter(Boolean).join('\n')"
+        side="right"
+        :side-offset="20"
+        :disabled="open"
+      >
+        <button
+          class="open-host"
+          :aria-current="selected || undefined"
+          :aria-label="'连接 ' + host.name + ' ' + formatTarget(host)"
+          @click="emit('connect')"
+        >
+          <span class="server"><Server :size="16" /></span>
+          <span class="name">
+            <Star v-if="host.favorite && !inFavorites" :size="12" class="gold" fill="currentColor" />
+            <span class="truncate">{{ host.name }}</span>
+          </span>
+          <small class="truncate">{{ formatTarget(host, false) }}</small>
+        </button>
+      </AppTooltip>
+      <div class="more">
+        <ActionMenu :label="host.name + ' 更多操作'" :items="actions" />
+      </div>
+    </div>
+  </ActionMenu>
+</template>
+
+<style scoped>
+@property --host-action-opacity {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+.host,
+.name {
+  display: flex;
+  align-items: center;
+}
+.host {
+  --row-end: 4px;
+  position: relative;
+  border-radius: var(--control-radius);
+  padding: 0 var(--row-end) 0 8px;
+  margin-bottom: 2px;
+}
+.host:hover {
+  background: var(--hover);
+}
+.host:hover,
+.host:has(:focus-visible, [aria-expanded='true']) {
+  --host-action-opacity: 1;
+}
+.more {
+  position: absolute;
+  right: var(--row-end);
+  display: flex;
+  opacity: var(--host-action-opacity);
+}
+/* Fade just the text, keeping the row width and keyboard outline stable. */
+.name,
+.open-host small {
+  mask-image: linear-gradient(
+    to left,
+    rgb(0 0 0 / calc(1 - var(--host-action-opacity))) var(--icon-button-size),
+    black calc(var(--icon-button-size) + 24px)
+  );
+}
+@media (hover: none) {
+  .host {
+    --host-action-opacity: 1;
+  }
+}
+.open-host {
+  --line: 16px;
+  display: grid;
+  grid-template-columns: calc(2 * var(--line)) minmax(0, 1fr);
+  column-gap: 8px;
+  line-height: var(--line);
+  border-radius: var(--control-radius);
+  text-align: left;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0;
+}
+.server {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: var(--control-radius);
+}
+.name {
+  font-size: 13px;
+  font-weight: 520;
+  gap: 6px;
+}
+.open-host small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.gold {
+  color: var(--favorite);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .host {
+    transition:
+      background-color 130ms var(--ease),
+      --host-action-opacity 130ms var(--ease);
+  }
+  .gold {
+    transition:
+      scale 220ms var(--settle),
+      opacity 140ms var(--ease);
+  }
+  @starting-style {
+    .gold {
+      opacity: 0;
+      scale: 0.5;
+    }
+  }
+}
+</style>

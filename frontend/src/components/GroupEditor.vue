@@ -1,0 +1,108 @@
+<script setup lang="ts">
+import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { Check, Folder, Layers } from 'lucide-vue-next'
+import type { Host } from '../desktop'
+import ScrollArea from './ui/ScrollArea.vue'
+
+const props = defineProps<{ host: Host; groups: string[]; busy: boolean }>()
+const emit = defineEmits<{ save: [name: string]; cancel: [] }>()
+const name = shallowRef(props.host.group)
+const moving = computed(() => !!props.host.id)
+const input = useTemplateRef('input')
+const issue = shallowRef('')
+const errorId = useId()
+
+function selectGroup(group: string) {
+  name.value = group
+  issue.value = ''
+}
+watch(
+  () => props.host,
+  (host) => selectGroup(host.group),
+)
+
+function submit() {
+  if (props.busy) return
+  const group = name.value.trim()
+  if (!moving.value && !group) issue.value = '请输入分组名称'
+  else if (!moving.value && props.groups.includes(group)) issue.value = '分组名称已存在'
+  else if (group === '未分组' && !props.groups.includes(group)) issue.value = '请换一个分组名称'
+  else {
+    emit('save', group)
+    return
+  }
+  input.value?.focus()
+}
+</script>
+
+<template>
+  <form class="form" @submit.prevent="submit">
+    <label>
+      分组名称
+      <input
+        ref="input"
+        v-model="name"
+        data-autofocus
+        :disabled="busy"
+        :placeholder="moving ? '未分组' : '输入分组名称'"
+        maxlength="40"
+        :aria-invalid="!!issue"
+        :aria-describedby="issue ? errorId : undefined"
+        @input="issue = ''"
+      />
+    </label>
+    <p v-if="issue" :id="errorId" class="warning" role="alert">{{ issue }}</p>
+    <ScrollArea v-if="moving" class="group-scroll">
+      <div class="choices" role="group" aria-label="选择分组">
+        <button
+          v-for="group in [...groups, '']"
+          :key="group"
+          type="button"
+          :disabled="busy"
+          :aria-pressed="name.trim() === group"
+          @click="selectGroup(group)"
+        >
+          <Folder v-if="group" />
+          <Layers v-else />
+          <span class="truncate">{{ group || '未分组' }}</span>
+          <Check v-if="name.trim() === group" class="ml-auto" />
+        </button>
+      </div>
+    </ScrollArea>
+    <div class="actions">
+      <button type="button" class="button" :disabled="busy" @click="emit('cancel')">取消</button>
+      <button class="button primary" type="submit" :disabled="busy || (moving && name.trim() === host.group)">
+        {{ busy ? '保存中…' : '保存' }}
+      </button>
+    </div>
+  </form>
+</template>
+
+<style scoped>
+.group-scroll {
+  margin-top: 8px;
+  margin-inline-end: calc(-1 * var(--scrollbar-space));
+  max-height: min(200px, 32vh);
+}
+.choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+.choices button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 10px;
+  height: var(--control-height);
+  border-radius: var(--control-radius);
+  color: var(--label);
+}
+.choices button:enabled:hover {
+  background: var(--hover);
+}
+.choices button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+</style>

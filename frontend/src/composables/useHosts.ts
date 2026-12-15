@@ -1,21 +1,74 @@
 import { computed, shallowRef } from 'vue'
 import { Hosts, message, type Host } from '../desktop'
 
-export function useHosts() {
-  const hosts = shallowRef<Host[]>([])
-  const error = shallowRef('')
-  const busy = shallowRef(false)
-  const groups = computed(() => [...new Set(hosts.value.map((h) => h.group).filter(Boolean))].sort())
+// hosts.json owns group membership. Only empty folders need separate storage.
+const folderKey = 'hostFolders'
+function readEmptyFolders(): string[] {
+  try {
+    const names: unknown = JSON.parse(localStorage.getItem(folderKey) ?? '[]')
+    if (Array.isArray(names)) return names.filter((name) => typeof name === 'string' && name.trim())
+  } catch {
+    // An unavailable WebView preference must not prevent loading the host file.
+  }
+  return []
+}
 
-  async function change(request: () => Promise<Host[] | null>) {
+export function useHosts() {
+  // Undefined until the first successful response. Wails can return null for an empty library.
+  const hosts = shallowRef<Host[]>()
+  const error = shallowRef('')
+  const loadError = shallowRef('')
+  const busy = shallowRef(false)
+  const emptyFolders = shallowRef(readEmptyFolders())
+  const groups = computed(() => {
+    const names = new Set(emptyFolders.value)
+    for (const host of hosts.value ?? []) if (host.group) names.add(host.group)
+    return [...names].sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }))
+  })
+
+  function setEmptyFolders(names: string[], failure = error) {
+    try {
+      localStorage.setItem(folderKey, JSON.stringify(names))
+      emptyFolders.value = names
+      failure.value = ''
+      return true
+    } catch {
+      failure.value = '无法保存空分组，请检查本地存储空间'
+      return false
+    }
+  }
+
+  function createGroup(name: string) {
+    if (!name || groups.value.includes(name)) return false
+    return setEmptyFolders([...emptyFolders.value, name])
+  }
+
+  function removeEmptyGroup(name: string) {
+    if (busy.value || !hosts.value || hosts.value.some((h) => h.group === name)) return false
+    return setEmptyFolders(emptyFolders.value.filter((group) => group !== name))
+  }
+
+  async function change(request: () => Promise<Host[] | null>, failure = error) {
     if (busy.value) return false
     busy.value = true
     error.value = ''
+    if (failure === loadError) loadError.value = ''
     try {
-      hosts.value = (await request()) ?? []
+      const next = (await request()) ?? []
+      // Moving or deleting the last host leaves an empty group the user can reuse.
+      const occupied = new Set(next.map((host) => host.group))
+      const empty = groups.value.filter((group) => !occupied.has(group))
+      hosts.value = next
+      loadError.value = ''
+      if (
+        empty.length !== emptyFolders.value.length ||
+        empty.some((name, i) => name !== emptyFolders.value[i])
+      ) {
+        setEmptyFolders(empty, loadError)
+      }
       return true
     } catch (e) {
-      error.value = message(e)
+      failure.value = message(e)
       return false
     } finally {
       busy.value = false
@@ -26,8 +79,11 @@ export function useHosts() {
     hosts,
     busy,
     error,
+    loadError,
     groups,
-    load: () => change(Hosts.List),
+    createGroup,
+    removeEmptyGroup,
+    load: () => change(Hosts.List, loadError),
     save: (host: Host) => change(() => Hosts.Save(host)),
     remove: (id: string) => change(() => Hosts.Delete(id)),
   }

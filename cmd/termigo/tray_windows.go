@@ -1,15 +1,20 @@
 package main
 
 import (
+	"math"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/w32"
 )
 
-// Logical pixels, including the transparent area around the menu's shadow.
+// Leave transparent space for the shadow on all sides of the animated menu.
 const (
-	trayWidth  = 208
-	trayHeight = 122
+	trayInset      = 12
+	trayMenuWidth  = 152
+	trayMenuHeight = 3*32 + 9 + 2*(5+1) // Rows, separator, padding and border.
+	trayWidth      = trayMenuWidth + 2*trayInset
+	trayHeight     = trayMenuHeight + 2*trayInset
 )
 
 func configureTray(app *application.App, window *application.WebviewWindow, icon []byte) {
@@ -30,6 +35,9 @@ func configureTray(app *application.App, window *application.WebviewWindow, icon
 		Frameless:                  true,
 		DisableResize:              true,
 		AlwaysOnTop:                true,
+		MinimiseButtonState:        application.ButtonHidden,
+		MaximiseButtonState:        application.ButtonHidden,
+		CloseButtonState:           application.ButtonHidden,
 		BackgroundType:             application.BackgroundTypeTransparent,
 		DefaultContextMenuDisabled: true,
 		Windows: application.WindowsWindow{
@@ -38,20 +46,48 @@ func configureTray(app *application.App, window *application.WebviewWindow, icon
 		},
 	})
 
+	var glass trayGlass
+	app.OnShutdown(glass.close)
+	// The taskbar is also topmost. Keep the fading popup above it without
+	// activating it again or swallowing the user's click on the taskbar.
+	popup.OnWindowEvent(events.Windows.WindowInactive, func(_ *application.WindowEvent) {
+		application.InvokeSync(func() {
+			hwnd := uintptr(popup.NativeWindow())
+			if hwnd != 0 && w32.IsWindowVisible(hwnd) {
+				w32.SetWindowPos(hwnd, w32.HWND_TOPMOST, 0, 0, 0, 0,
+					w32.SWP_NOMOVE|w32.SWP_NOSIZE|w32.SWP_NOACTIVATE|w32.SWP_NOOWNERZORDER)
+			}
+		})
+	})
+	app.Event.On("tray:material", func(event *application.CustomEvent) {
+		if event.Sender != popup.Name() {
+			return
+		}
+		opacity, ok := event.Data.(float64)
+		if ok && opacity >= 0 && opacity <= 1 {
+			application.InvokeSync(func() { glass.fade(opacity) })
+		}
+	})
+
 	tray.OnRightClick(func() {
+		enabled := false
 		// The icon can be inside the overflow flyout, far from the taskbar edge.
 		if x, y, ok := w32.GetCursorPos(); ok {
-			point := app.Screen.PhysicalToDipPoint(application.Point{X: x, Y: y})
-			screen := app.Screen.ScreenNearestDipPoint(point)
-			popup.SetBounds(trayMenuBounds(point, screen.WorkArea))
+			point := application.Point{X: x, Y: y}
+			screen := app.Screen.ScreenNearestPhysicalPoint(point)
+			bounds := trayMenuBounds(point, screen)
+			popup.SetPhysicalBounds(bounds)
+			application.InvokeSync(func() {
+				enabled = glass.prepare(uintptr(popup.NativeWindow()), bounds, screen.ScaleFactor)
+			})
 		} else if err := tray.PositionWindow(popup, 0); err != nil {
 			popup.Center()
 		}
 		popup.Show().Focus()
-		popup.EmitEvent("tray:open")
+		popup.EmitEvent("tray:open", enabled)
 	})
 	app.Event.On("tray:show", func(event *application.CustomEvent) {
-		if event.Sender == popup.Name() {
+		if event.Sender == popup.Name() || event.Sender == window.Name() {
 			showWindow(window)
 		}
 	})
@@ -78,16 +114,21 @@ func hideToTray(window *application.WebviewWindow) {
 	})
 }
 
-func trayMenuBounds(point application.Point, work application.Rect) application.Rect {
-	x := point.X - trayWidth/2
-	y := point.Y - trayHeight
-	if y < work.Y {
-		y = point.Y
+func trayMenuBounds(point application.Point, screen *application.Screen) application.Rect {
+	// Keep the pointer in physical pixels, including when it is over the taskbar.
+	bounds := screen.PhysicalBounds
+	px := func(dip int) int { return int(math.Round(float64(dip) * float64(screen.ScaleFactor))) }
+	width, height, inset := px(trayMenuWidth), px(trayMenuHeight), px(trayInset)
+	right, bottom := bounds.X+bounds.Width, bounds.Y+bounds.Height
+	y := point.Y
+	if y+height > bottom {
+		y -= height
 	}
+	// Only the visible menu needs to fit. Add the shadow after placing it.
 	return application.Rect{
-		X:      max(work.X, min(x, work.X+work.Width-trayWidth)),
-		Y:      max(work.Y, min(y, work.Y+work.Height-trayHeight)),
-		Width:  trayWidth,
-		Height: trayHeight,
+		X:      max(bounds.X, min(point.X, right-width)) - inset,
+		Y:      max(bounds.Y, min(y, bottom-height)) - inset,
+		Width:  width + 2*inset,
+		Height: height + 2*inset,
 	}
 }

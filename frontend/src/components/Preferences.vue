@@ -3,6 +3,7 @@ import { shallowRef } from 'vue'
 import { Check, Copy, Minus, Plus } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
 import { message, type Profile } from '../desktop'
+import AppTooltip from './ui/AppTooltip.vue'
 
 defineProps<{ profile: Profile }>()
 const size = defineModel<number>('size', { required: true })
@@ -23,13 +24,17 @@ async function copyPath(path: string) {
 <template>
   <div class="pref">
     <span>终端字号</span>
-    <button class="icon-btn" aria-label="减小字号" title="减小字号" :disabled="size <= 11" @click="size--">
-      <Minus />
-    </button>
+    <AppTooltip text="减小字号" side="left">
+      <button class="icon-btn" aria-label="减小字号" :disabled="size <= 11" @click="size--">
+        <Minus />
+      </button>
+    </AppTooltip>
     <output>{{ size }}</output>
-    <button class="icon-btn" aria-label="增大字号" title="增大字号" :disabled="size >= 24" @click="size++">
-      <Plus />
-    </button>
+    <AppTooltip text="增大字号" side="right">
+      <button class="icon-btn" aria-label="增大字号" :disabled="size >= 24" @click="size++">
+        <Plus />
+      </button>
+    </AppTooltip>
   </div>
   <div class="pref">
     <span>运行模式</span>
@@ -37,15 +42,12 @@ async function copyPath(path: string) {
   </div>
   <div class="pref">
     <span>数据目录</span>
-    <button
-      class="icon-btn"
-      aria-label="复制路径"
-      :title="copied ? '已复制' : '复制路径'"
-      @click="copyPath(profile.directory)"
-    >
-      <Check v-if="copied" />
-      <Copy v-else />
-    </button>
+    <AppTooltip :text="copied ? '已复制' : '复制路径'" side="left">
+      <button class="icon-btn" aria-label="复制路径" @click="copyPath(profile.directory)">
+        <Check v-if="copied" />
+        <Copy v-else />
+      </button>
+    </AppTooltip>
     <span class="sr-only" role="status">{{ copied ? '已复制路径' : '' }}</span>
   </div>
   <p class="path">{{ profile.directory }}</p>

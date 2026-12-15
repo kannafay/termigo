@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("build","run","package","test","dev","dev-build","icons")]
+    [ValidateSet("build","run","package","test","dev","dev-build","dev-run","icons")]
     [string]$Action = "build"
 )
 
@@ -16,6 +16,14 @@ function Invoke-BuildTool {
 }
 
 try {
+    if ($Action -eq 'dev-run') {
+        # A normal quit shuts down Wails and Vite. Only an explicit restart repeats.
+        $env:TERMIGO_DEV_RUNNER = '1'
+        do {
+            & .\bin\dev\Termigo.exe --portable | Out-Host
+        } while ($LASTEXITCODE -eq 75)
+        exit $LASTEXITCODE
+    }
     if ($Action -eq 'dev') {
         # Keep one preview runner alive across the first build and Go restarts.
         $firstRunner = $false

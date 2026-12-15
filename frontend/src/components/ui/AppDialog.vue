@@ -1,7 +1,17 @@
 <script setup lang="ts">
-import { nextTick, useId, useTemplateRef, watch, watchPostEffect } from 'vue'
+import { nextTick, useTemplateRef, watch, watchPostEffect } from 'vue'
 import { X } from 'lucide-vue-next'
-import { DialogClose, DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
+import {
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
+} from 'reka-ui'
+import AppTooltip from './AppTooltip.vue'
+import ScrollArea from './ScrollArea.vue'
 
 const props = defineProps<{
   open: boolean
@@ -11,7 +21,6 @@ const props = defineProps<{
   error?: string
 }>()
 const emit = defineEmits<{ close: [] }>()
-const descriptionId = useId()
 const body = useTemplateRef('body')
 
 // Restore focus when the layer becomes inert, even if it reopens before unmount.
@@ -50,21 +59,25 @@ function requestClose(open: boolean) {
       <DialogOverlay class="veil popup" />
       <DialogContent
         class="dialog popup"
-        :aria-describedby="description ? descriptionId : undefined"
+        v-bind="description ? {} : { 'aria-describedby': undefined }"
         :aria-busy="busy"
         :inert="!open"
       >
-        <div class="heading">
-          <DialogTitle class="title">{{ title }}</DialogTitle>
-          <DialogClose class="icon-btn" :disabled="busy" aria-label="关闭" title="关闭 (Esc)">
-            <X />
-          </DialogClose>
-        </div>
-        <div ref="body">
-          <p v-if="description" :id="descriptionId" class="description">{{ description }}</p>
-          <slot />
-          <p v-if="error" class="warning" role="alert" tabindex="-1">{{ error }}</p>
-        </div>
+        <ScrollArea class="dialog-scroll" padding="24px">
+          <div class="heading">
+            <DialogTitle class="title">{{ title }}</DialogTitle>
+            <AppTooltip text="关闭 (Esc)" side="top">
+              <DialogClose class="icon-btn" :disabled="busy" aria-label="关闭">
+                <X />
+              </DialogClose>
+            </AppTooltip>
+          </div>
+          <div ref="body">
+            <DialogDescription v-if="description" class="description">{{ description }}</DialogDescription>
+            <slot />
+            <p v-if="error" class="warning" role="alert" tabindex="-1">{{ error }}</p>
+          </div>
+        </ScrollArea>
       </DialogContent>
     </DialogPortal>
   </DialogRoot>
@@ -85,8 +98,9 @@ function requestClose(open: boolean) {
   translate: -50% -50%;
   width: min(430px, 94vw);
   max-height: 94vh;
-  overflow: auto;
-  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
   border: 1px solid var(--border);
   background: var(--panel);
   box-shadow: var(--shadow);
@@ -94,6 +108,9 @@ function requestClose(open: boolean) {
   outline: none;
   --popup-scale: 0.975;
   --popup-offset: 6px;
+}
+.dialog-scroll {
+  --scrollbar-inset: 8px;
 }
 .heading {
   display: flex;

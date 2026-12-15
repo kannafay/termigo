@@ -6,8 +6,8 @@ defineProps<{
   title: string
   description: string
   confirmLabel: string
-  busy: boolean
-  error: string
+  busy?: boolean
+  error?: string
 }>()
 defineEmits<{ close: []; confirm: [] }>()
 </script>

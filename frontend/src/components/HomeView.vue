@@ -3,6 +3,8 @@ import { shallowRef, useId, useTemplateRef } from 'vue'
 import { ArrowRight, Plus, SquareTerminal, Terminal } from 'lucide-vue-next'
 import { message, type Host } from '../desktop'
 import { parseTarget } from '../composables/useHosts'
+import AppTooltip from './ui/AppTooltip.vue'
+import ScrollArea from './ui/ScrollArea.vue'
 
 const emit = defineEmits<{ connect: [target: Host]; create: [prefill?: Host]; local: [] }>()
 const quick = useTemplateRef('quick')
@@ -35,32 +37,34 @@ defineExpose({ focus: () => quick.value?.focus(), create })
 </script>
 
 <template>
-  <section class="homeview">
-    <div class="launch">
-      <div class="art" aria-hidden="true">
-        <svg viewBox="0 0 500 210" fill="none">
-          <defs>
-            <linearGradient id="trail">
-              <stop stop-color="#907ae8" />
-              <stop offset="1" stop-color="#66c9f4" />
-            </linearGradient>
-          </defs>
-          <g stroke="url(#trail)" stroke-width="1">
-            <ellipse cx="250" cy="112" rx="189" ry="55" transform="rotate(-12 250 112)" opacity=".2" />
-            <ellipse cx="250" cy="113" rx="158" ry="65" transform="rotate(18 250 113)" opacity=".14" />
-          </g>
-          <circle cx="68" cy="137" r="3.2" fill="#b59aff" />
-          <circle cx="394" cy="161" r="3" fill="#8270b9" />
-          <circle cx="127" cy="47" r="2" fill="#8881ce" />
-          <path d="M366 31q0 9-9 10 9 1 9 10 1-9 10-10-9-1-10-10" fill="#a698ff" />
-          <path d="M152 141q0 7-7 8 7 1 7 8 1-7 8-8-7-1-8-8" fill="#7cdde1" />
-          <circle cx="433" cy="63" r="3" fill="#70c2eb" />
-        </svg>
-        <img src="../assets/termigo-workspace.webp" alt="" draggable="false" />
+  <ScrollArea class="home-scroll" padding="0">
+    <section class="homeview">
+      <div class="intro">
+        <div class="art" aria-hidden="true">
+          <svg viewBox="0 0 500 210" fill="none">
+            <defs>
+              <linearGradient id="trail">
+                <stop stop-color="#907ae8" />
+                <stop offset="1" stop-color="#66c9f4" />
+              </linearGradient>
+            </defs>
+            <g stroke="url(#trail)" stroke-width="1">
+              <ellipse cx="250" cy="112" rx="189" ry="55" transform="rotate(-12 250 112)" opacity=".2" />
+              <ellipse cx="250" cy="113" rx="158" ry="65" transform="rotate(18 250 113)" opacity=".14" />
+            </g>
+            <circle cx="68" cy="137" r="3.2" fill="#b59aff" />
+            <circle cx="394" cy="161" r="3" fill="#8270b9" />
+            <circle cx="127" cy="47" r="2" fill="#8881ce" />
+            <path d="M366 31q0 9-9 10 9 1 9 10 1-9 10-10-9-1-10-10" fill="#a698ff" />
+            <path d="M152 141q0 7-7 8 7 1 7 8 1-7 8-8-7-1-8-8" fill="#7cdde1" />
+            <circle cx="433" cy="63" r="3" fill="#70c2eb" />
+          </svg>
+          <img src="../assets/termigo-workspace.webp" alt="" draggable="false" />
+        </div>
+        <h1>快速连接</h1>
       </div>
-      <h1>快速连接</h1>
       <form class="quick input-group" :class="{ invalid: error }" @submit.prevent="connect">
-        <label>
+        <label @pointerdown.left.self.prevent="quick?.focus()">
           <Terminal class="prompt" :size="21" />
           <input
             ref="quick"
@@ -75,44 +79,53 @@ defineExpose({ focus: () => quick.value?.focus(), create })
           />
           <kbd v-if="!target">Ctrl K</kbd>
         </label>
-        <button class="connect" aria-label="连接" title="连接" type="submit">
-          <ArrowRight :size="20" />
-        </button>
+        <AppTooltip text="连接">
+          <button class="connect" aria-label="连接" type="submit">
+            <ArrowRight :size="20" />
+          </button>
+        </AppTooltip>
       </form>
       <p v-if="error" :id="errorId" class="warning" role="alert">{{ error }}</p>
       <div class="shortcuts">
-        <button @click="create">
+        <button class="text-action" @click="create">
           <Plus />
           新建主机
           <kbd>Ctrl N</kbd>
         </button>
-        <button @click="$emit('local')">
+        <button class="text-action" @click="$emit('local')">
           <SquareTerminal />
           本地终端
           <kbd>Ctrl T</kbd>
         </button>
       </div>
-    </div>
-  </section>
+    </section>
+  </ScrollArea>
 </template>
 
 <style scoped>
-.homeview {
+.home-scroll {
   height: 100%;
+}
+.homeview {
+  container-type: inline-size;
   display: grid;
-  place-items: center;
+  grid-template-columns: min(544px, 86%);
+  grid-template-rows: 11fr auto 9fr;
+  justify-content: center;
   text-align: center;
-  overflow: auto;
   background: radial-gradient(ellipse 48% 40% at 50% 36%, #7350de0e, transparent 90%);
 }
-.launch {
+.intro {
   isolation: isolate;
-  position: relative;
-  width: min(544px, 86%);
-  padding-bottom: clamp(24px, 10vh, 92px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 0;
+  /* Leave room for the glow when the illustration shrinks in a short window. */
+  padding-top: 8vh;
 }
 .art {
-  height: clamp(138px, 25vh, 200px);
+  height: min(25vh, 200px);
   position: relative;
   display: grid;
   place-items: center;
@@ -167,9 +180,12 @@ h1 {
     var(--depth),
     0 0 0 1px var(--error);
 }
+.warning,
+.shortcuts {
+  grid-area: 3 / 1;
+  align-self: start;
+}
 .warning {
-  position: absolute;
-  width: 100%;
   line-height: 22px;
 }
 .prompt {
@@ -205,9 +221,6 @@ h1 {
   margin: 22px auto 0;
 }
 .shortcuts button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   border-radius: var(--control-radius);
   padding: 8px 10px;
   color: #d1d0e1;
@@ -222,29 +235,31 @@ h1 {
 .shortcuts kbd {
   font-size: 11px;
 }
+@container (max-width: 400px) {
+  .quick {
+    padding-left: 10px;
+    gap: 7px;
+  }
+  .shortcuts,
+  .shortcuts button {
+    gap: 6px;
+  }
+  .shortcuts button {
+    padding-inline: 5px;
+    white-space: nowrap;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .art {
     transition:
       opacity 220ms var(--ease),
       translate 330ms var(--settle);
   }
-  .art svg {
-    transition: rotate 420ms var(--ease);
-  }
   .art::before {
-    transition: scale 360ms var(--ease);
+    transition: scale 200ms var(--focus-ease);
   }
-  .launch:has(.quick:focus-within) .art svg {
-    rotate: -4deg;
-  }
-  .launch:has(.quick:focus-within) .art::before {
+  .homeview:has(.quick:focus-within) .art::before {
     scale: 1.14;
-  }
-  .connect:hover > svg {
-    translate: 2px 0;
-  }
-  .shortcuts button:hover > svg {
-    translate: 0 -2px;
   }
   .warning {
     transition:

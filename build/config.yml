@@ -18,6 +18,6 @@ dev_mode:
         http: 'http://127.0.0.1:9245/'
         timeout: 60s
         interval: 200ms
-    - cmd: 'bin\dev\Termigo.exe --portable'
+    - cmd: pwsh.exe -NoProfile -File ./build.ps1 dev-run
       type: primary
       exit_policy: shutdown

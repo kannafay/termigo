@@ -32,7 +32,10 @@ func TestClosePreservesWindow(t *testing.T) {
 }
 
 func TestTrayMenuBounds(t *testing.T) {
-	work := application.Rect{X: -1280, Y: 40, Width: 1280, Height: 760}
+	screen := &application.Screen{
+		ScaleFactor:    1,
+		PhysicalBounds: application.Rect{X: -1280, Y: 40, Width: 1280, Height: 760},
+	}
 	tests := []struct {
 		name  string
 		point application.Point
@@ -41,35 +44,66 @@ func TestTrayMenuBounds(t *testing.T) {
 		{
 			name:  "overflow flyout",
 			point: application.Point{X: -320, Y: 620},
-			want:  application.Point{X: -320 - trayWidth/2, Y: 620 - trayHeight},
+			want:  application.Point{X: -320, Y: 620},
+		},
+		{
+			name:  "exact fit below without shadow",
+			point: application.Point{X: -320, Y: 800 - trayMenuHeight},
+			want:  application.Point{X: -320, Y: 800 - trayMenuHeight},
+		},
+		{
+			name:  "one pixel short below",
+			point: application.Point{X: -320, Y: 801 - trayMenuHeight},
+			want:  application.Point{X: -320, Y: 801 - 2*trayMenuHeight},
 		},
 		{
 			name:  "bottom taskbar near right edge",
-			point: application.Point{X: -16, Y: 820},
-			want:  application.Point{X: -trayWidth, Y: 800 - trayHeight},
+			point: application.Point{X: -16, Y: 780},
+			want:  application.Point{X: -trayMenuWidth, Y: 780 - trayMenuHeight},
 		},
 		{
 			name:  "top taskbar near left edge",
-			point: application.Point{X: -1270, Y: 16},
-			want:  application.Point{X: -1280, Y: 40},
+			point: application.Point{X: -1270, Y: 45},
+			want:  application.Point{X: -1270, Y: 45},
 		},
 		{
 			name:  "left taskbar",
-			point: application.Point{X: -1300, Y: 300},
-			want:  application.Point{X: -1280, Y: 300 - trayHeight},
+			point: application.Point{X: -1280, Y: 300},
+			want:  application.Point{X: -1280, Y: 300},
 		},
 		{
 			name:  "right taskbar",
-			point: application.Point{X: 10, Y: 90},
-			want:  application.Point{X: -trayWidth, Y: 90},
+			point: application.Point{X: -10, Y: 90},
+			want:  application.Point{X: -trayMenuWidth, Y: 90},
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := trayMenuBounds(tc.point, work)
-			if got.Origin() != tc.want || got.Intersect(work) != got {
-				t.Fatalf("menu bounds %+v, expected origin %+v inside %+v", got, tc.want, work)
+			popup := trayMenuBounds(tc.point, screen)
+			got := application.Rect{
+				X:      popup.X + trayInset,
+				Y:      popup.Y + trayInset,
+				Width:  popup.Width - 2*trayInset,
+				Height: popup.Height - 2*trayInset,
+			}
+			if got.Origin() != tc.want || got.Intersect(screen.PhysicalBounds) != got {
+				t.Fatalf("menu bounds %+v, expected origin %+v inside %+v", got, tc.want, screen.PhysicalBounds)
 			}
 		})
+	}
+}
+
+func TestTrayMenuOnTaskbarAt125Percent(t *testing.T) {
+	screen := &application.Screen{
+		ScaleFactor:      1.25,
+		PhysicalBounds:   application.Rect{Width: 2560, Height: 1440},
+		PhysicalWorkArea: application.Rect{Width: 2560, Height: 1380},
+	}
+	point := application.Point{X: 1939, Y: 1410}
+	popup := trayMenuBounds(point, screen)
+	// The 15px shadow is outside the visible 190x146 menu.
+	want := application.Rect{X: point.X - 15, Y: point.Y - 146 - 15, Width: 220, Height: 176}
+	if popup != want {
+		t.Fatalf("popup bounds %+v, want %+v", popup, want)
 	}
 }

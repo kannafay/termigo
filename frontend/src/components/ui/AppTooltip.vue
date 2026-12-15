@@ -1,37 +1,69 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue'
-import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
+import { shallowRef, watchEffect } from 'vue'
+import { TooltipContent, TooltipPortal, TooltipRoot, TooltipTrigger } from 'reka-ui'
 
-defineProps<{ text: string }>()
+const props = defineProps<{
+  text: string
+  side?: 'top' | 'right' | 'bottom' | 'left'
+  sideOffset?: number
+  disabled?: boolean
+}>()
 const open = shallowRef(false)
+
+// A WebView hidden in the tray may never receive pointerleave.
+watchEffect((onCleanup) => {
+  if (!open.value) return
+  const close = () => {
+    open.value = false
+  }
+  if (props.disabled || !document.hasFocus()) return close()
+  window.addEventListener('blur', close)
+  onCleanup(() => window.removeEventListener('blur', close))
+})
 </script>
 
 <template>
-  <TooltipProvider :delay-duration="400" ignore-non-keyboard-focus>
-    <TooltipRoot v-model:open="open">
-      <TooltipTrigger as-child @contextmenu.prevent="open = true">
-        <slot />
-      </TooltipTrigger>
-      <TooltipPortal>
-        <TooltipContent class="app-tooltip" side="bottom" :side-offset="6" :collision-padding="10">
-          {{ text }}
-        </TooltipContent>
-      </TooltipPortal>
-    </TooltipRoot>
-  </TooltipProvider>
+  <TooltipRoot v-model:open="open" :disabled="disabled">
+    <TooltipTrigger as-child>
+      <slot />
+    </TooltipTrigger>
+    <TooltipPortal>
+      <TooltipContent
+        class="app-tooltip"
+        :aria-label="text"
+        :side="side ?? 'bottom'"
+        :side-offset="sideOffset ?? 6"
+        :collision-padding="10"
+        hide-when-detached
+      >
+        {{ text }}
+      </TooltipContent>
+    </TooltipPortal>
+  </TooltipRoot>
 </template>
 
 <style scoped>
 :deep(.app-tooltip) {
   max-width: min(420px, 90vw);
+  white-space: pre-line;
   overflow-wrap: anywhere;
   background: var(--panel);
   color: var(--ink);
   border: 1px solid var(--border);
   border-radius: var(--control-radius);
-  box-shadow: var(--shadow);
+  box-shadow: var(--menu-shadow);
   font-size: 12px;
   padding: 6px 10px;
-  z-index: 4;
+  z-index: 12;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :deep(.app-tooltip) {
+    transition: opacity 100ms var(--ease);
+  }
+  @starting-style {
+    :deep(.app-tooltip) {
+      opacity: 0;
+    }
+  }
 }
 </style>

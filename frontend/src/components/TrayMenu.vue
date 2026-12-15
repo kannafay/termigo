@@ -1,14 +1,32 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, shallowRef } from 'vue'
+import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { Application, Events, Window } from '@wailsio/runtime'
-import { AppWindow, Power } from 'lucide-vue-next'
+import { AppWindow, Power, RotateCw } from 'lucide-vue-next'
 import ActionMenu from './ui/ActionMenu.vue'
 
 const open = shallowRef(document.hasFocus())
+const nativeBackdrop = shallowRef(false)
 const items = [
   { label: '显示 Termigo', icon: AppWindow, run: () => Events.Emit('tray:show') },
+  { label: '重启 Termigo', icon: RotateCw, run: () => Events.Emit('tray:restart') },
   { label: '退出 Termigo', icon: Power, danger: true, separatorBefore: true, run: () => Application.Quit() },
 ]
+
+// Use the actual CSS transition, including reversals and reduced motion, as
+// the clock for the Windows backdrop. No work is scheduled while idle.
+let frame = 0
+function syncBackdrop() {
+  cancelAnimationFrame(frame)
+  if (!nativeBackdrop.value) return
+  const update = () => {
+    const menu = document.querySelector('.action-menu.standalone')
+    const opacity = menu ? Number(getComputedStyle(menu).opacity) : 0
+    void Events.Emit('tray:material', opacity)
+    if (opacity !== Number(open.value)) frame = requestAnimationFrame(update)
+  }
+  frame = requestAnimationFrame(update)
+}
+watch(open, syncBackdrop, { flush: 'post' })
 
 function dismiss() {
   open.value = false
@@ -19,11 +37,14 @@ function hideAfterClose() {
   if (!open.value) void Window.Hide()
 }
 
-const stop = Events.On('tray:open', () => {
+const stop = Events.On('tray:open', (event) => {
+  nativeBackdrop.value = event.data === true && !matchMedia('(prefers-reduced-transparency: reduce)').matches
+  if (open.value) syncBackdrop()
   open.value = true
 })
 onMounted(() => window.addEventListener('blur', dismiss))
 onBeforeUnmount(() => {
+  cancelAnimationFrame(frame)
   stop()
   window.removeEventListener('blur', dismiss)
 })
@@ -33,6 +54,7 @@ onBeforeUnmount(() => {
   <ActionMenu
     v-model:open="open"
     standalone
+    :native-backdrop="nativeBackdrop"
     label="Termigo 托盘菜单"
     :items="items"
     @closed="hideAfterClose"

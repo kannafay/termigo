@@ -1,0 +1,47 @@
+/* OverlayScrollbars positions the handle. Only its thickness changes on hover. */
+.os-scrollbar.os-theme-termigo {
+  --os-size: var(--scrollbar-space);
+  --os-padding-axis: calc(var(--scrollbar-edge) + var(--scrollbar-inset, 0px));
+  --os-padding-perpendicular: var(--scrollbar-edge);
+  --os-handle-border-radius: 999px;
+  --os-handle-bg: color-mix(in srgb, var(--muted) 30%, transparent);
+  --os-handle-bg-hover: color-mix(in srgb, var(--muted) 80%, transparent);
+  --os-handle-bg-active: var(--accent);
+  --os-handle-perpendicular-size: 5px;
+  --os-handle-perpendicular-size-hover: 7px;
+  --os-handle-perpendicular-size-active: 7px;
+  --os-handle-interactive-area-offset: 1px;
+  /* Gate visibility on hover and leave the transition to OverlayScrollbars. */
+  opacity: 0;
+  visibility: hidden;
+}
+.scroll-area:hover > .os-scrollbar-visible,
+.pane:hover .terminal-scroll > .os-scrollbar-visible,
+.os-theme-termigo.os-scrollbar-visible:active {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* Only the small scrollbar proxy scrolls. The terminal screen stays fixed. */
+.termigo-scrollbar .xterm-screen {
+  max-width: calc(100% - var(--scrollbar-space));
+  overflow: clip;
+}
+.termigo-scrollbar .xterm-scrollable-element > .scrollbar.vertical {
+  display: none;
+}
+.termigo-scrollbar > .terminal-scroll {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--scrollbar-space);
+  cursor: default;
+}
+.pane[inert] .terminal-scroll {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .os-scrollbar.os-theme-termigo,
+  .os-scrollbar.os-theme-termigo .os-scrollbar-handle {
+    transition: none;
+  }
+}

@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { RotateCw, X } from 'lucide-vue-next'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { message, Sessions, type Host } from '../desktop'
+import { bindTerminalInput } from '../terminal/input'
+import { ScrollbarAddon } from '../terminal/scrollbar'
+import AppTooltip from './ui/AppTooltip.vue'
+import ScrollArea from './ui/ScrollArea.vue'
 
 const props = defineProps<{ host: Host | null; size: number; active: boolean }>()
 defineEmits<{ close: [] }>()
 const surface = useTemplateRef('surface')
 const ended = shallowRef('')
+const clipboardError = shallowRef('')
 let terminal: Terminal
 let fit: FitAddon
 let observer: ResizeObserver
@@ -17,9 +22,45 @@ let id = ''
 let running = false
 let disposed = false
 let inputQueue = Promise.resolve()
+let clipboardTimer: number | undefined
+let resizeTimer: number | undefined
+let resizing = false
+let repaintUntil = 0
 
-function resize() {
-  if (!disposed && props.active && surface.value?.clientWidth) fit.fit()
+// Open and Resize can return before Read delivers the new screen. A quiet
+// process must also be able to resize if no repaint is sent.
+function expectRepaint() {
+  repaintUntil = performance.now() + 500
+}
+
+// ConPTY repaints the full screen on resize. If we shrink xterm before an
+// earlier repaint arrives, its trailing rows push the prompt into scrollback.
+function scheduleResize() {
+  window.clearTimeout(resizeTimer)
+  if (disposed || !props.active) return
+  resizeTimer = window.setTimeout(resize, 80)
+}
+
+async function resize() {
+  if (disposed || !props.active || (running && !id)) return
+  if (!surface.value?.clientWidth || !surface.value.clientHeight) return
+  if (resizing || performance.now() < repaintUntil) return scheduleResize()
+  const key = id
+  const { cols, rows } = terminal
+  fit.fit()
+  if (!key || (terminal.cols === cols && terminal.rows === rows)) return
+  resizing = true
+  expectRepaint()
+  try {
+    await Sessions.Resize(key, terminal.cols, terminal.rows)
+  } catch (e) {
+    if (id === key) {
+      fail(e)
+      finish()
+    }
+  } finally {
+    resizing = false
+  }
 }
 function focusActivePane() {
   if (!disposed && props.active && surface.value?.clientWidth) terminal.focus()
@@ -31,15 +72,37 @@ function fail(error: unknown) {
 function finish() {
   const old = id
   id = ''
+  repaintUntil = 0
   if (old) void Sessions.Close(old).catch(fail)
+}
+
+function warnClipboard(text: string) {
+  if (disposed || !props.active) return
+  clipboardError.value = text
+  window.clearTimeout(clipboardTimer)
+  clipboardTimer = window.setTimeout(() => (clipboardError.value = ''), 2500)
+}
+
+function send(key: string, text: string) {
+  inputQueue = inputQueue
+    .then(async () => {
+      if (id === key) await Sessions.Write(key, text)
+    })
+    .catch((e) => {
+      if (id === key) {
+        fail(e)
+        finish()
+      }
+    })
 }
 
 async function start() {
   if (running || disposed) return
   running = true
   ended.value = ''
+  window.clearTimeout(resizeTimer)
   terminal.reset()
-  resize()
+  fit.fit()
   const origin = document.activeElement
   try {
     const key = await Sessions.Open(props.host, terminal.cols, terminal.rows)
@@ -48,12 +111,15 @@ async function start() {
       return
     }
     id = key
+    expectRepaint()
+    scheduleResize()
     if (document.activeElement === origin || document.activeElement === document.body) focusActivePane()
     while (!disposed) {
       const data = await Sessions.Read(key)
       if (!data || disposed) break
       const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
       await new Promise<void>((resolve) => terminal.write(bytes, resolve))
+      repaintUntil = 0
     }
     if (!disposed && !ended.value) ended.value = '会话已结束'
   } catch (e) {
@@ -73,6 +139,8 @@ onMounted(() => {
     cursorBlink: true,
     cursorStyle: 'bar',
     scrollback: 5000,
+    // Both PowerShell and Windows OpenSSH run in a local ConPTY.
+    windowsPty: { backend: 'conpty' },
     allowProposedApi: false,
     theme: {
       background: theme.getPropertyValue('--canvas').trim(),
@@ -90,53 +158,34 @@ onMounted(() => {
   fit = new FitAddon()
   terminal.loadAddon(fit)
   terminal.open(surface.value!)
-  terminal.onData((text) => {
-    const key = id
-    if (!key) return
-    inputQueue = inputQueue
-      .then(async () => {
-        if (id === key) await Sessions.Write(key, text)
-      })
-      .catch((e) => {
-        if (id === key) {
-          fail(e)
-          finish()
-        }
-      })
-  })
-  terminal.onResize(({ cols, rows }) => {
-    const key = id
-    if (key)
-      void Sessions.Resize(key, cols, rows).catch((e) => {
-        if (id === key) {
-          fail(e)
-          finish()
-        }
-      })
-  })
-  observer = new ResizeObserver(resize)
+  terminal.loadAddon(new ScrollbarAddon())
+  bindTerminalInput(terminal, { session: () => id, send, warn: warnClipboard })
+  observer = new ResizeObserver(scheduleResize)
   observer.observe(surface.value!)
   void start()
 })
 watch(
   () => props.active,
-  async (active) => {
-    if (active) {
-      await nextTick()
-      resize()
-      focusActivePane()
-    }
+  (active) => {
+    window.clearTimeout(resizeTimer)
+    if (!active) return
+    // Fit the incoming tab before its first paint. Only live drags need coalescing.
+    void resize()
+    focusActivePane()
   },
+  { flush: 'post' },
 )
 watch(
   () => props.size,
   (size) => {
     terminal.options.fontSize = size
-    resize()
+    scheduleResize()
   },
 )
 onBeforeUnmount(() => {
   disposed = true
+  window.clearTimeout(resizeTimer)
+  window.clearTimeout(clipboardTimer)
   observer?.disconnect()
   finish()
   terminal?.dispose()
@@ -146,24 +195,32 @@ onBeforeUnmount(() => {
 <template>
   <div class="pane">
     <div ref="surface" class="surface" />
+    <div v-if="clipboardError" class="clipboard-error warning" role="status">{{ clipboardError }}</div>
     <div v-if="ended" class="ended" role="status">
-      <span>{{ ended }}</span>
+      <ScrollArea class="reason">{{ ended }}</ScrollArea>
       <button class="button primary" @click="start">
         <RotateCw :size="14" />
         {{ host ? '重新连接' : '重新打开' }}
       </button>
-      <button class="icon-btn" title="关闭会话" aria-label="关闭会话" @click="$emit('close')"><X /></button>
+      <AppTooltip text="关闭会话" side="top">
+        <button class="icon-btn" aria-label="关闭会话" @click="$emit('close')"><X /></button>
+      </AppTooltip>
     </div>
   </div>
 </template>
 
 <style scoped>
 .pane {
-  height: 100%;
-  width: 100%;
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  padding: 18px 12px 10px 21px;
+  /* FitAddon already leaves space at the right edge for the floating thumb. */
+  padding: 18px 0 10px 21px;
+}
+/* Keep the terminal grid measurable when the tab is in the background. */
+.pane[inert] {
+  visibility: hidden;
 }
 .surface {
   flex: 1;
@@ -171,20 +228,30 @@ onBeforeUnmount(() => {
   overflow: hidden;
   user-select: text;
 }
+.clipboard-error {
+  position: absolute;
+  bottom: 16px;
+  right: 20px;
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  pointer-events: none;
+}
 .ended {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-right: 12px;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--control-radius);
   background: var(--panel);
 }
-.ended span {
+.reason {
   flex: 1;
   color: var(--label);
   max-height: 6em;
-  overflow: auto;
   overflow-wrap: anywhere;
   user-select: text;
 }

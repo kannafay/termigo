@@ -1,24 +1,17 @@
 import { onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
+import { scrollFadeSize as edge, updateScrollFade } from './scrollFade'
 
 type ElementRef = Readonly<Ref<HTMLElement | null>>
 
 export function useTabScroll(list: ElementRef, track: ElementRef, active: () => number) {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
-  const edge = 28
   let frame = 0
   let position = 0
   let target = 0
   let lastTime = 0
 
   function updateEdges() {
-    const el = list.value
-    if (!el) return
-    const max = el.scrollWidth - el.clientWidth
-    // The scroll extent is rounded, but scrollLeft can be fractional at Windows display scales.
-    const fade = (hidden: number) => `${hidden > 1 ? Math.min(hidden, edge) : 0}px`
-    el.toggleAttribute('data-overflow', max > 1)
-    el.style.setProperty('--fade-left', fade(el.scrollLeft))
-    el.style.setProperty('--fade-right', fade(max - el.scrollLeft))
+    if (list.value) updateScrollFade(list.value, 'horizontal')
   }
 
   function stop() {
@@ -41,11 +34,12 @@ export function useTabScroll(list: ElementRef, track: ElementRef, active: () => 
     frame = requestAnimationFrame(tick)
   }
 
-  function scrollTo(el: HTMLElement, left: number) {
+  function scrollTo(el: HTMLElement, left: number, immediate = false) {
     target = Math.max(0, Math.min(left, el.scrollWidth - el.clientWidth))
-    if (reduced.matches) {
+    if (immediate || reduced.matches) {
       stop()
-      el.scrollLeft = target
+      // Let the WebView clamp the real scroll extent, including fractional pixels.
+      el.scrollLeft = left
     } else if (!frame && target !== el.scrollLeft) {
       position = el.scrollLeft
       lastTime = performance.now()
@@ -71,21 +65,25 @@ export function useTabScroll(list: ElementRef, track: ElementRef, active: () => 
     scrollTo(el, base + delta * unit)
   }
 
-  function revealActive() {
+  function revealActive(immediate = false) {
     const el = list.value
     if (!el || el.scrollWidth <= el.clientWidth) return
     const tab = track.value?.querySelector('.tab[aria-current]')
     if (!tab) return
     const view = el.getBoundingClientRect()
     const rect = tab.getBoundingClientRect()
-    const left = rect.left - view.left - edge
-    const right = rect.right - view.right + edge
-    if (left < 0 || right > 0) scrollTo(el, el.scrollLeft + (left < 0 ? left : right))
+    const padding = Math.min(edge, Math.max(0, (view.width - rect.width) / 2))
+    const left = rect.left - view.left - padding
+    const right = rect.right - view.right + padding
+    if (left < 0 || right > 0) scrollTo(el, el.scrollLeft + (left < 0 ? left : right), immediate)
   }
 
-  const observer = new ResizeObserver(() => {
+  const observer = new ResizeObserver((entries) => {
+    // A moving viewport already supplies the motion. Only ease changes to the tab strip itself.
+    const resizing = entries.every((entry) => entry.target === list.value)
+    if (resizing) stop()
+    revealActive(resizing)
     updateEdges()
-    revealActive()
   })
   onMounted(() => {
     observer.observe(list.value!)
