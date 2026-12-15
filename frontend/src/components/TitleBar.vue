@@ -89,6 +89,18 @@ watch(labels, measureSessions, { flush: 'post' })
 <template>
   <header class="titlebar" @dblclick.left="onTitleDoubleClick">
     <div class="brand" :class="{ compact: !sidebar }">
+      <AppTooltip text="切换主机栏 (Ctrl+B)">
+        <button
+          type="button"
+          class="icon-btn"
+          aria-label="切换主机栏"
+          aria-controls="host-library"
+          :aria-expanded="sidebar"
+          @click="$emit('toggle')"
+        >
+          <PanelLeft />
+        </button>
+      </AppTooltip>
       <picture class="logo">
         <source media="(min-resolution: 1.75dppx)" :srcset="iconURL(256)" />
         <source media="(min-resolution: 1.5dppx)" :srcset="iconURL(128)" />
@@ -96,11 +108,6 @@ watch(labels, measureSessions, { flush: 'post' })
         <img :src="iconURL(84)" width="28" height="28" alt="" draggable="false" />
       </picture>
       <strong :aria-hidden="!sidebar">Termigo</strong>
-      <AppTooltip text="切换主机栏 (Ctrl+B)">
-        <button class="icon-btn" aria-label="切换主机栏" :aria-expanded="sidebar" @click="$emit('toggle')">
-          <PanelLeft />
-        </button>
-      </AppTooltip>
     </div>
     <nav
       ref="list"
@@ -237,11 +244,15 @@ nav,
   min-width: clamp(0px, var(--available) - 390px, 35px);
 }
 .brand {
-  width: var(--rail);
-  margin-inline-start: calc((56px - var(--rail)) * var(--rail-fold));
+  /* Fold the brand's trailing edge so the toggle never moves under the pointer. */
+  width: calc(var(--rail) + (56px - var(--rail)) * var(--rail-fold));
+  overflow: clip;
   flex: none;
   gap: 10px;
-  padding: 0 14px 0 19px;
+  padding-inline: 14px;
+}
+.brand > .icon-btn {
+  margin-inline-end: 4px;
 }
 .brand.compact {
   --rail-fold: 1;
