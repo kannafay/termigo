@@ -4,20 +4,28 @@ package host
 import (
 	"errors"
 	"net/netip"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
 )
 
 type Host struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Address  string `json:"address"`
-	Port     int    `json:"port"`
-	User     string `json:"user"`
-	Group    string `json:"group"`
-	Favorite bool   `json:"favorite"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Address      string `json:"address"`
+	Port         int    `json:"port"`
+	User         string `json:"user"`
+	Group        string `json:"group"`
+	Favorite     bool   `json:"favorite"`
+	Auth         string `json:"auth,omitempty"`
+	IdentityFile string `json:"identityFile,omitempty"`
 }
+
+const (
+	AuthPassword = "password"
+	AuthKey      = "key"
+)
 
 var (
 	label = regexp.MustCompile(`^[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?$`)
@@ -63,5 +71,29 @@ func Normalize(h Host) (Host, error) {
 	if h.Name == "" {
 		h.Name = h.Address
 	}
+	switch h.Auth {
+	case "", AuthPassword:
+		h.IdentityFile = ""
+	case AuthKey:
+		h.IdentityFile = strings.TrimSpace(h.IdentityFile)
+		if !validIdentityPath(h.IdentityFile) {
+			return Host{}, errors.New("请选择本机上的 SSH 私钥文件")
+		}
+		h.IdentityFile = filepath.Clean(h.IdentityFile)
+	default:
+		return Host{}, errors.New("不支持的 SSH 认证方式")
+	}
 	return h, nil
+}
+
+// A portable profile must not cause OpenSSH to open UNC paths or expand
+// environment variables and tokens on a different computer.
+func validIdentityPath(path string) bool {
+	if !filepath.IsAbs(path) || len(filepath.VolumeName(path)) != 2 {
+		return false
+	}
+	if strings.ContainsAny(path[2:], `:"%*?<>|`) || strings.Contains(path, "${") {
+		return false
+	}
+	return strings.IndexFunc(path, unicode.IsControl) < 0 && filepath.IsLocal(path[3:])
 }

@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,39 @@ func TestLocalTerminal(t *testing.T) {
 	svc.Close(id)
 	if err := svc.Write(id, "x"); err == nil {
 		t.Fatal("wrote to closed tab")
+	}
+}
+
+func TestSessionAuthentication(t *testing.T) {
+	dir := t.TempDir()
+	svc := New(host.New(dir), dir)
+	t.Cleanup(svc.Shutdown)
+	h := host.Host{Address: "db.example.test", User: "dev", Port: 22}
+	_, args, err := svc.command(&h)
+	if err != nil || strings.Contains(strings.Join(args, " "), "PreferredAuthentications") {
+		t.Fatalf("legacy OpenSSH defaults: %v %v", args, err)
+	}
+	h.Auth = host.AuthPassword
+	_, args, err = svc.command(&h)
+	if err != nil || !slices.Contains(args, "PreferredAuthentications=password,keyboard-interactive") {
+		t.Fatalf("password mode: %v %v", args, err)
+	}
+	h.Auth = host.AuthKey
+	h.IdentityFile = filepath.Join(dir, "my key")
+	if _, _, err = svc.command(&h); err == nil {
+		t.Fatal("missing identity silently ignored")
+	}
+	if err := os.WriteFile(h.IdentityFile, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, args, err = svc.command(&h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"IdentitiesOnly=yes", "PreferredAuthentications=publickey", "-i", h.IdentityFile} {
+		if !slices.Contains(args, want) {
+			t.Fatalf("missing %q in %v", want, args)
+		}
 	}
 }
 

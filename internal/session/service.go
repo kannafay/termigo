@@ -59,8 +59,25 @@ func (s *Service) command(target *host.Host) (string, []string, error) {
 	}
 	// Keep host-key decisions per profile, never evaluate an interpolated shell command.
 	known := strings.ReplaceAll(filepath.ToSlash(filepath.Join(s.directory, "known_hosts")), "%", "%%")
-	return ssh, []string{"-F", "none", "-o", `UserKnownHostsFile="` + known + `"`,
-		"-o", "StrictHostKeyChecking=ask", "-p", strconv.Itoa(h.Port), "-l", h.User, "--", h.Address}, nil
+	args := []string{
+		"-F", "none", "-o", `UserKnownHostsFile="` + known + `"`,
+		"-o", "StrictHostKeyChecking=ask",
+	}
+	switch h.Auth {
+	case host.AuthPassword:
+		args = append(args, "-o", "PreferredAuthentications=password,keyboard-interactive")
+	case host.AuthKey:
+		info, err := os.Stat(h.IdentityFile)
+		if err != nil || !info.Mode().IsRegular() {
+			return "", nil, errors.New("无法读取私钥文件，请在主机设置中重新选择")
+		}
+		args = append(args,
+			"-o", "PreferredAuthentications=publickey",
+			"-o", "IdentitiesOnly=yes", "-i", h.IdentityFile,
+		)
+	}
+	args = append(args, "-p", strconv.Itoa(h.Port), "-l", h.User, "--", h.Address)
+	return ssh, args, nil
 }
 
 // Open starts an explicit local shell for a nil target, or an SSH client.

@@ -90,7 +90,17 @@ export function useHosts() {
 }
 
 export function emptyHost(): Host {
-  return { id: '', address: '', port: 22, user: '', group: '', name: '', favorite: false }
+  return {
+    id: '',
+    address: '',
+    port: 22,
+    user: '',
+    group: '',
+    name: '',
+    favorite: false,
+    auth: '',
+    identityFile: '',
+  }
 }
 
 export function formatTarget(host: Host, showDefaultPort = true) {

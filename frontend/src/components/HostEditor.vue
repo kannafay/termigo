@@ -3,10 +3,15 @@ import { reactive, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { Star } from 'lucide-vue-next'
 import { validHostAddress } from '../composables/useHosts'
 import type { Host } from '../desktop'
+import HostAuth from './HostAuth.vue'
 
 const props = defineProps<{ initial: Host; busy: boolean; groups: string[] }>()
 const emit = defineEmits<{ save: [host: Host]; cancel: [] }>()
-const form = reactive({ ...props.initial })
+function draft(host: Host) {
+  return { ...host, auth: host.auth || 'auto', identityFile: host.identityFile ?? '' }
+}
+const form = reactive(draft(props.initial))
+const authentication = useTemplateRef('authentication')
 const address = useTemplateRef('address')
 const port = useTemplateRef('port')
 const user = useTemplateRef('user')
@@ -17,7 +22,7 @@ const errorId = useId()
 watch(
   () => props.initial,
   (host) => {
-    Object.assign(form, host)
+    Object.assign(form, draft(host))
     issue.value = undefined
   },
 )
@@ -35,7 +40,12 @@ function submit() {
     user.value?.focus()
   } else {
     issue.value = undefined
-    emit('save', { ...form })
+    if (!authentication.value?.validate()) return
+    emit('save', {
+      ...form,
+      auth: form.auth === 'auto' ? '' : form.auth,
+      identityFile: form.auth === 'key' ? form.identityFile : '',
+    })
   }
 }
 </script>
@@ -98,6 +108,7 @@ function submit() {
         </label>
         <span v-if="issue === 'user'" :id="errorId" class="warning" role="alert">请输入有效的登录用户名</span>
       </div>
+      <HostAuth ref="authentication" v-model:auth="form.auth" v-model:identity-file="form.identityFile" />
       <label>
         名称
         <input v-model.trim="form.name" placeholder="默认使用主机地址" maxlength="80" />
