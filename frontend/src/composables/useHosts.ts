@@ -104,7 +104,7 @@ export function emptyHost(): Host {
   }
 }
 
-export function formatTarget(host: Host, showDefaultPort = true) {
+export function formatTarget(host: { address: string; port: number; user?: string }, showDefaultPort = true) {
   const address = host.address.includes(':') ? `[${host.address}]` : host.address
   const port = showDefaultPort || host.port !== 22 ? `:${host.port}` : ''
   return `${host.user}@${address}${port}`

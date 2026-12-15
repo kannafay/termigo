@@ -4,7 +4,11 @@ export {
   type Host,
   type CredentialEdit,
 } from '../bindings/github.com/kannafay/termigo/internal/host'
-export { Service as Sessions } from '../bindings/github.com/kannafay/termigo/internal/session'
+export {
+  Service as Sessions,
+  type Login,
+  type OpenResult,
+} from '../bindings/github.com/kannafay/termigo/internal/session'
 
 export function message(error: unknown) {
   return error instanceof Error ? error.message : String(error)

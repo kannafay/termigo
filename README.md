@@ -37,6 +37,14 @@ Termigo 是一款面向 Windows 的 SSH 桌面客户端，提供安装版和便�
 
 已保存凭据的主机使用内置 SSH 客户端，支持密码或私钥认证。依赖交互式验证的服务器可使用系统 OpenSSH。凭据库使用 [Argon2id](https://www.rfc-editor.org/rfc/rfc9106.html#section-4) 派生主密钥，使用 [AES-256-GCM](https://pkg.go.dev/crypto/cipher#NewGCMWithRandomNonce) 加密随机数据密钥和每台主机的凭据。
 
+## 主机代理
+
+在「新建主机」或「编辑主机」底部打开「代理设置」，选择直连、HTTP 或 SOCKS5。填写代理地址和端口，点「确定」后保存主机。快速连接和未设置代理的主机保持直连。
+
+HTTP 使用 [CONNECT](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6) 和可选的 Basic 认证，SOCKS5 支持用户名和密码认证。无需认证时留空代理用户名。填写用户名后，每次连接时单独输入代理密码，密码不写入主机配置。请使用可信的代理和网络，代理认证发生在 SSH 握手之前。
+
+目标域名交给代理解析。代理连接失败会终止本次连接。系统 OpenSSH 通过一次性本机通道使用代理，并按[原主机名和端口](https://man.openbsd.org/ssh_config#HostKeyAlias)校验指纹。
+
 ## 开发
 
 前端开发与验收遵循[前端设计规范](docs/frontend-design-standards-zh.md)。组件封装、工作区布局和终端交互的具体做法见 [Termigo 前端实现细则](docs/frontend-implementation-zh.md)。

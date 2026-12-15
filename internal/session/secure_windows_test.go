@@ -100,11 +100,11 @@ func testLogin(t *testing.T, mode string) {
 		}
 	}
 	h = saved[0]
-	if _, _, err := s.command(&h); err == nil {
+	if _, _, err := s.command(&h, 0); err == nil {
 		t.Fatal("allowed fallback to ssh.exe")
 	}
 	book.LockVault()
-	if result, err := s.OpenSecure(t.Context(), h, 90, 24, ""); err != nil || !result.Locked {
+	if result, err := s.Open(t.Context(), &h, 90, 24, Login{}); err != nil || !result.Locked {
 		t.Fatal("did not request unlock")
 	}
 	if err := book.UnlockVault(master, false); err != nil {
@@ -112,14 +112,14 @@ func testLogin(t *testing.T, mode string) {
 	}
 	fake := h
 	fake.User = "different"
-	if _, err := s.OpenSecure(t.Context(), fake, 90, 24, ""); err == nil {
+	if _, err := s.Open(t.Context(), &fake, 90, 24, Login{}); err == nil {
 		t.Fatal("accepted a stale tab")
 	}
-	connect := func(confirmed string, wantSession bool) (SecureResult, error) {
+	connect := func(confirmed string, wantSession bool) (OpenResult, error) {
 		t.Helper()
 		done := make(chan error, 1)
 		go func() { done <- serveMarker(l, server) }()
-		r, err := s.OpenSecure(t.Context(), h, 90, 24, confirmed)
+		r, err := s.Open(t.Context(), &h, 90, 24, Login{Confirmed: confirmed})
 		if wantSession {
 			if err != nil || r.ID == "" {
 				t.Fatalf("open: %v %+v", err, r)
@@ -184,7 +184,11 @@ func TestCancelSSHHandshake(t *testing.T) {
 	service := New(host.New(dir), dir)
 	defer service.Shutdown()
 	go func() {
-		_, err := dialSSH(ctx, l.Addr().String(), &ssh.ClientConfig{User: "tester", HostKeyCallback: service.verifyHost("")}, 80, 24)
+		h := host.Host{Address: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, User: "tester"}
+		conn, err := dialTarget(ctx, h, "")
+		if err == nil {
+			_, err = service.openSecure(ctx, conn, h, 80, 24, "")
+		}
 		done <- err
 	}()
 	conn, err := l.Accept()

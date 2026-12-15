@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { reactive, shallowRef, useId, useTemplateRef, watch } from 'vue'
-import { Star } from 'lucide-vue-next'
-import { validHostAddress } from '../composables/useHosts'
+import { Network, Star } from 'lucide-vue-next'
+import EndpointFields from './EndpointFields.vue'
 import { Hosts, message, type CredentialEdit, type Host } from '../desktop'
 import HostAuth from './HostAuth.vue'
+import ProxyDialog from './ProxyDialog.vue'
 import VaultDialog from './VaultDialog.vue'
 
 const props = defineProps<{ initial: Host; busy: boolean; groups: string[] }>()
@@ -11,6 +12,7 @@ const emit = defineEmits<{ save: [host: Host, edit: CredentialEdit]; cancel: [] 
 function draft(host: Host) {
   return {
     ...host,
+    proxy: host.proxy,
     auth: host.auth || 'auto',
     identityFile: host.identityFile ?? '',
     hasSecret: !!host.hasSecret,
@@ -18,14 +20,14 @@ function draft(host: Host) {
   }
 }
 const vault = shallowRef('')
+const proxyOpen = shallowRef(false)
 const vaultError = shallowRef('')
 const checking = shallowRef(false)
 const form = reactive(draft(props.initial))
 const authentication = useTemplateRef('authentication')
-const address = useTemplateRef('address')
-const port = useTemplateRef('port')
+const endpoint = useTemplateRef('endpoint')
 const user = useTemplateRef('user')
-const issue = shallowRef<'address' | 'port' | 'user'>()
+const userInvalid = shallowRef(false)
 const errorId = useId()
 
 // A fresh draft can arrive while the previous dialog is still closing.
@@ -33,8 +35,10 @@ watch(
   () => props.initial,
   (host) => {
     Object.assign(form, draft(host))
+    proxyOpen.value = false
     vault.value = vaultError.value = ''
-    issue.value = undefined
+    userInvalid.value = false
+    endpoint.value?.reset()
   },
 )
 
@@ -45,17 +49,12 @@ function resumeSave() {
 
 async function submit() {
   if (props.busy || checking.value || vault.value) return
-  if (!validHostAddress(form.address)) {
-    issue.value = 'address'
-    address.value?.focus()
-  } else if (!port.value?.validity.valid) {
-    issue.value = 'port'
-    port.value?.focus()
-  } else if (!form.user || !user.value?.validity.valid) {
-    issue.value = 'user'
+  userInvalid.value = false
+  if (!endpoint.value?.validate()) return
+  if (!form.user || !user.value?.validity.valid) {
+    userInvalid.value = true
     user.value?.focus()
   } else {
-    issue.value = undefined
     const edit = authentication.value?.prepare()
     if (!edit) return
     if (edit.action === 'store') {
@@ -92,43 +91,13 @@ async function submit() {
 <template>
   <form novalidate autocomplete="off" @submit.prevent="submit">
     <fieldset class="form" :disabled="busy || checking">
-      <div class="endpoint">
-        <label>
-          主机地址
-          <input
-            ref="address"
-            v-model.trim="form.address"
-            data-autofocus
-            placeholder="IP 地址或域名"
-            required
-            maxlength="253"
-            spellcheck="false"
-            :aria-invalid="issue === 'address'"
-            :aria-describedby="issue === 'address' ? errorId : undefined"
-            @input="issue === 'address' && (issue = undefined)"
-          />
-        </label>
-        <label>
-          端口
-          <input
-            ref="port"
-            v-model.number="form.port"
-            type="number"
-            required
-            min="1"
-            max="65535"
-            :aria-invalid="issue === 'port'"
-            :aria-describedby="issue === 'port' ? errorId : undefined"
-            @input="issue === 'port' && (issue = undefined)"
-          />
-        </label>
-        <span v-if="issue === 'address'" :id="errorId" class="warning" role="alert">
-          请输入有效的 IP 地址或域名
-        </span>
-        <span v-if="issue === 'port'" :id="errorId" class="warning port" role="alert">
-          端口范围为 1–65535
-        </span>
-      </div>
+      <EndpointFields
+        ref="endpoint"
+        label="主机地址"
+        v-model:address="form.address"
+        v-model:port="form.port"
+        autofocus
+      />
       <div class="username">
         <label>
           用户名
@@ -140,12 +109,12 @@ async function submit() {
             required
             pattern="[a-zA-Z0-9_][a-zA-Z0-9._\-]*"
             spellcheck="false"
-            :aria-invalid="issue === 'user'"
-            :aria-describedby="issue === 'user' ? errorId : undefined"
-            @input="issue === 'user' && (issue = undefined)"
+            :aria-invalid="userInvalid"
+            :aria-describedby="userInvalid ? errorId : undefined"
+            @input="userInvalid = false"
           />
         </label>
-        <span v-if="issue === 'user'" :id="errorId" class="warning" role="alert">请输入有效的登录用户名</span>
+        <span v-if="userInvalid" :id="errorId" class="warning" role="alert">请输入有效的登录用户名</span>
       </div>
       <HostAuth
         ref="authentication"
@@ -168,18 +137,29 @@ async function submit() {
       <div class="actions">
         <button
           type="button"
-          class="favorite"
+          class="option favorite"
           :aria-pressed="form.favorite"
           @click="form.favorite = !form.favorite"
         >
           <Star :fill="form.favorite ? 'currentColor' : 'none'" />
           收藏
         </button>
+        <button
+          type="button"
+          class="option proxy"
+          :class="{ configured: form.proxy }"
+          aria-haspopup="dialog"
+          @click="proxyOpen = true"
+        >
+          <Network :size="16" aria-hidden="true" />
+          {{ form.proxy ? form.proxy.type.toUpperCase() + ' 代理' : '代理设置' }}
+        </button>
         <button type="button" class="button" @click="$emit('cancel')">取消</button>
         <button class="button primary" type="submit">{{ busy ? '保存中…' : '保存' }}</button>
       </div>
     </fieldset>
   </form>
+  <ProxyDialog v-model:open="proxyOpen" v-model:proxy="form.proxy" />
   <VaultDialog v-if="vault" :create="vault === 'new'" @close="vault = ''" @unlocked="resumeSave" />
 </template>
 
@@ -189,21 +169,14 @@ async function submit() {
   min-width: 0;
   gap: 16px;
 }
-.endpoint {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 92px;
-  gap: 12px;
-}
 .details {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.endpoint,
 .username {
   position: relative;
 }
-.endpoint .warning,
 .username .warning {
   position: absolute;
   top: 100%;
@@ -211,21 +184,24 @@ async function submit() {
   font-size: 12px;
   line-height: 16px;
 }
-.endpoint .port {
-  left: auto;
-  right: 0;
-}
-.favorite {
-  margin-right: auto;
+.option {
   display: flex;
   align-items: center;
   gap: 8px;
   color: var(--muted);
   border-radius: 6px;
   padding: 6px;
+}
+.favorite {
   margin-left: -6px;
 }
-.favorite:enabled:hover {
+.proxy {
+  margin-right: auto;
+}
+.configured {
+  color: var(--accent);
+}
+.option:enabled:hover {
   background: var(--hover);
 }
 .favorite[aria-pressed='true'] {
@@ -243,7 +219,7 @@ async function submit() {
     grid-column: 1 / -1;
   }
   .endpoint {
-    grid-template-columns: minmax(0, 1fr) 80px;
+    --port-width: 80px;
   }
   .username {
     min-width: 0;

@@ -13,9 +13,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	pty "github.com/aymanbagabas/go-pty"
 	"github.com/kannafay/termigo/internal/host"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 type Service struct {
@@ -24,14 +26,45 @@ type Service struct {
 	book      *host.Service
 	directory string
 	tabs      map[string]*terminal
+	pending   map[string]context.CancelFunc
 	stopped   bool
 }
 
 func New(book *host.Service, directory string) *Service {
-	return &Service{book: book, directory: directory, tabs: make(map[string]*terminal)}
+	return &Service{
+		book: book, directory: directory,
+		tabs: make(map[string]*terminal), pending: make(map[string]context.CancelFunc),
+	}
 }
 
-func (s *Service) command(target *host.Host) (string, []string, error) {
+// Never redirect a pending login (including a proxy password) after a host edit.
+func (s *Service) resolve(target *host.Host) (*host.Host, error) {
+	if target == nil {
+		return nil, nil
+	}
+	h, err := host.Normalize(*target)
+	if err != nil {
+		return nil, err
+	}
+	if h.ID == "" {
+		if h.HasSecret {
+			return nil, host.ErrNotFound
+		}
+		return &h, nil
+	}
+	saved, err := s.book.Lookup(h.ID)
+	if err != nil {
+		return nil, err
+	}
+	if saved.Address != h.Address || saved.Port != h.Port || saved.User != h.User || saved.Auth != h.Auth ||
+		saved.HasSecret != h.HasSecret || saved.KeyFingerprint != h.KeyFingerprint ||
+		saved.IdentityFile != h.IdentityFile || saved.Proxy != h.Proxy {
+		return nil, errors.New("主机信息已更改，请从主机库重新打开")
+	}
+	return &saved, nil
+}
+
+func (s *Service) command(target *host.Host, localPort int) (string, []string, error) {
 	system := filepath.Join(os.Getenv("SystemRoot"), "System32")
 	if !filepath.IsAbs(system) {
 		return "", nil, errors.New("无法定位 Windows 系统目录")
@@ -40,17 +73,6 @@ func (s *Service) command(target *host.Host) (string, []string, error) {
 		return filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), []string{"-NoLogo", "-NoProfile"}, nil
 	}
 	h := *target
-	if h.ID != "" {
-		var err error
-		h, err = s.book.Lookup(h.ID)
-		if err != nil {
-			return "", nil, err
-		}
-	}
-	h, err := host.Normalize(h)
-	if err != nil {
-		return "", nil, err
-	}
 	if h.HasSecret {
 		return "", nil, errors.New("主机已保存凭据，请从主机库重新打开")
 	}
@@ -77,28 +99,110 @@ func (s *Service) command(target *host.Host) (string, []string, error) {
 			"-o", "IdentitiesOnly=yes", "-i", h.IdentityFile,
 		)
 	}
+	if h.Proxy.Type != "" {
+		if localPort == 0 {
+			return "", nil, errors.New("代理通道尚未就绪")
+		}
+		// Trust the real SSH destination, never the ephemeral loopback listener.
+		args = append(args, "-o", "HostKeyAlias="+knownhosts.Normalize(destination(h)), "-o", "CheckHostIP=no", "-o", "HostName=127.0.0.1")
+		h.Port = localPort
+	}
 	args = append(args, "-p", strconv.Itoa(h.Port), "-l", h.User, "--", h.Address)
 	return ssh, args, nil
 }
 
-// Open starts an explicit local shell for a nil target, or an SSH client.
-func (s *Service) Open(target *host.Host, cols, rows int) (string, error) {
-	program, args, err := s.command(target)
+type Login struct {
+	Confirmed     string `json:"confirmed,omitempty"`
+	ProxyPassword string `json:"proxyPassword,omitempty"`
+}
+
+type OpenResult struct {
+	ID          string `json:"id"`
+	Locked      bool   `json:"locked"`
+	ProxyLogin  bool   `json:"proxyLogin"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// Open starts a local shell or SSH session. Pending prompts have no live socket.
+func (s *Service) Open(ctx context.Context, target *host.Host, cols, rows int, login Login) (OpenResult, error) {
+	h, err := s.resolve(target)
 	if err != nil {
-		return "", err
+		return OpenResult{}, err
+	}
+	if h != nil && h.HasSecret {
+		state, err := s.book.VaultState()
+		if err != nil {
+			return OpenResult{}, err
+		}
+		if state != "open" {
+			return OpenResult{Locked: true}, nil
+		}
+	}
+	if h != nil && h.Proxy.User != "" && login.ProxyPassword == "" {
+		return OpenResult{ProxyLogin: true}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	id := rand.Text()
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return OpenResult{}, errors.New("应用正在退出")
+	}
+	s.pending[id] = cancel
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.pending, id)
+		s.mu.Unlock()
+	}()
+	t, err := s.connect(ctx, h, cols, rows, login)
+	if err != nil {
+		var challenge *unknownHost
+		switch {
+		case errors.As(err, &challenge):
+			return OpenResult{Fingerprint: challenge.fingerprint}, nil
+		case errors.Is(err, host.ErrLocked):
+			return OpenResult{Locked: true}, nil
+		default:
+			return OpenResult{}, err
+		}
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.stopped {
-		return "", errors.New("应用正在退出")
+	if s.stopped || ctx.Err() != nil {
+		s.mu.Unlock()
+		t.stop()
+		return OpenResult{}, errors.New("连接已取消")
+	}
+	s.tabs[id] = t
+	s.mu.Unlock()
+	return OpenResult{ID: id}, nil
+}
+
+func (s *Service) connect(ctx context.Context, h *host.Host, cols, rows int, login Login) (*terminal, error) {
+	if h != nil && (h.HasSecret || h.Proxy.Type != "") {
+		conn, err := dialTarget(ctx, *h, login.ProxyPassword)
+		if err != nil {
+			return nil, err
+		}
+		if h.HasSecret {
+			return s.openSecure(ctx, conn, *h, cols, rows, login.Confirmed)
+		}
+		return s.openRelay(conn, h, cols, rows)
+	}
+	return s.openNative(h, cols, rows, 0)
+}
+
+func (s *Service) openNative(h *host.Host, cols, rows, localPort int) (*terminal, error) {
+	program, args, err := s.command(h, localPort)
+	if err != nil {
+		return nil, err
 	}
 	term, err := start(program, args, cols, rows)
 	if err != nil {
-		return "", fmt.Errorf("启动终端失败: %w", err)
+		return nil, fmt.Errorf("启动终端失败: %w", err)
 	}
-	id := rand.Text()
-	s.tabs[id] = term
-	return id, nil
+	return term, nil
 }
 
 func (s *Service) get(id string) *terminal {
@@ -158,6 +262,9 @@ func (s *Service) Close(id string) {
 func (s *Service) Shutdown() {
 	s.mu.Lock()
 	s.stopped = true
+	for _, cancel := range s.pending {
+		cancel()
+	}
 	tabs := s.tabs
 	s.tabs = make(map[string]*terminal)
 	s.mu.Unlock()

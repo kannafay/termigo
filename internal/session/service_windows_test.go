@@ -40,7 +40,8 @@ func TestLocalTerminal(t *testing.T) {
 	dir := t.TempDir()
 	svc := New(host.New(dir), dir)
 	t.Cleanup(svc.Shutdown)
-	id, err := svc.Open(nil, 90, 24)
+	opened, err := svc.Open(t.Context(), nil, 90, 24, Login{})
+	id := opened.ID
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,24 +64,24 @@ func TestSessionAuthentication(t *testing.T) {
 	svc := New(host.New(dir), dir)
 	t.Cleanup(svc.Shutdown)
 	h := host.Host{Address: "db.example.test", User: "dev", Port: 22}
-	_, args, err := svc.command(&h)
+	_, args, err := svc.command(&h, 0)
 	if err != nil || strings.Contains(strings.Join(args, " "), "PreferredAuthentications") {
 		t.Fatalf("legacy OpenSSH defaults: %v %v", args, err)
 	}
 	h.Auth = host.AuthPassword
-	_, args, err = svc.command(&h)
+	_, args, err = svc.command(&h, 0)
 	if err != nil || !slices.Contains(args, "PreferredAuthentications=password,keyboard-interactive") {
 		t.Fatalf("password mode: %v %v", args, err)
 	}
 	h.Auth = host.AuthKey
 	h.IdentityFile = filepath.Join(dir, "my key")
-	if _, _, err = svc.command(&h); err == nil {
+	if _, _, err = svc.command(&h, 0); err == nil {
 		t.Fatal("missing identity silently ignored")
 	}
 	if err := os.WriteFile(h.IdentityFile, []byte("fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	_, args, err = svc.command(&h)
+	_, args, err = svc.command(&h, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +132,8 @@ func TestLoopbackSSH(t *testing.T) {
 	}
 	svc := New(book, dir)
 	defer svc.Shutdown()
-	id, err := svc.Open(&selected[0], 100, 30)
+	opened, err := svc.Open(t.Context(), &selected[0], 100, 30, Login{})
+	id := opened.ID
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,6 +152,10 @@ func serveMarker(l net.Listener, config *ssh.ServerConfig) error {
 		return err
 	}
 	defer conn.Close()
+	return replyMarker(conn, config)
+}
+
+func replyMarker(conn net.Conn, config *ssh.ServerConfig) error {
 	_ = conn.SetDeadline(time.Now().Add(12 * time.Second))
 	server, channels, requests, err := ssh.NewServerConn(conn, config)
 	if err != nil {

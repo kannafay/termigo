@@ -22,11 +22,23 @@ type Host struct {
 	IdentityFile   string `json:"identityFile,omitempty"`
 	HasSecret      bool   `json:"hasSecret,omitempty"`
 	KeyFingerprint string `json:"keyFingerprint,omitempty"`
+	Proxy          Proxy  `json:"proxy,omitzero"`
+}
+
+// Proxy contains only public connection settings. A proxy password is used
+// for a single connection and is never part of the host record.
+type Proxy struct {
+	Type    string `json:"type"`
+	Address string `json:"address"`
+	Port    int    `json:"port"`
+	User    string `json:"user,omitempty"`
 }
 
 const (
 	AuthPassword = "password"
 	AuthKey      = "key"
+	ProxyHTTP    = "http"
+	ProxySOCKS5  = "socks5"
 )
 
 var (
@@ -49,14 +61,43 @@ func validAddress(address string) bool {
 	return true
 }
 
+func cleanAddress(s string) string {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
+		s = s[1 : len(s)-1]
+	}
+	return s
+}
+
+func (p *Proxy) normalize() error {
+	if *p == (Proxy{}) {
+		return nil
+	}
+	if p.Type != ProxyHTTP && p.Type != ProxySOCKS5 {
+		return errors.New("不支持的代理类型")
+	}
+	p.Address = cleanAddress(p.Address)
+	p.User = strings.TrimSpace(p.User)
+	if !validAddress(p.Address) {
+		return errors.New("请输入有效的代理地址")
+	}
+	if p.Port < 1 || p.Port > 65535 {
+		return errors.New("代理端口须在 1 到 65535 之间")
+	}
+	if len(p.User) > 255 || strings.IndexFunc(p.User, unicode.IsControl) >= 0 || (p.Type == ProxyHTTP && strings.Contains(p.User, ":")) {
+		return errors.New("代理用户名无效")
+	}
+	return nil
+}
+
 // Normalize also validates records loaded from removable storage before use.
 func Normalize(h Host) (Host, error) {
 	h.Name = strings.TrimSpace(h.Name)
-	h.Address = strings.TrimSpace(h.Address)
+	h.Address = cleanAddress(h.Address)
 	h.User = strings.TrimSpace(h.User)
 	h.Group = strings.TrimSpace(h.Group)
-	if strings.HasPrefix(h.Address, "[") && strings.HasSuffix(h.Address, "]") {
-		h.Address = h.Address[1 : len(h.Address)-1]
+	if err := h.Proxy.normalize(); err != nil {
+		return Host{}, err
 	}
 	if !validAddress(h.Address) {
 		return Host{}, errors.New("请输入有效的 IP 地址或主机名")
