@@ -44,6 +44,7 @@
   --danger-hover: #ad374c;
   --favorite: #ffc96b;
   --overlay: #04050b66;
+  --popup-tint-opacity: 85%;
   --separator: #ffffff1c;
   --menu-shadow: 0 3px 10px -2px #07081080, 0 1px 3px #07081040;
   --focus-ring: 0 0 0 1px var(--accent);
@@ -254,7 +255,7 @@ kbd {
 @supports (backdrop-filter: blur(1px)) {
   @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
     .popup-surface:not(.standalone) {
-      background: color-mix(in srgb, var(--search) 55%, transparent);
+      background: color-mix(in srgb, var(--search) var(--popup-tint-opacity), transparent);
       backdrop-filter: blur(10px) saturate(120%);
     }
   }

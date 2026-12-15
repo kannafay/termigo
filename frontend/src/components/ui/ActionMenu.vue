@@ -142,7 +142,7 @@ function select(item: Action) {
 }
 /* The desktop may be white. Keep dark contrast over the native blur. */
 :deep(.action-menu.native-backdrop) {
-  background: color-mix(in srgb, var(--panel) 85%, transparent);
+  background: color-mix(in srgb, var(--panel) var(--popup-tint-opacity), transparent);
 }
 .separator {
   height: 1px;
