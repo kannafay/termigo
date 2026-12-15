@@ -109,14 +109,16 @@ function submit() {
         <span v-if="issue === 'user'" :id="errorId" class="warning" role="alert">请输入有效的登录用户名</span>
       </div>
       <HostAuth ref="authentication" v-model:auth="form.auth" v-model:identity-file="form.identityFile" />
-      <label>
-        名称
-        <input v-model.trim="form.name" placeholder="默认使用主机地址" maxlength="80" />
-      </label>
-      <label>
-        分组
-        <input v-model.trim="form.group" list="groups" placeholder="输入或选择分组" maxlength="40" />
-      </label>
+      <div class="details">
+        <label>
+          名称
+          <input v-model.trim="form.name" placeholder="默认使用主机地址" maxlength="80" />
+        </label>
+        <label>
+          分组
+          <input v-model.trim="form.group" list="groups" placeholder="输入或选择分组" maxlength="40" />
+        </label>
+      </div>
       <datalist id="groups"><option v-for="g in groups" :key="g" :value="g" /></datalist>
       <div class="actions">
         <button
@@ -144,6 +146,11 @@ function submit() {
 .endpoint {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 92px;
+  gap: 12px;
+}
+.details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 .endpoint,
@@ -178,6 +185,15 @@ function submit() {
   color: var(--favorite);
 }
 .actions {
-  margin-top: 8px;
+  margin-top: 2px;
+}
+@media (max-height: 540px) {
+  .actions {
+    margin-top: 0;
+    padding-top: 10px;
+  }
+  .form label {
+    gap: 3px;
+  }
 }
 </style>

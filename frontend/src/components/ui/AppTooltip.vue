@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { shallowRef, watchEffect } from 'vue'
 import { TooltipContent, TooltipPortal, TooltipRoot, TooltipTrigger } from 'reka-ui'
+import { useCoveredByDialog } from './dialogLayer'
 
 const props = defineProps<{
   text: string
@@ -9,6 +10,7 @@ const props = defineProps<{
   disabled?: boolean
 }>()
 const open = shallowRef(false)
+const covered = useCoveredByDialog()
 
 // A WebView hidden in the tray may never receive pointerleave.
 watchEffect((onCleanup) => {
@@ -16,14 +18,14 @@ watchEffect((onCleanup) => {
   const close = () => {
     open.value = false
   }
-  if (props.disabled || !document.hasFocus()) return close()
+  if (props.disabled || covered.value || !document.hasFocus()) return close()
   window.addEventListener('blur', close)
   onCleanup(() => window.removeEventListener('blur', close))
 })
 </script>
 
 <template>
-  <TooltipRoot v-model:open="open" :disabled="disabled">
+  <TooltipRoot v-model:open="open" :disabled="disabled || covered">
     <TooltipTrigger as-child>
       <slot />
     </TooltipTrigger>

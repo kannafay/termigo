@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, useTemplateRef, watch, watchPostEffect } from 'vue'
+import { nextTick, useTemplateRef, watch, watchPostEffect, type Component } from 'vue'
 import { X } from 'lucide-vue-next'
 import {
   DialogClose,
@@ -12,16 +12,19 @@ import {
 } from 'reka-ui'
 import AppTooltip from './AppTooltip.vue'
 import ScrollArea from './ScrollArea.vue'
+import { useDialogLayer } from './dialogLayer'
 
 const props = defineProps<{
   open: boolean
   title: string
+  icon?: Component
   description?: string
   busy?: boolean
   error?: string
 }>()
 const emit = defineEmits<{ close: [] }>()
 const body = useTemplateRef('body')
+useDialogLayer(() => props.open)
 
 // Restore focus when the layer becomes inert, even if it reopens before unmount.
 watch(
@@ -44,7 +47,10 @@ watchPostEffect(() => {
   if (props.error) {
     body.value?.querySelector<HTMLElement>('[role="alert"]')?.focus()
   } else {
-    body.value?.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true })
+    const target =
+      body.value?.querySelector<HTMLElement>('[data-autofocus]') ??
+      body.value?.closest<HTMLElement>('[role="dialog"]')
+    target?.focus({ preventScroll: true })
   }
 })
 
@@ -58,20 +64,24 @@ function requestClose(open: boolean) {
     <DialogPortal>
       <DialogOverlay class="veil popup" />
       <DialogContent
-        class="dialog popup"
+        class="dialog popup popup-surface"
         v-bind="description ? {} : { 'aria-describedby': undefined }"
         :aria-busy="busy"
         :inert="!open"
+        @open-auto-focus.prevent
       >
-        <ScrollArea class="dialog-scroll" padding="24px">
-          <div class="heading">
-            <DialogTitle class="title">{{ title }}</DialogTitle>
-            <AppTooltip text="关闭 (Esc)" side="top">
-              <DialogClose class="icon-btn" :disabled="busy" aria-label="关闭">
-                <X />
-              </DialogClose>
-            </AppTooltip>
-          </div>
+        <div class="heading">
+          <DialogTitle class="title">
+            <component :is="icon" v-if="icon" :size="17" aria-hidden="true" />
+            {{ title }}
+          </DialogTitle>
+          <AppTooltip text="关闭 (Esc)" side="top">
+            <DialogClose class="icon-btn" :disabled="busy" aria-label="关闭">
+              <X />
+            </DialogClose>
+          </AppTooltip>
+        </div>
+        <ScrollArea class="dialog-scroll" padding="var(--dialog-padding, 16px 20px 18px)" fade>
           <div ref="body">
             <DialogDescription v-if="description" class="description">{{ description }}</DialogDescription>
             <slot />
@@ -101,13 +111,8 @@ function requestClose(open: boolean) {
   display: flex;
   flex-direction: column;
   overflow: clip;
-  border: 1px solid var(--border);
-  background: var(--panel);
-  box-shadow: var(--shadow);
-  border-radius: 14px;
   outline: none;
   --popup-scale: 0.975;
-  --popup-offset: 6px;
 }
 .dialog-scroll {
   --scrollbar-inset: 8px;
@@ -116,21 +121,36 @@ function requestClose(open: boolean) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 20px;
+  margin-inline: 20px;
+  padding-block: 12px;
+  border-bottom: 1px solid var(--separator);
+}
+.heading .icon-btn {
+  margin-right: -6px;
 }
 .title {
-  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
   font-weight: 600;
 }
+.title :deep(svg) {
+  color: var(--label);
+}
 .description {
+  color: var(--label);
   overflow-wrap: anywhere;
 }
 .warning {
   margin-top: 12px;
 }
 @media (max-height: 540px) {
+  .dialog-scroll {
+    --dialog-padding: 12px 20px;
+  }
   .heading {
-    margin-bottom: 12px;
+    padding-block: 8px;
   }
 }
 </style>

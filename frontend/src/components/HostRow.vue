@@ -40,7 +40,7 @@ const actions = computed(() => [
         </button>
       </AppTooltip>
       <div class="more">
-        <ActionMenu :label="host.name + ' 更多操作'" :items="actions" />
+        <ActionMenu :label="host.name + ' 更多操作'" tooltip="更多操作" :items="actions" />
       </div>
     </div>
   </ActionMenu>

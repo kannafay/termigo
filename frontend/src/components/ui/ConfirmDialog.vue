@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import type { Component } from 'vue'
+import { CircleAlert } from 'lucide-vue-next'
 import AppDialog from './AppDialog.vue'
 
 defineProps<{
   open: boolean
   title: string
+  icon?: Component
   description: string
   confirmLabel: string
   busy?: boolean
@@ -16,6 +19,7 @@ defineEmits<{ close: []; confirm: [] }>()
   <AppDialog
     :open="open"
     :title="title"
+    :icon="icon ?? CircleAlert"
     :description="description"
     :busy="busy"
     :error="error"

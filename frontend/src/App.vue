@@ -10,6 +10,7 @@ import {
   watch,
 } from 'vue'
 import { Events } from '@wailsio/runtime'
+import { FolderInput, FolderPlus, Pencil, RotateCw, Server, Settings2, Trash2 } from 'lucide-vue-next'
 import TitleBar from './components/TitleBar.vue'
 import HostLibrary from './components/HostLibrary.vue'
 import HomeView from './components/HomeView.vue'
@@ -224,6 +225,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
   <AppDialog
     :open="modal === 'editor'"
     :title="draft.id ? '编辑主机' : '新建主机'"
+    :icon="draft.id ? Pencil : Server"
     :busy="busy"
     :error="error"
     @close="dismiss"
@@ -233,6 +235,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
   <AppDialog
     :open="modal === 'group'"
     :title="draft.id ? '移动到分组' : '新建分组'"
+    :icon="draft.id ? FolderInput : FolderPlus"
     :busy="busy"
     :error="error"
     @close="dismiss"
@@ -242,6 +245,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
   <ConfirmDialog
     :open="modal === 'delete'"
     title="删除主机"
+    :icon="Trash2"
     :description="'从主机库删除「' + draft.name + '」？'"
     confirm-label="删除"
     :busy="busy"
@@ -249,13 +253,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
     @confirm="deleteHost"
     @close="dismiss"
   />
-  <AppDialog :open="modal === 'settings'" title="设置" @close="dismiss">
+  <AppDialog :open="modal === 'settings'" title="设置" :icon="Settings2" @close="dismiss">
     <Preferences v-if="profile" v-model:size="fontSize" :profile="profile" />
     <p v-else>{{ initError || '正在读取配置…' }}</p>
   </AppDialog>
   <ConfirmDialog
     :open="confirmRestart"
     title="重启 Termigo"
+    :icon="RotateCw"
     description="重启会关闭所有会话，未保存的更改将丢失。"
     confirm-label="重启"
     :busy="busy"

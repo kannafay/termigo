@@ -29,6 +29,7 @@ type Action = {
 
 const props = defineProps<{
   label: string
+  tooltip?: string
   items: Action[]
   standalone?: boolean
   nativeBackdrop?: boolean
@@ -65,7 +66,7 @@ function select(item: Action) {
       <slot :open="open" />
     </ContextMenuTrigger>
     <div v-else-if="standalone" ref="anchor" class="menu-anchor" aria-hidden="true" />
-    <AppTooltip v-else :text="label" :disabled="open" side="right">
+    <AppTooltip v-else :text="tooltip ?? label" :disabled="open" side="right">
       <DropdownMenuTrigger as-child>
         <button ref="trigger" type="button" class="icon-btn" :aria-label="label">
           <Ellipsis />
@@ -75,7 +76,7 @@ function select(item: Action) {
     <component :is="context ? ContextMenuPortal : DropdownMenuPortal">
       <component
         :is="context ? ContextMenuContent : DropdownMenuContent"
-        class="action-menu popup"
+        class="action-menu popup popup-surface"
         :class="{ standalone, 'native-backdrop': nativeBackdrop }"
         :aria-label="standalone || context ? label : undefined"
         :inert="!open"
@@ -120,13 +121,8 @@ function select(item: Action) {
   overflow: clip;
   transform-origin: var(--reka-popper-transform-origin);
   outline: none;
-  border: 1px solid var(--border);
-  background: var(--panel);
-  box-shadow: var(--menu-shadow);
-  border-radius: 10px;
   --menu-inset: 5px;
   --popup-scale: 0.96;
-  --popup-duration: 150ms;
 }
 .menu-scroll {
   --menu-padding: var(--menu-inset);
@@ -134,14 +130,6 @@ function select(item: Action) {
 }
 .menu-scroll:has(> .os-scrollbar-vertical.os-scrollbar-visible) {
   --menu-padding: var(--menu-inset) var(--scrollbar-space) var(--menu-inset) var(--menu-inset);
-}
-@supports (backdrop-filter: blur(1px)) {
-  @media not (prefers-reduced-transparency: reduce) {
-    :deep(.action-menu:not(.standalone)) {
-      background: color-mix(in srgb, var(--search) 55%, transparent);
-      backdrop-filter: blur(10px) saturate(120%);
-    }
-  }
 }
 .menu-anchor {
   width: 100%;
@@ -159,7 +147,7 @@ function select(item: Action) {
 .separator {
   height: 1px;
   margin: 4px 8px;
-  background: #ffffff1c;
+  background: var(--separator);
 }
 .item {
   display: flex;
