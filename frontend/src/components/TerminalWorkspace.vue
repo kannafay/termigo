@@ -14,7 +14,7 @@ const props = defineProps<{
   skipForwards: boolean
   autoReconnect: boolean
 }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; connected: [host: Host] }>()
 const area = useTemplateRef('area')
 const panes = useTemplateRef('panes')
 
@@ -60,6 +60,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
       :class="{ selected: layout.current === pane.key && layout.geometry.panes.length > 1 }"
       @pointerdown.capture="layout.current = pane.key"
       @focusin="layout.current = pane.key"
+      @connected="emit('connected', $event)"
       @close="close(pane.key)"
     />
     <ResizeHandle

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { shallowRef, useId, useTemplateRef } from 'vue'
-import { ArrowRight, Plus, SquareTerminal, Terminal } from 'lucide-vue-next'
+import { ArrowRight, History, Plus, SquareTerminal, Terminal } from 'lucide-vue-next'
 import { message, type Host } from '../desktop'
 import { parseTarget } from '../composables/useHosts'
 import AppTooltip from './ui/AppTooltip.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
-const emit = defineEmits<{ connect: [target: Host]; create: [prefill?: Host]; local: [] }>()
+const emit = defineEmits<{ connect: [target: Host]; create: [prefill?: Host]; local: []; recent: [] }>()
 const quick = useTemplateRef('quick')
 const target = shallowRef('')
 const error = shallowRef('')
@@ -79,6 +79,11 @@ defineExpose({ focus: () => quick.value?.focus(), create })
           />
           <kbd v-if="!target">Ctrl K</kbd>
         </label>
+        <AppTooltip text="最近连接">
+          <button class="icon-btn recent" aria-label="最近连接" type="button" @click="emit('recent')">
+            <History />
+          </button>
+        </AppTooltip>
         <AppTooltip text="连接">
           <button class="connect" aria-label="连接" type="submit">
             <ArrowRight :size="20" />
@@ -198,6 +203,9 @@ h1 {
   font: 14px var(--font);
   color: var(--placeholder);
 }
+.recent {
+  margin-inline: -4px;
+}
 .connect {
   width: 38px;
   height: var(--control-height);
@@ -236,6 +244,9 @@ h1 {
   font-size: 11px;
 }
 @container (max-width: 400px) {
+  .quick kbd {
+    display: none;
+  }
   .quick {
     padding-left: 10px;
     gap: 7px;

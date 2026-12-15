@@ -25,7 +25,7 @@ const props = defineProps<{
   paneActions: () => Action[]
   autoReconnect: boolean
 }>()
-defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; connected: [host: Host] }>()
 const surface = useTemplateRef('surface')
 const searchBox = useTemplateRef('searchBox')
 const searching = shallowRef(false)
@@ -214,6 +214,7 @@ async function start(automatic = false) {
     lastJump = result.jump
     const key = result.id
     id.value = key
+    if (key && props.host) emit('connected', props.host)
     const connectedAt = performance.now()
     searching.value = false
     hasSelection.value = false

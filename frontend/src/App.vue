@@ -17,20 +17,23 @@ import HomeView from './components/HomeView.vue'
 import HostEditor from './components/HostEditor.vue'
 import GroupEditor from './components/GroupEditor.vue'
 import Preferences from './components/Preferences.vue'
+import RecentConnections from './components/RecentConnections.vue'
 import AppDialog from './components/ui/AppDialog.vue'
 import ConfirmDialog from './components/ui/ConfirmDialog.vue'
 import ResizeHandle from './components/ui/ResizeHandle.vue'
 import { emptyHost, useHosts } from './composables/useHosts'
 import { useSidebar } from './composables/useSidebar'
+import { useRecentConnections } from './composables/useRecentConnections'
 import { useTabs } from './composables/useTabs'
 import { Config, message, type CredentialEdit, type Host, type Profile } from './desktop'
 
-type Modal = 'editor' | 'group' | 'delete' | 'settings'
+type Modal = 'editor' | 'group' | 'delete' | 'settings' | 'recent'
 const TerminalWorkspace = defineAsyncComponent(() => import('./components/TerminalWorkspace.vue'))
 const { active, tabs, workspaces, open, close, duplicate, move } = useTabs()
 const { hosts, load, save, remove, groups, createGroup, removeEmptyGroup, busy, error, loadError } =
   useHosts()
 const home = useTemplateRef('home')
+const recent = useRecentConnections(hosts)
 const library = useTemplateRef('library')
 const panes = useTemplateRef('panes')
 const profile = shallowRef<Profile>()
@@ -60,6 +63,16 @@ function dismiss() {
   if (busy.value) return
   error.value = ''
   modal.value = undefined
+}
+
+function reopen(host: Host) {
+  dismiss()
+  open(host)
+}
+
+function focusQuick() {
+  dismiss()
+  void nextTick(() => home.value?.focus())
 }
 
 async function saveHost(item: Host, edit?: CredentialEdit) {
@@ -211,6 +224,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
           ref="home"
           @connect="open"
           @local="open(null)"
+          @recent="show('recent')"
           @create="show('editor', $event)"
         />
         <TerminalWorkspace
@@ -223,6 +237,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
           :auto-reconnect="autoReconnect"
           :size="fontSize"
           :active="active === tab.key"
+          @connected="recent.record"
           @close="close(tab.key)"
         />
       </main>
@@ -264,6 +279,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
     :busy="busy"
     :error="error"
     @confirm="deleteHost"
+    @close="dismiss"
+  />
+  <RecentConnections
+    :open="modal === 'recent'"
+    :recent="recent"
+    @connect="reopen"
+    @quick="focusQuick"
     @close="dismiss"
   />
   <AppDialog :open="modal === 'settings'" title="设置" :icon="Settings2" @close="dismiss">
