@@ -29,6 +29,8 @@ const checked = defineModel<boolean>({ required: true })
   background: var(--button-hover);
 }
 .thumb {
+  /* Keep the thumb above the filtered track even without a checked transform. */
+  z-index: 1;
   width: 14px;
   height: 14px;
   margin-left: 3px;
