@@ -7,6 +7,7 @@ import {
   watchEffect,
   type ShallowRef,
 } from 'vue'
+import type { ToolAPI } from '../editor/tool'
 import type { ProjectFile, ProjectFiles } from './useProjectFiles'
 import {
   fileURI,
@@ -17,7 +18,6 @@ import {
   textDelta,
   validSpan,
   type Diagnostic,
-  type LanguageAPI,
   type EditorLanguage,
 } from '../editor/lsp.ts'
 
@@ -30,7 +30,7 @@ type Document = {
   timer?: ReturnType<typeof setTimeout>
 }
 
-function projectServer(api: LanguageAPI, session: string, root: string, name: string, files: ProjectFiles) {
+function projectServer(api: ToolAPI, session: string, root: string, name: string, files: ProjectFiles) {
   const ready = shallowRef(false)
   const error = shallowRef('')
   const notice = shallowRef('')
@@ -202,12 +202,7 @@ function projectServer(api: LanguageAPI, session: string, root: string, name: st
 
 // One opt-in server per project and tool. JS and TS share the same server,
 // while other projects (even on the same host) never share document state.
-export function useProjectLanguage(
-  root: string,
-  session: () => string,
-  files: ProjectFiles,
-  api: LanguageAPI,
-) {
+export function useProjectLanguage(root: string, session: () => string, files: ProjectFiles, api: ToolAPI) {
   const servers = shallowReactive(new Map<string, ReturnType<typeof projectServer>>())
   const name = computed(() => languageForFile(files.selected.value?.name ?? '')?.server)
   const current = computed(() => servers.get(name.value ?? ''))

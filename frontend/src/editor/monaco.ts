@@ -46,6 +46,7 @@ import 'monaco-editor/languages/definitions/less/register'
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
 import { createCompletions, completionTarget } from './completion'
 import { languageFor } from './language'
+import { bindDebug } from './debugMonaco'
 import { bindLanguage, remoteCompletions } from './lspMonaco'
 import { bindDocument } from './document'
 import { bindScrollbars } from './scroll'
@@ -142,7 +143,12 @@ languages.registerCompletionItemProvider('*', {
   },
 })
 
-export function createEditor(host: HTMLElement, scroll: HTMLElement, change: (text: string) => void) {
+export function createEditor(
+  host: HTMLElement,
+  scroll: HTMLElement,
+  change: (text: string) => void,
+  breakpoints: (lines: number[]) => void = () => {},
+) {
   const style = getComputedStyle(host)
   const token = (key: string) => style.getPropertyValue('--' + key).trim()
   editor.defineTheme('termigo', {
@@ -190,6 +196,7 @@ export function createEditor(host: HTMLElement, scroll: HTMLElement, change: (te
     fontFamily: token('mono'),
     fontSize: 14,
     lineHeight: 22,
+    glyphMargin: false,
     lineNumbersMinChars: 2,
     lineDecorationsWidth: 18,
     padding: { top: 10, bottom: 2 },
@@ -229,5 +236,5 @@ export function createEditor(host: HTMLElement, scroll: HTMLElement, change: (te
     (text, name) => editor.createModel(text, languageFor(name, text, definitions)),
     change,
   )
-  return { ...document, language }
+  return { ...document, language, debug: bindDebug(view, breakpoints) }
 }

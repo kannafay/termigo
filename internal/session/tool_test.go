@@ -7,12 +7,15 @@ import (
 	"testing"
 )
 
-func TestLanguageCommand(t *testing.T) {
+func TestToolCommand(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, server, command string
 	}{
 		{"go", "gopls", "gopls"},
+		{"delve", "dlv", "dlv dap --listen=127.0.0.1:0"},
+		{"python debugger", "debugpy", "python3 -I -m debugpy.adapter"},
+		{"custom address", "dlv --listen=0.0.0.0:1234", ""},
 		{"python", "pyright-langserver", "pyright-langserver --stdio"},
 		{"typescript", "typescript-language-server", "typescript-language-server --stdio"},
 		{"options", "gopls -v", ""},
@@ -21,7 +24,7 @@ func TestLanguageCommand(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := languageCommand(tc.server)
+			got, err := toolCommand(tc.server)
 			if tc.command == "" {
 				if err == nil || got != "" {
 					t.Error("accepted unknown command", tc.server)
@@ -29,13 +32,33 @@ func TestLanguageCommand(t *testing.T) {
 				return
 			}
 			if err != nil || !strings.HasSuffix(got, "exec "+tc.command+"\n'") {
-				t.Errorf("languageCommand() = %q, %v", got, err)
+				t.Errorf("toolCommand() = %q, %v", got, err)
 			}
 		})
 	}
 }
 
-func TestReadLanguageFrame(t *testing.T) {
+func TestDelveAddress(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, line, want string }{
+		{"local", "DAP server listening at: 127.0.0.1:53211\n", "127.0.0.1:53211"},
+		{"non-local", "DAP server listening at: 192.0.2.1:1234", ""},
+		{"hostname", "DAP server listening at: localhost:1234", ""},
+		{"zero", "DAP server listening at: 127.0.0.1:0", ""},
+		{"banner", "127.0.0.1:22", ""},
+		{"trailing", "DAP server listening at: 127.0.0.1:1234 extra", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := delveAddress(tc.line)
+			if got != tc.want || (err != nil) != (tc.want == "") {
+				t.Fatalf("got %q %v", got, err)
+			}
+		})
+	}
+}
+
+func TestReadToolFrame(t *testing.T) {
 	t.Parallel()
 	const body = `{"result":"世界🌏"}`
 	frame := fmt.Sprintf("content-length: %d\r\nContent-Type: application/vscode-jsonrpc; charset=utf-8\r\n\r\n%s", len(body), body)
@@ -55,9 +78,9 @@ func TestReadLanguageFrame(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			reader := bufio.NewReader(strings.NewReader(tc.input))
-			got, err := readLanguageFrame(reader)
+			got, err := readToolFrame(reader)
 			if got != tc.want || (err != nil) != (tc.want == "") {
-				t.Errorf("readLanguageFrame() = %q, %v", got, err)
+				t.Errorf("readToolFrame() = %q, %v", got, err)
 			}
 		})
 	}

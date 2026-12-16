@@ -34,18 +34,18 @@ function setup(t, options = {}) {
       if (options.failSave) throw Error('conflict')
       return 'r2'
     },
-    async StartLanguage(id, root, server) {
+    async StartTool(id, root, server) {
       starts.push([id, root, server])
       return options.start ? options.start() : 'tool'
     },
-    async CloseLanguage(id, token) {
+    async CloseTool(id, token) {
       closed.push([id, token])
       listener?.('')
     },
-    ReadLanguage() {
+    ReadTool() {
       return queue.length ? Promise.resolve(queue.shift()) : new Promise((r) => (listener = r))
     },
-    async WriteLanguage(id, token, payload) {
+    async WriteTool(id, token, payload) {
       const msg = JSON.parse(payload)
       calls.push(msg)
       if (msg.method === 'initialize')

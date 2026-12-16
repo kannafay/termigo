@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import type { DebugMarks } from '../../editor/debugMonaco'
 import type { EditorLanguage } from '../../editor/lsp'
 import type { createEditor } from '../../editor/monaco'
 
@@ -10,12 +11,13 @@ const props = withDefaults(
     documentId?: number | null
     location?: { line: number; column: number; value: string }
     language?: EditorLanguage
+    marks?: DebugMarks
     openIds?: readonly number[]
     active?: boolean
   }>(),
   { documentId: 0, active: true },
 )
-const emit = defineEmits<{ revealed: [found: boolean] }>()
+const emit = defineEmits<{ revealed: [found: boolean]; breakpoints: [lines: number[]] }>()
 const text = defineModel<string>({ required: true })
 const host = useTemplateRef('host')
 const scroll = useTemplateRef('scroll')
@@ -45,11 +47,17 @@ async function open() {
   try {
     const { createEditor } = await import('../../editor/monaco')
     if (!host.value || !scroll.value) return
-    editor = createEditor(host.value, scroll.value, (value) => {
-      text.value = value
-    })
+    editor = createEditor(
+      host.value,
+      scroll.value,
+      (value) => {
+        text.value = value
+      },
+      (lines) => emit('breakpoints', lines),
+    )
     select()
     editor.language(props.language)
+    editor.debug.update(props.marks)
     editor.setReadOnly(props.readOnly)
     state.value = 'ready'
     focus()
@@ -61,6 +69,7 @@ async function open() {
 }
 
 watch([() => props.documentId, text], select)
+watch([() => props.documentId, () => props.marks], () => editor?.debug.update(props.marks), { flush: 'post' })
 watch([() => props.documentId, () => props.language], () => editor?.language(props.language), {
   flush: 'post',
 })
@@ -79,7 +88,7 @@ watch(() => props.documentId, focus, { flush: 'post' })
 watch([() => props.location, () => props.active, () => props.documentId], reveal, { flush: 'post' })
 onMounted(open)
 onBeforeUnmount(() => editor?.dispose())
-defineExpose({ focus, replace })
+defineExpose({ focus, replace, toggleBreakpoint: () => editor?.debug.toggle() })
 </script>
 
 <template>
@@ -117,6 +126,36 @@ defineExpose({ focus, replace })
   position: absolute;
   inset: 0 var(--scrollbar-space) var(--scrollbar-space) 8px;
   user-select: text;
+}
+.surface :deep(.monaco-editor .glyph-margin) {
+  cursor: pointer;
+}
+.surface :deep(.point-bound::before),
+.surface :deep(.point-rejected::before) {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--error);
+  border-radius: 50%;
+}
+.surface :deep(.point-bound::before) {
+  background: var(--error);
+}
+.surface :deep(.debug-line) {
+  background: color-mix(in srgb, var(--favorite) 14%, transparent);
+}
+.surface :deep(.debug-arrow::before) {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 12px;
+  height: 12px;
+  background: var(--favorite);
+  clip-path: polygon(0 33%, 42% 33%, 42% 0, 100% 50%, 42% 100%, 42% 67%, 0 67%);
 }
 .surface :deep(.monaco-editor .monaco-hover),
 .surface :deep(.monaco-editor .suggest-widget) {

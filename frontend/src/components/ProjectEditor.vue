@@ -3,6 +3,9 @@ import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { Clipboard } from '@wailsio/runtime'
 import { Check, CodeXml, Copy, LoaderCircle, RefreshCw, Save } from 'lucide-vue-next'
 import { Sessions } from '../desktop'
+import { useProjectDebug } from '../composables/useProjectDebug'
+import ProjectDebug from './ProjectDebug.vue'
+import ProjectDebugActions from './ProjectDebugActions.vue'
 import { useProjectLanguage } from '../composables/useProjectLanguage'
 import type { ProjectFile, ProjectFiles } from '../composables/useProjectFiles'
 import ProjectFileTabs from './ProjectFileTabs.vue'
@@ -17,6 +20,8 @@ const { files, active, session, root } = defineProps<{
   session: string
   root: string
 }>()
+const debug = useProjectDebug(root, () => session, files, Sessions)
+const tools = useTemplateRef('tools')
 const offline = computed(() => !session)
 const {
   name: server,
@@ -89,14 +94,14 @@ watch(
 )
 
 function shortcut(event: KeyboardEvent) {
+  if (!active || covered.value || event.isComposing) return
+  tools.value?.shortcut(event)
   if (
-    !active ||
-    event.isComposing ||
+    event.defaultPrevented ||
     !event.ctrlKey ||
     event.altKey ||
     event.metaKey ||
-    (event.shiftKey && event.code !== 'KeyS') ||
-    covered.value
+    (event.shiftKey && event.code !== 'KeyS')
   )
     return
   const target = file.value
@@ -126,7 +131,15 @@ defineExpose({ shortcut, focus, replace })
 
 <template>
   <div class="project-editor" :class="{ editing: file }">
-    <ProjectFileTabs :files="files" :offline="offline" @close="request" @focus="focus" />
+    <ProjectFileTabs :files="files" :offline="offline" @close="request" @focus="focus">
+      <ProjectDebugActions
+        ref="tools"
+        :debug="debug"
+        :files="files"
+        @focus="nextTick(focus)"
+        @breakpoint="input?.toggleBreakpoint()"
+      />
+    </ProjectFileTabs>
     <div v-show="file" class="page" @keydown.stop>
       <CodeEditor
         v-if="hasDocument"
@@ -134,6 +147,8 @@ defineExpose({ shortcut, focus, replace })
         ref="input"
         :document-id="ready?.id ?? null"
         :language="language"
+        :marks="debug.marker.value"
+        @breakpoints="debug.setLines"
         :location="ready?.location.value"
         @revealed="revealed"
         :open-ids="ids"
@@ -153,6 +168,7 @@ defineExpose({ shortcut, focus, replace })
       </p>
       <p v-if="ready && notice" class="warning" role="alert">{{ notice }}</p>
       <p v-else-if="ready && warning" class="warning truncate" role="status">{{ warning }}</p>
+      <ProjectDebug v-if="debug.phase.value !== 'idle'" :debug="debug" />
       <footer v-if="file">
         <AppTooltip :text="file.fullPath" side="top"
           ><bdi class="truncate">{{ file.fullPath }}</bdi></AppTooltip

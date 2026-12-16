@@ -1,9 +1,5 @@
-export type LanguageAPI = {
-  StartLanguage: (session: string, root: string, name: string) => Promise<string>
-  ReadLanguage: (session: string, token: string) => Promise<string>
-  WriteLanguage: (session: string, token: string, message: string) => Promise<void>
-  CloseLanguage: (session: string, token: string) => Promise<void>
-}
+import { editorTool, projectSource, type ToolAPI } from './tool.ts'
+
 export type Position = { line: number; character: number }
 export type Span = { start: Position; end: Position }
 export type Diagnostic = { range: Span; message: string; severity?: number }
@@ -51,16 +47,7 @@ export function fileURI(path: string) {
 export function projectPath(root: string, uri: unknown) {
   if (typeof uri !== 'string' || !uri.startsWith('file:///') || /[?#]/.test(uri)) return
   try {
-    const path = decodeURIComponent(uri.slice(7))
-    if (!path.startsWith(root === '/' ? '/' : root + '/') || /[\x00\r\n]/.test(path)) return
-    if (
-      path
-        .slice(1)
-        .split('/')
-        .some((part) => !part || part === '.' || part === '..')
-    )
-      return
-    return path
+    return projectSource(root, decodeURIComponent(uri.slice(7)))
   } catch {
     return
   }
@@ -112,7 +99,7 @@ export function textDelta(old: string, text: string) {
 }
 
 export function languageClient(
-  api: LanguageAPI,
+  api: ToolAPI,
   session: string,
   root: string,
   name: string,
@@ -121,9 +108,8 @@ export function languageClient(
 ) {
   const folder = { uri: fileURI(root), name: root.split('/').at(-1) || '/' }
   const pendingRequests = new Map<number, (reply: Reply) => void>()
-  let token = ''
+  const tool = editorTool(api, session, root, name, receive, fail)
   let next = 0
-  let writing = Promise.resolve()
   let stopping = false
   let closed = false
   let initialized = false
@@ -132,7 +118,7 @@ export function languageClient(
     if (closed) return
     closed = true
     for (const finish of pendingRequests.values()) finish({})
-    if (token) void api.CloseLanguage(session, token).catch(() => {})
+    tool.close()
   }
 
   function fail(error: unknown) {
@@ -141,16 +127,7 @@ export function languageClient(
     if (!stopping) failed(error)
   }
 
-  // Wails calls are asynchronous. Preserve didOpen/change/query order even
-  // when the previous write has not yet reached the SSH channel.
-  function send(message: object) {
-    writing = writing
-      .then(async () => {
-        if (!closed) await api.WriteLanguage(session, token, JSON.stringify({ jsonrpc: '2.0', ...message }))
-      })
-      .catch(fail)
-    return writing
-  }
+  const send = (message: object) => tool.send({ jsonrpc: '2.0', ...message })
   const notify = (method: string, params?: unknown) => send({ method, params })
   function request(method: string, params: unknown, timeout: number, signal?: AbortSignal) {
     if (closed || signal?.aborted) return Promise.resolve<Reply>({})
@@ -173,39 +150,31 @@ export function languageClient(
     })
   }
 
-  async function read() {
-    while (!closed) {
-      const payload = await api.ReadLanguage(session, token)
-      if (!payload) throw Error('远程语言服务已停止')
-      const msg = JSON.parse(payload)
-      if (closed || msg?.jsonrpc !== '2.0') continue
-      const { method, id, params } = msg
-      if (!method) {
-        pendingRequests.get(id)?.(msg)
-      } else if (id !== undefined) {
-        // No editor commands or workspace edits initiated by a remote server.
-        if (method === 'workspace/configuration' && Array.isArray(params?.items))
-          void send({ id, result: params.items.map(() => null) })
-        else if (method === 'workspace/workspaceFolders') void send({ id, result: [folder] })
-        else if (method === 'window/workDoneProgress/create') void send({ id, result: null })
-        else void send({ id, error: { code: -32601, message: 'Method not supported' } })
-      } else if (
-        !stopping &&
-        method === 'textDocument/publishDiagnostics' &&
-        Array.isArray(params?.diagnostics)
-      ) {
-        diagnostics(params)
-      }
+  function receive(payload: string) {
+    const msg = JSON.parse(payload)
+    if (closed || msg?.jsonrpc !== '2.0') return
+    const { method, id, params } = msg
+    if (!method) {
+      pendingRequests.get(id)?.(msg)
+    } else if (id !== undefined) {
+      // No editor commands or workspace edits initiated by a remote server.
+      if (method === 'workspace/configuration' && Array.isArray(params?.items))
+        void send({ id, result: params.items.map(() => null) })
+      else if (method === 'workspace/workspaceFolders') void send({ id, result: [folder] })
+      else if (method === 'window/workDoneProgress/create') void send({ id, result: null })
+      else void send({ id, error: { code: -32601, message: 'Method not supported' } })
+    } else if (
+      !stopping &&
+      method === 'textDocument/publishDiagnostics' &&
+      Array.isArray(params?.diagnostics)
+    ) {
+      diagnostics(params)
     }
   }
 
   async function start() {
-    token = await api.StartLanguage(session, root, name)
-    if (closed) {
-      await api.CloseLanguage(session, token)
-      return
-    }
-    void read().catch(fail)
+    await tool.start()
+    if (closed) return
     const reply = await request(
       'initialize',
       {

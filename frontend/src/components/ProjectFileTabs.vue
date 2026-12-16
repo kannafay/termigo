@@ -139,6 +139,7 @@ function retire(el: Element) {
       </div>
     </div>
     <ProjectSaveActions :files="files" @focus="emit('focus')" />
+    <slot />
   </div>
 </template>
 

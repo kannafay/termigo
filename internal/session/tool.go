@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,32 +19,47 @@ import (
 )
 
 // Only fixed executables reach the shell. Read the directory on stdin before
-// switching the same channel to LSP. Never send drafts before the ready line.
-const languageSetup = `sh -c '
+// speaking LSP or DAP. Never send source code before the ready line.
+const toolSetup = `sh -c '
 IFS= read -r root || exit 1
 unset CDPATH
 cd -P "$root" 2>/dev/null && [ "$PWD" = "$root" ] || { echo directory; exit 1; }
-command -v %s >/dev/null 2>&1 || { echo missing; exit 1; }
+%s >/dev/null 2>&1 || { echo missing; exit 1; }
 echo ready
 exec %s
 '`
 
-func languageCommand(name string) (string, error) {
+func toolCommand(name string) (string, error) {
 	switch name {
 	case "gopls":
-		return fmt.Sprintf(languageSetup, name, name), nil
+		return fmt.Sprintf(toolSetup, "command -v "+name, name), nil
 	case "typescript-language-server", "pyright-langserver":
-		return fmt.Sprintf(languageSetup, name, name+" --stdio"), nil
+		return fmt.Sprintf(toolSetup, "command -v "+name, name+" --stdio"), nil
+	case "debugpy":
+		return fmt.Sprintf(toolSetup, `python3 -I -c "import debugpy.adapter"`, "python3 -I -m debugpy.adapter"), nil
+	case "dlv":
+		return fmt.Sprintf(toolSetup, "command -v dlv", "dlv dap --listen=127.0.0.1:0"), nil
 	default:
-		return "", errors.New("不支持的语言服务")
+		return "", errors.New("不支持的开发工具")
 	}
+}
+
+// Delve announces the address it chose on stdout. Only connect to a numeric
+// loopback endpoint, never to a host or port supplied by the project.
+func delveAddress(line string) (string, error) {
+	address, ok := strings.CutPrefix(strings.TrimSpace(line), "DAP server listening at: ")
+	endpoint, err := netip.ParseAddrPort(address)
+	if !ok || err != nil || endpoint.Addr().String() != "127.0.0.1" || endpoint.Port() == 0 {
+		return "", errors.New("Delve 未返回有效的回环地址")
+	}
+	return endpoint.String(), nil
 }
 
 // Leave room for JSON escaping of 2 MiB text documents. Bound both header
 // bytes and body length before allocating anything based on server input.
-const maxLanguageFrame = 16 << 20
+const maxToolFrame = 16 << 20
 
-func readLanguageFrame(r *bufio.Reader) (string, error) {
+func readToolFrame(r *bufio.Reader) (string, error) {
 	length := 0
 	for left := 4096; ; {
 		line, err := r.ReadSlice('\n')
@@ -52,19 +68,19 @@ func readLanguageFrame(r *bufio.Reader) (string, error) {
 		}
 		left -= len(line)
 		if left < 0 {
-			return "", errors.New("语言服务消息头过长")
+			return "", errors.New("开发工具消息头过长")
 		}
 		if string(line) == "\r\n" {
 			break
 		}
 		key, value, ok := strings.Cut(string(line), ":")
 		if !ok {
-			return "", errors.New("无效的语言服务消息头")
+			return "", errors.New("无效的开发工具消息头")
 		}
 		if strings.EqualFold(key, "Content-Length") {
 			n, err := strconv.Atoi(strings.TrimSpace(value))
-			if err != nil || n < 1 || n > maxLanguageFrame || length != 0 {
-				return "", errors.New("无效的语言服务消息长度")
+			if err != nil || n < 1 || n > maxToolFrame || length != 0 {
+				return "", errors.New("无效的开发工具消息长度")
 			}
 			length = n
 		}
@@ -74,12 +90,12 @@ func readLanguageFrame(r *bufio.Reader) (string, error) {
 		return "", err
 	}
 	if !utf8.Valid(data) || !json.Valid(data) {
-		return "", errors.New("无效的语言服务消息")
+		return "", errors.New("无效的开发工具消息")
 	}
 	return string(data), nil
 }
 
-type languagePipe struct {
+type toolPipe struct {
 	cancel   context.CancelFunc
 	done     <-chan struct{}
 	messages chan string
@@ -89,7 +105,7 @@ type languagePipe struct {
 
 // The worker owns the exec channel. A cancelled startup can return even when
 // NewSession is waiting on SSH. Any late channel is closed by the worker.
-func (p *languagePipe) run(
+func (p *toolPipe) run(
 	ctx context.Context,
 	transport *ssh.Client,
 	command, root, name string,
@@ -113,12 +129,18 @@ func (p *languagePipe) run(
 		ready <- ctx.Err()
 		return
 	}
-	stop := context.AfterFunc(ctx, func() { _ = channel.Close() })
+	stop := context.AfterFunc(ctx, func() {
+		// Without a PTY an idle Delve listener can outlive a closed channel.
+		if name == "dlv" {
+			_ = channel.Signal(ssh.SIGTERM)
+		}
+		_ = channel.Close()
+	})
 	defer stop()
 	input, inputErr := channel.StdinPipe()
 	output, outputErr := channel.StdoutPipe()
 	if inputErr != nil || outputErr != nil || channel.Start(command) != nil {
-		ready <- errors.New("无法启动语言服务，请确认远端支持 sh 和 SSH 命令")
+		ready <- errors.New("无法启动开发工具，请确认远端支持 sh 和 SSH 命令")
 		return
 	}
 	started = true
@@ -131,19 +153,50 @@ func (p *languagePipe) run(
 	switch string(line) {
 	case "ready\n":
 		p.input = input
-		ready <- nil
 	case "missing\n":
+		if name == "debugpy" {
+			ready <- errors.New("远端 python3 -I 无法加载 debugpy，请检查 Python 环境")
+			return
+		}
 		ready <- fmt.Errorf("远程主机未安装 %s 或它不在 PATH 中", name)
 		return
 	case "directory\n":
 		ready <- errors.New("远程项目目录不可用")
 		return
 	default:
-		ready <- errors.New("语言服务启动失败，请检查远程登录环境")
+		ready <- errors.New("开发工具启动失败，请检查远程登录环境")
 		return
 	}
+	if name == "dlv" {
+		line, err := reader.ReadSlice('\n')
+		if err != nil {
+			_ = channel.Signal(ssh.SIGTERM)
+			ready <- errors.New("Delve 启动失败")
+			return
+		}
+		address, err := delveAddress(string(line))
+		if err != nil {
+			_ = channel.Signal(ssh.SIGTERM)
+			ready <- err
+			return
+		}
+		conn, err := transport.DialContext(ctx, "tcp", address)
+		if err != nil {
+			_ = channel.Signal(ssh.SIGTERM)
+			ready <- errors.New("无法通过 SSH 连接 Delve，请检查 TCP 转发权限")
+			return
+		}
+		defer conn.Close()
+		closeConn := context.AfterFunc(ctx, func() { _ = conn.Close() })
+		defer closeConn()
+		// Drain any subsequent log lines so the SSH window stays open.
+		go io.Copy(io.Discard, reader)
+		reader = bufio.NewReader(conn)
+		p.input = conn
+	}
+	ready <- nil
 	for {
-		message, err := readLanguageFrame(reader)
+		message, err := readToolFrame(reader)
 		if err != nil {
 			return
 		}
@@ -155,10 +208,10 @@ func (p *languagePipe) run(
 	}
 }
 
-// StartLanguage starts an independent stdio server on the existing SSH
+// StartTool starts a language server or debug adapter on the existing SSH
 // connection, without holding the file operation lock for the editor lifetime.
-func (s *Service) StartLanguage(ctx context.Context, id, root, name string) (string, error) {
-	command, err := languageCommand(name)
+func (s *Service) StartTool(ctx context.Context, id, root, name string) (string, error) {
+	command, err := toolCommand(name)
 	if err != nil {
 		return "", err
 	}
@@ -175,28 +228,21 @@ func (s *Service) StartLanguage(ctx context.Context, id, root, name string) (str
 
 	token := rand.Text()
 	lifetime, cancel := context.WithCancel(context.Background())
-	p := &languagePipe{cancel: cancel, done: lifetime.Done(), messages: make(chan string)}
+	p := &toolPipe{cancel: cancel, done: lifetime.Done(), messages: make(chan string)}
 	f.mu.Lock()
 	if f.closing {
 		f.mu.Unlock()
 		cancel()
 		return "", errors.New("SFTP 会话已关闭")
 	}
-	if f.languages == nil {
-		f.languages = make(map[string]*languagePipe)
+	if f.tools == nil {
+		f.tools = make(map[string]*toolPipe)
 	}
-	f.languages[token] = p
+	f.tools[token] = p
 	f.mu.Unlock()
 
 	ready := make(chan error, 1)
-	go p.run(
-		lifetime,
-		f.transport,
-		command,
-		root,
-		name,
-		ready,
-	)
+	go p.run(lifetime, f.transport, command, root, name, ready)
 	select {
 	case err = <-ready:
 		if err == nil && ctx.Err() == nil {
@@ -209,25 +255,25 @@ func (s *Service) StartLanguage(ctx context.Context, id, root, name string) (str
 		err = ctx.Err()
 	case <-time.After(12 * time.Second):
 		cancel()
-		err = errors.New("语言服务启动超时")
+		err = errors.New("开发工具启动超时")
 	}
-	s.CloseLanguage(id, token)
+	s.CloseTool(id, token)
 	return "", err
 }
 
-func (s *Service) language(id, token string) *languagePipe {
+func (s *Service) tool(id, token string) *toolPipe {
 	if f, ok := s.get(id).(*fileSession); ok {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		return f.languages[token]
+		return f.tools[token]
 	}
 	return nil
 }
 
-var errLanguageClosed = errors.New("远程语言服务已停止")
+var errToolClosed = errors.New("远程开发工具已停止")
 
-func (s *Service) ReadLanguage(ctx context.Context, id, token string) (string, error) {
-	if p := s.language(id, token); p != nil {
+func (s *Service) ReadTool(ctx context.Context, id, token string) (string, error) {
+	if p := s.tool(id, token); p != nil {
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
@@ -239,19 +285,19 @@ func (s *Service) ReadLanguage(ctx context.Context, id, token string) (string, e
 	return "", nil
 }
 
-func (s *Service) WriteLanguage(ctx context.Context, id, token, message string) error {
-	if len(message) > maxLanguageFrame || !json.Valid([]byte(message)) {
-		return errors.New("语言服务消息无效或超过 16 MiB")
+func (s *Service) WriteTool(ctx context.Context, id, token, message string) error {
+	if len(message) > maxToolFrame || !json.Valid([]byte(message)) {
+		return errors.New("开发工具消息无效或超过 16 MiB")
 	}
-	p := s.language(id, token)
+	p := s.tool(id, token)
 	if p == nil {
-		return errLanguageClosed
+		return errToolClosed
 	}
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
 	select {
 	case <-p.done:
-		return errLanguageClosed
+		return errToolClosed
 	case <-ctx.Done():
 		return ctx.Err()
 	default:
@@ -262,16 +308,16 @@ func (s *Service) WriteLanguage(ctx context.Context, id, token, message string) 
 	defer stop()
 	if _, err := fmt.Fprintf(p.input, "Content-Length: %d\r\n\r\n%s", len(message), message); err != nil {
 		p.cancel()
-		return errLanguageClosed
+		return errToolClosed
 	}
 	return nil
 }
 
-func (s *Service) CloseLanguage(id, token string) {
+func (s *Service) CloseTool(id, token string) {
 	if f, ok := s.get(id).(*fileSession); ok {
 		f.mu.Lock()
-		p := f.languages[token]
-		delete(f.languages, token)
+		p := f.tools[token]
+		delete(f.tools, token)
 		f.mu.Unlock()
 		if p != nil {
 			p.cancel()
