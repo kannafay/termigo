@@ -13,6 +13,7 @@
   --mono: 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', monospace;
   --control-height: 36px;
   --icon-button-size: 28px;
+  --rail-inset: 12px;
   --scrollbar-space: 12px;
   --scrollbar-edge: 2px;
   --control-radius: 8px;

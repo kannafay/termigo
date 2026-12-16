@@ -312,29 +312,30 @@ nav,
   min-width: clamp(0px, var(--available) - 390px, 35px);
 }
 .brand {
+  --folded-width: calc(2 * var(--rail-inset) + var(--icon-button-size));
   width: var(--rail);
-  margin-inline-start: calc((56px - var(--rail)) * var(--rail-fold));
+  margin-inline-start: calc((var(--folded-width) - var(--rail)) * var(--rail-fold));
   flex: none;
   align-self: stretch;
-  padding-inline-end: 14px;
+  padding-inline-end: var(--rail-inset);
 }
 .brand-caption {
   flex: 1;
   align-self: stretch;
   gap: 10px;
-  padding-inline: 19px 10px;
+  padding-inline: var(--rail-inset) 10px;
 }
 /* Catch repeat clicks at the old button position while the tabs slide underneath. */
 .toggle-guard {
   position: absolute;
   z-index: 1;
-  inset-inline-start: 14px;
+  inset-inline-start: var(--rail-inset);
   width: var(--icon-button-size);
   height: var(--icon-button-size);
   --wails-draggable: no-drag;
 }
 .brand.compact .toggle-guard {
-  inset-inline-start: calc(var(--rail) - 14px - var(--icon-button-size));
+  inset-inline-start: calc(var(--rail) - var(--rail-inset) - var(--icon-button-size));
 }
 .brand.compact {
   --rail-fold: 1;
@@ -345,7 +346,7 @@ nav,
 .brand strong {
   font-size: 17px;
   letter-spacing: -0.45px;
-  line-height: 1;
+  line-height: var(--icon-button-size);
   flex: 1;
 }
 .logo {
