@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts'
 import type { Entry } from '../desktop'
 
 export type FileAction = 'file' | 'directory' | 'rename' | 'permissions' | 'delete'
@@ -20,14 +21,14 @@ export function canEdit(action: FileAction, items: Entry[]) {
 }
 
 export function deleteDescription({ session, path, items }: FileEdit) {
-  const where = session === undefined ? '本地' : '远程'
+  const where = session === undefined ? t('本地') : t('远程')
   const names = items
     .slice(0, 3)
-    .map((item) => '「' + item.name + '」')
-    .join('、')
-  const count = items.length > 3 ? '等 ' + items.length + ' 项' : ''
-  const contents = items.some((item) => item.kind === 'directory') ? '，包括文件夹内的所有内容' : ''
-  return '将从' + where + '目录 ' + path + ' 永久删除' + names + count + contents + '。此操作无法撤销。'
+    .map((item) => t('「{0}」', item.name))
+    .join(t('、'))
+  const count = items.length > 3 ? t('等 {0} 项', items.length) : ''
+  const contents = items.some((item) => item.kind === 'directory') ? t('，包括文件夹内的所有内容') : ''
+  return t('将从{0}目录 {1} 永久删除{2}{3}{4}。此操作无法撤销。', where, path, names, count, contents)
 }
 
 export function selectionEnd(item: Entry) {

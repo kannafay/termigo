@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { Check, Folder, Layers } from 'lucide-vue-next'
 import type { Host } from '../desktop'
@@ -24,9 +25,9 @@ watch(
 function submit() {
   if (props.busy) return
   const group = name.value.trim()
-  if (!moving.value && !group) issue.value = '请输入分组名称'
-  else if (!moving.value && props.groups.includes(group)) issue.value = '分组名称已存在'
-  else if (group === '未分组' && !props.groups.includes(group)) issue.value = '请换一个分组名称'
+  if (!moving.value && !group) issue.value = t('请输入分组名称')
+  else if (!moving.value && props.groups.includes(group)) issue.value = t('分组名称已存在')
+  else if (group === t('未分组') && !props.groups.includes(group)) issue.value = t('请换一个分组名称')
   else {
     emit('save', group)
     return
@@ -38,13 +39,13 @@ function submit() {
 <template>
   <form class="form" @submit.prevent="submit">
     <label>
-      分组名称
+      {{ t('分组名称') }}
       <input
         ref="input"
         v-model="name"
         data-autofocus
         :disabled="busy"
-        :placeholder="moving ? '未分组' : '输入分组名称'"
+        :placeholder="moving ? t('未分组') : t('输入分组名称')"
         maxlength="40"
         :aria-invalid="!!issue"
         :aria-describedby="issue ? errorId : undefined"
@@ -53,7 +54,7 @@ function submit() {
     </label>
     <p v-if="issue" :id="errorId" class="warning" role="alert">{{ issue }}</p>
     <ScrollArea v-if="moving" class="group-scroll">
-      <div class="choices" role="group" aria-label="选择分组">
+      <div class="choices" role="group" :aria-label="t('选择分组')">
         <button
           v-for="group in [...groups, '']"
           :key="group"
@@ -64,15 +65,15 @@ function submit() {
         >
           <Folder v-if="group" />
           <Layers v-else />
-          <span class="truncate">{{ group || '未分组' }}</span>
+          <span class="truncate">{{ group || t('未分组') }}</span>
           <Check v-if="name.trim() === group" class="ml-auto" />
         </button>
       </div>
     </ScrollArea>
     <div class="actions">
-      <button type="button" class="button" :disabled="busy" @click="emit('cancel')">取消</button>
+      <button type="button" class="button" :disabled="busy" @click="emit('cancel')">{{ t('取消') }}</button>
       <button class="button primary" type="submit" :disabled="busy || (moving && name.trim() === host.group)">
-        {{ busy ? '保存中…' : '保存' }}
+        {{ busy ? t('保存中…') : t('保存') }}
       </button>
     </div>
   </form>

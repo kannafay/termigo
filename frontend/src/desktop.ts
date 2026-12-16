@@ -23,6 +23,4 @@ export {
   type OpenResult,
 } from '../bindings/github.com/kannafay/termigo/internal/session'
 
-export function message(error: unknown) {
-  return error instanceof Error ? error.message : String(error)
-}
+export { message } from './errors.ts'

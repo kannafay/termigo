@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts'
 import { computed, shallowRef, watch, type Ref } from 'vue'
 import type { Host } from '../desktop'
 import { formatTarget, parseTarget } from './useHosts'
@@ -26,7 +27,7 @@ export function useRecentConnections(hosts: Readonly<Ref<Host[] | undefined>>) {
   try {
     enabled.value = localStorage.getItem(enabledKey) !== 'false'
   } catch {
-    error.value = '无法读取记录偏好，已暂停记录'
+    error.value = t('无法读取记录偏好，已暂停记录')
   }
 
   function setEnabled(value: boolean) {
@@ -35,7 +36,7 @@ export function useRecentConnections(hosts: Readonly<Ref<Host[] | undefined>>) {
       enabled.value = value
       if (loaded) error.value = ''
     } catch {
-      error.value = '无法保存记录偏好，请检查本地存储空间'
+      error.value = t('无法保存记录偏好，请检查本地存储空间')
     }
   }
 

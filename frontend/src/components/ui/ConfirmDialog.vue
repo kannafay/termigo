@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n.ts'
 import type { Component } from 'vue'
 import { CircleAlert } from 'lucide-vue-next'
 import AppDialog from './AppDialog.vue'
@@ -27,14 +28,14 @@ defineEmits<{ close: []; confirm: [] }>()
     @close="$emit('close')"
   >
     <div class="actions">
-      <button class="button" data-autofocus :disabled="busy" @click="$emit('close')">取消</button>
+      <button class="button" data-autofocus :disabled="busy" @click="$emit('close')">{{ t('取消') }}</button>
       <button
         class="button"
         :class="primary ? 'primary' : 'delete'"
         :disabled="busy"
         @click="$emit('confirm')"
       >
-        {{ busy ? '处理中…' : confirmLabel }}
+        {{ busy ? t('处理中…') : confirmLabel }}
       </button>
     </div>
   </AppDialog>

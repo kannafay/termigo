@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { shallowRef, useId, useTemplateRef } from 'vue'
 import { LockKeyhole } from 'lucide-vue-next'
 import { Hosts, message } from '../desktop'
@@ -17,13 +18,13 @@ async function submit() {
   if (busy.value || !password.value) return
   mismatch.value = false
   if (!password.value.value) {
-    error.value = '请输入主密码'
+    error.value = t('请输入主密码')
     password.value.focus()
     return
   }
   if (props.create && repeat.value?.value !== password.value.value) {
     mismatch.value = true
-    error.value = repeat.value?.value ? '两次输入的主密码不一致' : '请再次输入主密码'
+    error.value = repeat.value?.value ? t('两次输入的主密码不一致') : t('请再次输入主密码')
     repeat.value?.select()
     return
   }
@@ -44,22 +45,22 @@ async function submit() {
 <template>
   <AppDialog
     open
-    :title="create ? '设置主密码' : '解锁凭据库'"
+    :title="create ? t('设置主密码') : t('解锁凭据库')"
     :icon="LockKeyhole"
-    :description="create ? '换电脑时也需要这个主密码。忘记后无法恢复已保存的凭据。' : undefined"
+    :description="create ? t('换电脑时也需要这个主密码。忘记后无法恢复已保存的凭据。') : undefined"
     :busy="busy"
     @close="emit('close')"
   >
     <form novalidate class="form" autocomplete="off" @submit.prevent.stop="submit">
       <label>
-        主密码
+        {{ t('主密码') }}
         <input
           ref="password"
           type="password"
           autocomplete="new-password"
           data-autofocus
           required
-          :placeholder="create ? '至少 8 个字符' : '输入主密码'"
+          :placeholder="create ? t('至少 8 个字符') : t('输入主密码')"
           :aria-invalid="!!error && !mismatch"
           :aria-describedby="error && !mismatch ? errorId : undefined"
           :readonly="busy"
@@ -67,12 +68,12 @@ async function submit() {
         />
       </label>
       <label v-if="create">
-        确认主密码
+        {{ t('确认主密码') }}
         <input
           ref="repeat"
           type="password"
           autocomplete="new-password"
-          placeholder="再次输入主密码"
+          :placeholder="t('再次输入主密码')"
           :aria-invalid="!!error && mismatch"
           :aria-describedby="error && mismatch ? errorId : undefined"
           required
@@ -82,9 +83,9 @@ async function submit() {
       </label>
       <p v-if="error" :id="errorId" role="alert" class="warning">{{ error }}</p>
       <div class="actions">
-        <button type="button" class="button" :disabled="busy" @click="emit('close')">取消</button>
+        <button type="button" class="button" :disabled="busy" @click="emit('close')">{{ t('取消') }}</button>
         <button class="button primary" type="submit" :disabled="busy">
-          {{ busy ? '处理中…' : create ? '设置主密码' : '解锁' }}
+          {{ busy ? t('处理中…') : create ? t('设置主密码') : t('解锁') }}
         </button>
       </div>
     </form>

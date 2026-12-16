@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts'
 import type { Directory, TextDocument } from '../desktop'
 import type { TextAPI } from '../composables/useRemoteText'
 import type { ProjectFile } from '../composables/useProjectFiles'
@@ -33,7 +34,7 @@ export const resultLimit = 1000
 const maxBytes = 2 * 1024 * 1024
 
 function pattern({ term, matchCase, wholeWord }: Query) {
-  if (!term || /[\r\n]/.test(term)) throw Error('请输入单行搜索内容')
+  if (!term || /[\r\n]/.test(term)) throw Error(t('请输入单行搜索内容'))
   const literal = term.replace(/[.*+?^$()|[\]\\]/g, '\\$&')
   const word = '[\\p{L}\\p{M}\\p{N}_]'
   const source = wholeWord ? '(?<!' + word + ')' + literal + '(?!' + word + ')' : literal
@@ -86,7 +87,7 @@ export async function searchProject(
     let dir: Directory
     try {
       dir = await source.list(path)
-      if (dir.path !== path) throw Error('目录已变化，请重新打开项目')
+      if (dir.path !== path) throw Error(t('目录已变化，请重新打开项目'))
     } catch (error) {
       if (path === root) throw error
       skipped++
@@ -150,14 +151,14 @@ export function substitute(text: string, hits: Match[], replacement: string) {
   let length = text.length
   for (const hit of hits) {
     if (hit.offset < offset || !text.startsWith(hit.value, hit.offset))
-      throw Error('匹配内容已改变，请重新搜索')
+      throw Error(t('匹配内容已改变，请重新搜索'))
     length += replacement.length - hit.value.length
     parts.push(text.slice(offset, hit.offset), replacement)
     offset = hit.offset + hit.value.length
   }
-  if (length > maxBytes) throw Error('替换后文件超过 2 MiB')
+  if (length > maxBytes) throw Error(t('替换后文件超过 2 MiB'))
   const result = parts.join('') + text.slice(offset)
-  if (new TextEncoder().encode(result).length > maxBytes) throw Error('替换后文件超过 2 MiB')
+  if (new TextEncoder().encode(result).length > maxBytes) throw Error(t('替换后文件超过 2 MiB'))
   return result
 }
 
@@ -180,7 +181,7 @@ export async function replaceFile(
   const { api, session, lookup, connected, edited } = context
   const { name, path, revision, draft } = result
   const tab = lookup(path, name)
-  const stale = '文件已变化，请重新搜索'
+  const stale = t('文件已变化，请重新搜索')
   if (!connected() || tab?.loading.value || tab?.saving.value || result.readOnly) throw Error(stale)
   if (draft) {
     if (
@@ -207,7 +208,7 @@ export async function replaceFile(
     throw Error(stale)
   const text = substitute(doc.text, hits, replacement)
   const updated = await api.SaveRemoteText(session, { path, name, text, revision })
-  if (!connected()) throw Error('连接已中断，请核对远程版本')
+  if (!connected()) throw Error(t('连接已中断，请核对远程版本'))
   if (tab && tab === lookup(path, name) && tab.source.value === doc && !tab.dirty.value) {
     edited(tab.id, text)
     tab.source.value = { ...doc, text, revision: updated }

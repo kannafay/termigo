@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { matchShortcut, shortcutHint } from '../shortcuts'
 import { computed, shallowRef, watch } from 'vue'
 import {
@@ -24,27 +25,22 @@ const saving = shallowRef(false)
 const error = shallowRef('')
 const paused = computed(() => phase.value === 'paused')
 const steps = [
-  { command: 'next', key: 'stepOver', label: '单步跳过', icon: CornerRightDown },
-  { command: 'stepIn', key: 'stepIn', label: '单步进入', icon: ArrowDownToLine },
-  { command: 'stepOut', key: 'stepOut', label: '单步跳出', icon: ArrowUpFromLine },
+  { command: 'next', key: 'stepOver', get label() { return t('单步跳过') }, icon: CornerRightDown },
+  { command: 'stepIn', key: 'stepIn', get label() { return t('单步进入') }, icon: ArrowDownToLine },
+  { command: 'stepOut', key: 'stepOut', get label() { return t('单步跳出') }, icon: ArrowUpFromLine },
 ] as const
 const description = computed(() => {
   const target = requested.value
   if (!target) return ''
   const text =
     target.adapter === 'debugpy'
-      ? '运行 Python 文件'
+      ? t('运行 Python 文件')
       : target.mode === 'test'
-        ? '运行 Go 包测试'
-        : '构建并运行 Go 包'
+        ? t('运行 Go 包测试')
+        : t('构建并运行 Go 包')
   const count = files.dirty.value
   return (
-    (count ? '先保存 ' + count + ' 个已修改的文件，再' : '') +
-    '在远端' +
-    text +
-    '「' +
-    target.program +
-    '」。'
+    t('{0}在远端{1}「{2}」。', count ? t('先保存 {0} 个已修改的文件，再', count) : '', text, target.program)
   )
 })
 function ask() {
@@ -66,7 +62,7 @@ async function start() {
       saving.value = false
     }
     if (files.dirty.value) {
-      error.value = '仍有未保存的文件，未启动调试。'
+      error.value = t('仍有未保存的文件，未启动调试。')
       return
     }
   }
@@ -102,10 +98,10 @@ defineExpose({ shortcut })
 <template>
   <div class="tools" v-if="running || candidate">
     <template v-if="running">
-      <AppTooltip :text="paused ? shortcutHint('debug', '继续') : '暂停'" side="bottom">
+      <AppTooltip :text="paused ? shortcutHint('debug', t('继续')) : t('暂停')" side="bottom">
         <button
           class="icon-btn run"
-          :aria-label="paused ? '继续' : '暂停'"
+          :aria-label="paused ? t('继续') : t('暂停')"
           :disabled="busy || (!paused && phase !== 'running')"
           @click="debug.control(paused ? 'continue' : 'pause')"
         >
@@ -125,7 +121,7 @@ defineExpose({ shortcut })
       <AppTooltip :text="shortcutHint('stopDebug')">
         <button
           class="icon-btn stop"
-          aria-label="停止调试"
+          :aria-label="t('停止调试')"
           :disabled="phase === 'stopping'"
           @click="debug.stop"
         >
@@ -136,22 +132,22 @@ defineExpose({ shortcut })
     <AppTooltip
       v-else
       :text="
-        shortcutHint('debug', '启动远程调试') + '\n' +
+        shortcutHint('debug', t('启动远程调试')) + '\n' +
         (candidate?.adapter === 'dlv' ? 'Delve' : 'debugpy') + ' · ' + shortcutHint('breakpoint')
       "
     >
-      <button class="icon-btn run" aria-label="启动远程调试" :disabled="!canStart" @click="ask">
+      <button class="icon-btn run" :aria-label="t('启动远程调试')" :disabled="!canStart" @click="ask">
         <BugPlay :size="16" />
       </button>
     </AppTooltip>
     <ConfirmDialog
       :open="!!requested"
-      title="启动远程调试？"
+      :title="t('启动远程调试？')"
       :icon="BugPlay"
       :description="description"
       :busy="saving"
       :error="error"
-      :confirm-label="files.dirty.value ? '全部保存并调试' : '启动调试'"
+      :confirm-label="files.dirty.value ? t('全部保存并调试') : t('启动调试')"
       primary
       @close="requested = undefined"
       @confirm="start"

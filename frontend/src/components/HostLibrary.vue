@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { ariaShortcuts, shortcutHint, shortcutLabel } from '../shortcuts'
 import { computed, nextTick, reactive, shallowRef, useTemplateRef, watch } from 'vue'
 import {
@@ -41,8 +42,8 @@ const emit = defineEmits<{
   reload: []
 }>()
 const views = [
-  { value: 'hosts', label: '主机库', icon: Server },
-  { value: 'favorites', label: '我的收藏', icon: Star, activeIconColor: 'var(--favorite)' },
+  { value: 'hosts', get label() { return t('主机库') }, icon: Server },
+  { value: 'favorites', get label() { return t('我的收藏') }, icon: Star, activeIconColor: 'var(--favorite)' },
 ] as const
 const view = shallowRef<'hosts' | 'favorites'>('hosts')
 const favorites = computed(() => view.value === 'favorites')
@@ -63,7 +64,7 @@ const sections = computed(() => {
   const matches = (text: string) => text.toLowerCase().includes(needle.value)
   for (const name of props.groups) buckets.set(name, [])
   for (const host of props.hosts) {
-    if (needle.value && ![host.name, host.address, host.user, host.group || '未分组'].some(matches)) continue
+    if (needle.value && ![host.name, host.address, host.user, host.group || t('未分组')].some(matches)) continue
     if (host.favorite) starred.push(host)
     if (!buckets.has(host.group)) buckets.set(host.group, [])
     buckets.get(host.group)!.push(host)
@@ -76,12 +77,12 @@ const sections = computed(() => {
 
 const emptyState = computed(() => {
   if (needle.value) {
-    const noMatch = { icon: Search, message: '没有匹配的主机', action: '清除搜索', run: clearSearch }
+    const noMatch = { icon: Search, message: t('没有匹配的主机'), action: t('清除搜索'), run: clearSearch }
     return { hosts: noMatch, favorites: noMatch }
   }
   return {
-    hosts: { icon: Server, message: '暂无保存的主机', action: '新建主机', run: () => create() },
-    favorites: { icon: Star, message: '还没有收藏主机', action: '显示全部', run: showAll },
+    hosts: { icon: Server, message: t('暂无保存的主机'), action: t('新建主机'), run: () => create() },
+    favorites: { icon: Star, message: t('还没有收藏主机'), action: t('显示全部'), run: showAll },
   }
 })
 
@@ -119,30 +120,30 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
         <input
           ref="input"
           v-model="query"
-          placeholder="搜索主机"
-          aria-label="搜索主机"
+          :placeholder="t('搜索主机')"
+          :aria-label="t('搜索主机')"
           spellcheck="false"
           @keydown.esc="clearSearch"
         />
         <kbd v-if="!query && shortcutLabel('findHost')">{{ shortcutLabel('findHost', ' ') }}</kbd>
       </label>
-      <AppTooltip v-if="query" text="清除搜索" side="right">
-        <button class="icon-btn" aria-label="清除搜索" @click="clearSearch">
+      <AppTooltip v-if="query" :text="t('清除搜索')" side="right">
+        <button class="icon-btn" :aria-label="t('清除搜索')" @click="clearSearch">
           <X :size="14" />
         </button>
       </AppTooltip>
     </div>
-    <AppTabs ref="tabs" v-model="view" label="主机视图" :items="views">
+    <AppTabs ref="tabs" v-model="view" :label="t('主机视图')" :items="views">
       <template #actions>
         <div class="group-action" :inert="favorites" :aria-hidden="favorites">
-          <AppTooltip text="新建分组" side="right" :side-offset="48" :disabled="favorites">
-            <button class="icon-btn" :disabled="!hosts" aria-label="新建分组" @click="emit('createGroup')">
+          <AppTooltip :text="t('新建分组')" side="right" :side-offset="48" :disabled="favorites">
+            <button class="icon-btn" :disabled="!hosts" :aria-label="t('新建分组')" @click="emit('createGroup')">
               <FolderPlus :size="17" />
             </button>
           </AppTooltip>
         </div>
         <AppTooltip :text="shortcutHint('newHost')" side="right">
-          <button class="icon-btn" aria-label="新建主机" @click="create()">
+          <button class="icon-btn" :aria-label="t('新建主机')" @click="create()">
             <Plus :size="18" />
           </button>
         </AppTooltip>
@@ -151,7 +152,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
         <div class="library" :aria-busy="!hosts && !error">
           <div v-if="error" class="warning px-2" role="alert">
             {{ error }}
-            <button class="link" @click="emit('reload')">重新加载</button>
+            <button class="link" @click="emit('reload')">{{ t('重新加载') }}</button>
           </div>
           <Transition v-else name="empty">
             <div v-if="hosts && !sections[value].length" class="empty">
@@ -162,28 +163,28 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
           </Transition>
           <section v-for="{ name, items, folded } in sections[value]" :key="name">
             <div v-if="value === 'hosts'" ref="groupHeaders" class="group-header" :data-group="name">
-              <AppTooltip :text="name || '未分组'" side="right" :side-offset="48">
+              <AppTooltip :text="name || t('未分组')" side="right" :side-offset="48">
                 <button class="group-title" :aria-expanded="!folded" @click="toggleGroup(name)">
                   <ChevronDown :size="14" :class="{ '-rotate-90': folded }" />
                   <Folder v-if="name" />
                   <Layers v-else />
-                  <span class="truncate">{{ name || '未分组' }}</span>
+                  <span class="truncate">{{ name || t('未分组') }}</span>
                   <span class="count">{{ items.length }}</span>
                 </button>
               </AppTooltip>
-              <AppTooltip v-if="!items.length" text="移除空分组" side="right">
+              <AppTooltip v-if="!items.length" :text="t('移除空分组')" side="right">
                 <button
                   class="icon-btn remove-group"
-                  :aria-label="'移除空分组 ' + name"
+                  :aria-label="t('移除空分组 {0}', name)"
                   @click="emit('removeEmptyGroup', name)"
                 >
                   <X :size="14" />
                 </button>
               </AppTooltip>
-              <AppTooltip v-else text="在此分组新建主机" side="right">
+              <AppTooltip v-else :text="t('在此分组新建主机')" side="right">
                 <button
                   class="icon-btn"
-                  :aria-label="'在' + (name || '未分组') + '中新建主机'"
+                  :aria-label="t('在{0}中新建主机', name || t('未分组'))"
                   @click="create(name)"
                 >
                   <Plus />
@@ -195,10 +196,10 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
                 <button
                   v-if="!items.length"
                   class="link text-action add-to-group"
-                  :aria-label="'在' + name + '中新建主机'"
+                  :aria-label="t('在{0}中新建主机', name)"
                   @click="create(name)"
                 >
-                  <Plus :size="14" /> 添加主机
+                  <Plus :size="14" /> {{ t('添加主机') }}
                 </button>
                 <HostRow
                   v-for="host in items"
@@ -222,7 +223,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
     </AppTabs>
     <button class="settings" :aria-keyshortcuts="ariaShortcuts('settings')" @click="emit('settings')">
       <Settings2 />
-      设置
+      {{ t('设置') }}
       <span>{{ mode }}</span>
     </button>
   </aside>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n.ts'
 import { onBeforeUnmount, shallowRef } from 'vue'
 import { Separator } from 'reka-ui'
 import AppTooltip from './AppTooltip.vue'
@@ -89,7 +90,7 @@ onBeforeUnmount(cancel)
   <!-- Crossing the divider from another tooltip must not skip the delay. -->
   <AppTooltipProvider :delay-duration="500" :skip-delay-duration="0">
     <AppTooltip
-      :text="split ? '拖动调整大小，双击均分' : '拖动调整宽度，双击恢复默认'"
+      :text="split ? t('拖动调整大小，双击均分') : t('拖动调整宽度，双击恢复默认')"
       :side="split === 'y' ? 'bottom' : 'right'"
       :disabled="!!drag"
     >
@@ -102,7 +103,7 @@ onBeforeUnmount(cancel)
         :aria-valuemin="min"
         :aria-valuemax="max"
         :aria-valuenow="Math.round(size)"
-        :aria-valuetext="Math.round(size) + ' 像素'"
+        :aria-valuetext="t('{0} 像素', Math.round(size))"
         :data-dragging="drag ? '' : undefined"
         @pointerdown="start"
         @pointermove="resize"

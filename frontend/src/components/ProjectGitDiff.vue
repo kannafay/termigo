@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed } from 'vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
@@ -31,14 +32,14 @@ const diff = computed(() => {
 </script>
 
 <template>
-  <ScrollArea class="patch" aria-label="代码差异" fade>
+  <ScrollArea class="patch" :aria-label="t('代码差异')" fade>
     <div class="lines" :style="{ '--gutter': diff.gutter }">
       <div v-for="(row, i) in diff.rows" :key="i" class="line" :class="row.kind">
         <span aria-hidden="true">{{ row.before }}</span>
         <span aria-hidden="true">{{ row.after }}</span>
         <code>{{ row.line }}</code>
       </div>
-      <p v-if="diff.clipped" class="limit">仅显示前 {{ maxLines }} 行差异</p>
+      <p v-if="diff.clipped" class="limit">{{ t('仅显示前 {0} 行差异', maxLines) }}</p>
     </div>
   </ScrollArea>
 </template>

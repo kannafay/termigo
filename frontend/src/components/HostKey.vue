@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { Clipboard, Dialogs } from '@wailsio/runtime'
 import { ClipboardPaste, FolderOpen } from 'lucide-vue-next'
@@ -10,9 +11,9 @@ import ScrollArea from './ui/ScrollArea.vue'
 const maxKeyBytes = 128 * 1024
 const props = defineProps<{ initialPath?: string }>()
 const sources = [
-  { value: 'import', label: '导入文件' },
-  { value: 'paste', label: '粘贴私钥' },
-  { value: 'path', label: '引用路径' },
+  { value: 'import', get label() { return t('导入文件') } },
+  { value: 'paste', get label() { return t('粘贴私钥') } },
+  { value: 'path', get label() { return t('引用路径') } },
 ]
 const source = shallowRef(props.initialPath ? 'path' : 'import')
 const importing = computed(() => source.value !== 'path')
@@ -28,7 +29,7 @@ watch(source, () => {
 async function browse() {
   try {
     const file = await Dialogs.OpenFile({
-      Title: '选择 SSH 私钥',
+      Title: t('选择 SSH 私钥'),
       CanChooseFiles: true,
       ShowHiddenFiles: true,
     })
@@ -50,7 +51,7 @@ async function paste() {
     field.focus()
     field.dispatchEvent(new Event('input', { bubbles: true }))
   } catch {
-    error.value = '无法读取剪贴板，请按 Ctrl+V 粘贴'
+    error.value = t('无法读取剪贴板，请按 Ctrl+V 粘贴')
   }
 }
 
@@ -58,11 +59,11 @@ function prepare() {
   const pasted = source.value === 'paste'
   const raw = pasted ? (content.value?.value ?? '') : ''
   if (raw.length > maxKeyBytes || new TextEncoder().encode(raw).length > maxKeyBytes) {
-    error.value = '私钥不能超过 128 KB'
+    error.value = t('私钥不能超过 128 KB')
     return null
   }
   if (pasted ? !raw.trim() : !path.value.trim()) {
-    error.value = pasted ? '请粘贴完整的 SSH 私钥' : '请选择私钥文件'
+    error.value = pasted ? t('请粘贴完整的 SSH 私钥') : t('请选择私钥文件')
     return null
   }
   return {
@@ -79,18 +80,18 @@ defineExpose({ prepare, importing })
   <div class="field">
     <div class="key-options">
       <div class="field">
-        <span>私钥来源</span>
-        <SegmentedControl v-model="source" label="私钥来源" :items="sources" />
+        <span>{{ t('私钥来源') }}</span>
+        <SegmentedControl v-model="source" :label="t('私钥来源')" :items="sources" />
       </div>
       <label>
-        私钥口令
+        {{ t('私钥口令') }}
         <input
           ref="passphrase"
           :key="source"
           type="password"
           autocomplete="new-password"
           :disabled="!importing"
-          :placeholder="importing ? '可留空' : '连接时输入'"
+          :placeholder="importing ? t('可留空') : t('连接时输入')"
         />
       </label>
     </div>
@@ -98,18 +99,18 @@ defineExpose({ prepare, importing })
       <ScrollArea class="content" padding="0 38px 0 12px">
         <textarea
           ref="content"
-          aria-label="私钥内容"
+          :aria-label="t('私钥内容')"
           rows="2"
           :aria-invalid="!!error"
-          placeholder="粘贴完整私钥，包含首尾标记"
+          :placeholder="t('粘贴完整私钥，包含首尾标记')"
           spellcheck="false"
           autocomplete="off"
           autocapitalize="off"
           @input="error = ''"
         />
       </ScrollArea>
-      <AppTooltip text="从剪贴板粘贴">
-        <button type="button" class="icon-btn" aria-label="从剪贴板粘贴" @click="paste">
+      <AppTooltip :text="t('从剪贴板粘贴')">
+        <button type="button" class="icon-btn" :aria-label="t('从剪贴板粘贴')" @click="paste">
           <ClipboardPaste />
         </button>
       </AppTooltip>
@@ -117,14 +118,14 @@ defineExpose({ prepare, importing })
     <div v-else class="editor">
       <input
         v-model="path"
-        aria-label="私钥文件"
+        :aria-label="t('私钥文件')"
         :aria-invalid="!!error"
-        placeholder="选择私钥文件或输入完整路径"
+        :placeholder="t('选择私钥文件或输入完整路径')"
         spellcheck="false"
         @input="error = ''"
       />
-      <AppTooltip text="选择私钥文件">
-        <button type="button" class="icon-btn" aria-label="选择私钥文件" @click="browse">
+      <AppTooltip :text="t('选择私钥文件')">
+        <button type="button" class="icon-btn" :aria-label="t('选择私钥文件')" @click="browse">
           <FolderOpen />
         </button>
       </AppTooltip>

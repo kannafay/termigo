@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { language, t } from '../i18n.ts'
 import { matchShortcut, shortcutLabel } from '../shortcuts'
 import { computed, inject, shallowRef, useTemplateRef, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
@@ -48,10 +49,10 @@ const emit = defineEmits<{
 }>()
 const choosing = computed(() => props.projectRoot === '')
 const columns = computed(() => ({
-  name: '名称',
-  ...(!choosing.value ? { size: '大小' } : {}),
-  ...(props.remote && !choosing.value ? { permissions: '权限' } : {}),
-  modified: '修改时间',
+  name: t('名称'),
+  ...(!choosing.value ? { size: t('大小') } : {}),
+  ...(props.remote && !choosing.value ? { permissions: t('权限') } : {}),
+  modified: t('修改时间'),
 }))
 const column = shallowRef<Column>('name')
 const reverse = shallowRef(false)
@@ -65,11 +66,11 @@ const entries = computed(() => {
 const { cursor, selection, names, clear, choose, all, canSend } = useFileSelection(entries)
 const { ready, run, busy, cancel, current, stopping, status, dismiss } = inject(transferKey)!
 const { id, external, dragging, over, start, dragOver, leave, drop } = useFileDrop(props.remote)
-const verb = computed(() => (props.remote ? '下载' : '上传'))
+const verb = computed(() => (props.remote ? t('下载') : t('上传')))
 const notice = computed(() => (status.value?.upload === !props.remote ? status.value : undefined))
 const summary = computed(() => {
-  if (props.loading) return '正在读取…'
-  return selection.value.size ? '已选 ' + selection.value.size + ' 项' : entries.value.length + ' 项'
+  if (props.loading) return t('正在读取…')
+  return selection.value.size ? t('已选 {0} 项', selection.value.size) : t('{0} 项', entries.value.length)
 })
 const area = useTemplateRef('area')
 const list = useTemplateRef('list')
@@ -97,7 +98,7 @@ const actions = computed(() => {
     run: () => edit(kind),
   })
   const projectAction = {
-    label: '以工作区打开',
+    label: t('以工作区打开'),
     icon: FolderCode,
     disabled: !props.canOpenProject || !folder.value,
     run: () => folder.value && emit('project', folder.value),
@@ -108,7 +109,7 @@ const actions = computed(() => {
     ...(props.remote && !folder.value
       ? [
           {
-            label: '编辑文件',
+            label: t('编辑文件'),
             icon: FilePenLine,
             shortcut: 'Enter',
             disabled: locked.value || selected.value.length !== 1 || selected.value[0]?.kind !== 'file',
@@ -116,13 +117,13 @@ const actions = computed(() => {
           },
         ]
       : []),
-    { label: '新建文件', icon: FilePlus2, ...action('file') },
-    { label: '新建文件夹', icon: FolderPlus, shortcut: shortcutLabel('newFolder'), ...action('directory') },
-    { label: '重命名', icon: Pencil, shortcut: shortcutLabel('rename'), separatorBefore: true, ...action('rename') },
+    { label: t('新建文件'), icon: FilePlus2, ...action('file') },
+    { label: t('新建文件夹'), icon: FolderPlus, shortcut: shortcutLabel('newFolder'), ...action('directory') },
+    { label: t('重命名'), icon: Pencil, shortcut: shortcutLabel('rename'), separatorBefore: true, ...action('rename') },
     ...(props.remote
-      ? [{ label: '文件权限', icon: LockKeyhole, shortcut: shortcutLabel('permissions'), ...action('permissions') }]
+      ? [{ label: t('文件权限'), icon: LockKeyhole, shortcut: shortcutLabel('permissions'), ...action('permissions') }]
       : []),
-    { label: '删除', icon: Trash2, shortcut: shortcutLabel('deleteFiles'), danger: true, ...action('delete') },
+    { label: t('删除'), icon: Trash2, shortcut: shortcutLabel('deleteFiles'), danger: true, ...action('delete') },
   ]
 })
 
@@ -193,16 +194,16 @@ const active = computed(() => {
   const index = cursor.value
   if (visible.value.some((row) => row.index === index)) return id + '-' + index
 })
-const dateFormat = new Intl.DateTimeFormat('zh-CN', {
+const dateFormat = computed(() => new Intl.DateTimeFormat(language.value, {
   year: 'numeric',
   month: '2-digit',
   day: '2-digit',
   hour: '2-digit',
   minute: '2-digit',
   hour12: false,
-})
+}))
 function modified(entry: Entry) {
-  return entry.modified ? dateFormat.format(entry.modified * 1000) : ''
+  return entry.modified ? dateFormat.value.format(entry.modified * 1000) : ''
 }
 function size(entry: Entry) {
   if (entry.kind !== 'file') return ''
@@ -212,7 +213,7 @@ function size(entry: Entry) {
 }
 function tooltip(entry: Entry) {
   const mode = entry.permissions
-  const permissions = mode ? '权限 ' + mode + '  ' + symbolicPermissions(Number.parseInt(mode, 8)) : ''
+  const permissions = mode ? t('权限 {0}  {1}', mode, symbolicPermissions(Number.parseInt(mode, 8))) : ''
   return [entry.name, size(entry), permissions, modified(entry)].filter(Boolean).join('\n')
 }
 function icon(entry: Entry) {
@@ -275,7 +276,7 @@ watch([() => props.directory.path, column, reverse], () => {
         v-for="(text, key) in columns"
         :key="key"
         :class="key"
-        :aria-label="text + (column === key ? (reverse ? '，降序' : '，升序') : '')"
+        :aria-label="text + (column === key ? (reverse ? t('，降序') : t('，升序')) : '')"
         @click="sort(key)"
       >
         {{ text }}
@@ -283,14 +284,14 @@ watch([() => props.directory.path, column, reverse], () => {
       </button>
     </div>
     <ScrollArea ref="area" padding="0 12px">
-      <ActionMenu v-model:open="contextOpen" context :label="label + '文件操作'" :items="actions">
+      <ActionMenu v-model:open="contextOpen" context :label="t('{0}文件操作', label)" :items="actions">
         <div
           ref="list"
           class="rows"
           role="listbox"
           tabindex="0"
           :aria-multiselectable="!choosing"
-          :aria-label="label + '文件列表'"
+          :aria-label="t('{0}文件列表', label)"
           :aria-activedescendant="active"
           :style="{ height: entries.length ? rows.getTotalSize() + 'px' : '100%' }"
           @focus="focusList"
@@ -302,7 +303,7 @@ watch([() => props.directory.path, column, reverse], () => {
         >
           <div v-if="!entries.length" class="empty" role="status">
             <FolderOpen :size="26" />
-            {{ choosing ? '没有子目录' : '此目录为空' }}
+            {{ choosing ? t('没有子目录') : t('此目录为空') }}
           </div>
           <AppTooltip
             v-for="{ entry, index, start: top } in visible"
@@ -344,13 +345,13 @@ watch([() => props.directory.path, column, reverse], () => {
           notice?.text ?? summary
         }}</span>
       </AppTooltip>
-      <AppTooltip v-if="current && current.request.upload === !remote" text="取消当前传输">
-        <button class="icon-btn" aria-label="取消" :disabled="stopping" @click="cancel(current)">
+      <AppTooltip v-if="current && current.request.upload === !remote" :text="t('取消当前传输')">
+        <button class="icon-btn" :aria-label="t('取消')" :disabled="stopping" @click="cancel(current)">
           <X />
         </button>
       </AppTooltip>
-      <AppTooltip v-if="notice?.error" text="收起提示">
-        <button class="icon-btn" aria-label="收起传输提示" @click="dismiss"><X /></button>
+      <AppTooltip v-if="notice?.error" :text="t('收起提示')">
+        <button class="icon-btn" :aria-label="t('收起传输提示')" @click="dismiss"><X /></button>
       </AppTooltip>
       <button
         v-if="choosing"
@@ -358,7 +359,7 @@ watch([() => props.directory.path, column, reverse], () => {
         :disabled="!canOpenProject || (selection.size > 0 && !folder)"
         @click="emit('project', folder)"
       >
-        <FolderCode :size="15" />{{ folder ? '打开所选目录' : '打开当前目录' }}
+        <FolderCode :size="15" />{{ folder ? t('打开所选目录') : t('打开当前目录') }}
       </button>
       <button
         v-else-if="!projectRoot"
@@ -371,8 +372,8 @@ watch([() => props.directory.path, column, reverse], () => {
       <ActionMenu
         v-if="!choosing && directory.path !== '此电脑'"
         v-model:open="optionsOpen"
-        :label="label + '文件操作'"
-        tooltip="文件操作"
+        :label="t('{0}文件操作', label)"
+        :tooltip="t('文件操作')"
         :items="actions"
       />
     </footer>

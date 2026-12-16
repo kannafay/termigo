@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
 import { Check, Search, Server } from 'lucide-vue-next'
 import type { Host } from '../desktop'
@@ -21,14 +22,14 @@ const matches = computed(() => {
       <Search :size="15" aria-hidden="true" />
       <input
         v-model="query"
-        aria-label="搜索跳板机"
-        placeholder="搜索跳板机"
+        :aria-label="t('搜索跳板机')"
+        :placeholder="t('搜索跳板机')"
         spellcheck="false"
         @keydown.enter.prevent
       />
     </label>
     <ScrollArea v-if="matches.length" class="choices" fade>
-      <div class="rows" role="group" aria-label="选择跳板机">
+      <div class="rows" role="group" :aria-label="t('选择跳板机')">
         <AppTooltip
           v-for="h in matches"
           :key="h.id"
@@ -46,7 +47,7 @@ const matches = computed(() => {
         </AppTooltip>
       </div>
     </ScrollArea>
-    <p v-else role="status">未找到匹配的主机</p>
+    <p v-else role="status">{{ t('未找到匹配的主机') }}</p>
   </div>
 </template>
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { refreshLanguage, t } from './i18n.ts'
 import { matchShortcut, refreshBindings } from './shortcuts'
 import { refreshTerminalPreferences } from './terminal/preferences'
 import type { Backup } from './configuration'
@@ -65,12 +66,13 @@ const draft = shallowRef<Host>(emptyHost())
 const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
 const autoReconnect = shallowRef(localStorage.getItem('autoReconnect') === 'true')
 const selected = computed(() => tabs.value.find((t) => t.key === active.value)?.host?.id)
-const mode = computed(() => (profile.value ? (profile.value.portable ? '便携版' : '标准版') : ''))
+const mode = computed(() => (profile.value ? (profile.value.portable ? t('便携版') : t('标准版')) : ''))
 
 function imported(items: Host[], prefs?: Backup['preferences']) {
   restore(items)
   if (!prefs) return
   refreshTheme()
+  refreshLanguage()
   refreshBindings()
   refreshTerminalPreferences()
   sidebar.value = prefs.sidebar !== 'hidden'
@@ -258,7 +260,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
       />
       <ResizeHandle
         v-if="sidebar"
-        aria-label="调整主机栏宽度"
+        :aria-label="t('调整主机栏宽度')"
         aria-controls="host-library"
         :size="width"
         :min="minWidth"
@@ -304,7 +306,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
   </div>
   <AppDialog
     :open="modal === 'editor'"
-    :title="draft.id ? '编辑主机' : '新建主机'"
+    :title="draft.id ? t('编辑主机') : t('新建主机')"
     :icon="draft.id ? Pencil : Server"
     :busy="busy"
     @close="dismiss"
@@ -321,7 +323,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
   </AppDialog>
   <AppDialog
     :open="modal === 'group'"
-    :title="draft.id ? '移动到分组' : '新建分组'"
+    :title="draft.id ? t('移动到分组') : t('新建分组')"
     :icon="draft.id ? FolderInput : FolderPlus"
     :busy="busy"
     :error="error"
@@ -331,10 +333,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
   </AppDialog>
   <ConfirmDialog
     :open="modal === 'delete'"
-    title="删除主机"
+    :title="t('删除主机')"
     :icon="Trash2"
-    :description="'从主机库删除「' + draft.name + '」？'"
-    confirm-label="删除"
+    :description="t('从主机库删除「{0}」？', draft.name)"
+    :confirm-label="t('删除')"
     :busy="busy"
     :error="error"
     @confirm="deleteHost"
@@ -347,18 +349,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
     @quick="focusQuick"
     @close="dismiss"
   />
-  <AppDialog :open="modal === 'settings'" title="设置" :icon="Settings2" :width="500" :busy="busy" @close="dismiss">
+  <AppDialog :open="modal === 'settings'" :title="t('设置')" :icon="Settings2" :width="500" :busy="busy" @close="dismiss">
     <Preferences v-if="profile" v-model:auto-reconnect="autoReconnect" :profile="profile">
       <ConfigurationTransfer v-model:busy="busy" :hosts="hosts" :groups="groups" @imported="imported" />
     </Preferences>
-    <p v-else>{{ initError || '正在读取配置…' }}</p>
+    <p v-else>{{ initError || t('正在读取配置…') }}</p>
   </AppDialog>
   <ConfirmDialog
     :open="!!confirmExit"
-    :title="confirmExit === 'quit' ? '退出 Termigo' : '重启 Termigo'"
+    :title="confirmExit === 'quit' ? t('退出 Termigo') : t('重启 Termigo')"
     :icon="confirmExit === 'quit' ? Power : RotateCw"
-    description="所有会话将关闭，未保存的更改将丢失。"
-    :confirm-label="confirmExit === 'quit' ? '退出' : '重启'"
+    :description="t('所有会话将关闭，未保存的更改将丢失。')"
+    :confirm-label="confirmExit === 'quit' ? t('退出') : t('重启')"
     :busy="busy || savingFiles"
     @confirm="finish()"
     @close="confirmExit = undefined"

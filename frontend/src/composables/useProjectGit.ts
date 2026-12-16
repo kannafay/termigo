@@ -1,3 +1,5 @@
+import { t } from '../i18n.ts'
+import { message as reason } from '../errors.ts'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import type { GitFile, GitRequest, GitStatus } from '../desktop'
 import type { ProjectFiles } from './useProjectFiles'
@@ -23,14 +25,10 @@ function groupFiles(files: GitFile[]) {
     if (worktree) working.push({ path, code: worktree, staged: false, conflict: false })
   }
   return [
-    { title: '合并冲突', rows: conflicts },
-    { title: '已暂存', rows: staged },
-    { title: '更改', rows: working },
+    { title: t('合并冲突'), rows: conflicts },
+    { title: t('已暂存'), rows: staged },
+    { title: t('更改'), rows: working },
   ] as const
-}
-
-function reason(error: unknown) {
-  return error instanceof Error ? error.message : String(error)
 }
 
 export function useProjectGit(root: string, session: () => string, files: ProjectFiles, api: GitAPI) {
@@ -97,7 +95,7 @@ export function useProjectGit(root: string, session: () => string, files: Projec
     patch.value = ''
     patchError.value = ''
     if (row.path.endsWith('/')) {
-      patchError.value = '嵌套仓库请单独以项目打开'
+      patchError.value = t('嵌套仓库请单独以项目打开')
       return
     }
     loading.value = true
@@ -162,7 +160,7 @@ export function useProjectGit(root: string, session: () => string, files: Projec
       if (run !== generation) return
       if (!row) {
         message.value = ''
-        notice.value = '已提交'
+        notice.value = t('已提交')
       }
     } catch (e) {
       if (run === generation) error.value = reason(e)

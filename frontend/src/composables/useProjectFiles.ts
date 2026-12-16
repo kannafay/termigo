@@ -1,3 +1,5 @@
+import { t } from '../i18n.ts'
+import { message } from '../errors.ts'
 import { computed, effectScope, onScopeDispose, shallowRef } from 'vue'
 import { replaceFile, type Replacement, type Match } from '../editor/projectSearch.ts'
 import { useRemoteText, type TextAPI, type TextTarget } from './useRemoteText.ts'
@@ -91,7 +93,7 @@ export function useProjectFiles(
     advance: (current: number) => void,
   ) {
     const id = session()
-    if (!id || disposed || saving.value) throw Error('项目正忙或已断开')
+    if (!id || disposed || saving.value) throw Error(t('项目正忙或已断开'))
     const connected = () => !disposed && session() === id
     const changed = new Map<string, TextTarget>()
     const errors: { path: string; reason: string }[] = []
@@ -118,7 +120,7 @@ export function useProjectFiles(
           if (outcome === 'saved') changed.set(path, { session: id, path, name })
           count += item.hits.length
         } catch (e) {
-          errors.push({ path: relative, reason: e instanceof Error ? e.message : String(e) })
+          errors.push({ path: relative, reason: message(e) })
         }
       }
       if (connected()) for (const target of changed.values()) refreshed(target)

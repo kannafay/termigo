@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { ariaShortcuts, shortcutHint } from '../shortcuts'
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { Check, ChevronRight, CircleAlert, SaveAll } from 'lucide-vue-next'
@@ -12,9 +13,9 @@ const { progress, dirty, failures, canSaveAll } = files
 const details = shallowRef(false)
 const saved = shallowRef(false)
 const status = computed(() => {
-  if (progress.value) return `正在保存 ${progress.value.current}/${progress.value.total}`
-  if (failures.value.length) return `${failures.value.length} 个文件保存失败`
-  return saved.value && !dirty.value ? '已全部保存' : ''
+  if (progress.value) return t('正在保存 {0}/{1}', progress.value.current, progress.value.total)
+  if (failures.value.length) return t('{0} 个文件保存失败', failures.value.length)
+  return saved.value && !dirty.value ? t('已全部保存') : ''
 })
 
 watch(progress, (current, previous, onCleanup) => {
@@ -41,14 +42,14 @@ function inspect(file: ProjectFile) {
   <div class="save-actions">
     <span class="sr-only" role="status">{{ status }}</span>
     <AppTooltip v-if="failures.length && !progress" :text="status">
-      <button class="icon-btn issues" aria-label="查看保存失败的文件" @click="details = true">
+      <button class="icon-btn issues" :aria-label="t('查看保存失败的文件')" @click="details = true">
         <CircleAlert :size="15" />{{ failures.length }}
       </button>
     </AppTooltip>
     <AppTooltip :text="progress ? status : shortcutHint('saveAll')">
       <button
         class="icon-btn save-all"
-        aria-label="全部保存"
+        :aria-label="t('全部保存')"
         :aria-keyshortcuts="ariaShortcuts('saveAll')"
         :aria-busy="!!progress"
         :disabled="!canSaveAll"
@@ -59,16 +60,16 @@ function inspect(file: ProjectFile) {
         <SaveAll v-else :size="15" />
       </button>
     </AppTooltip>
-    <AppDialog :open="details" title="保存失败" :icon="CircleAlert" @close="details = false">
+    <AppDialog :open="details" :title="t('保存失败')" :icon="CircleAlert" @close="details = false">
       <button v-for="file in failures" :key="file.id" class="issue" @click="inspect(file)">
         <bdi>{{ file.fullPath }}</bdi>
         <span>{{ file.saveError.value }}</span>
         <ChevronRight :size="15" />
       </button>
       <template #actions>
-        <button class="button" data-autofocus @click="details = false">取消</button>
+        <button class="button" data-autofocus @click="details = false">{{ t('取消') }}</button>
         <button class="button primary" :disabled="!canSaveAll || !failures.length" @click="save(true)">
-          重试失败项
+          {{ t('重试失败项') }}
         </button>
       </template>
     </AppDialog>

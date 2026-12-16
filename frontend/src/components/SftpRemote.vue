@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { inject, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { LoaderCircle, RefreshCw, ServerOff } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
@@ -64,8 +65,8 @@ onBeforeUnmount(connection.detach)
   >
     <template #offline>
       <div class="offline" role="status">
-        <span class="truncate">{{ failure || (prompt ? '等待验证' : '正在连接…') }}</span>
-        <button v-if="failure" class="link" @click="connect()">重新连接</button>
+        <span class="truncate">{{ failure || (prompt ? t('等待验证') : t('正在连接…')) }}</span>
+        <button v-if="failure" class="link" @click="connect()">{{ t('重新连接') }}</button>
       </div>
     </template>
   </DirectoryPane>
@@ -74,10 +75,10 @@ onBeforeUnmount(connection.detach)
       <ServerOff v-if="failure" :size="26" />
       <LoaderCircle v-else :size="26" class="spinner" />
       <strong>{{ formatTarget(host) }}</strong>
-      <p>{{ failure || (prompt ? '等待验证' : '正在连接…') }}</p>
+      <p>{{ failure || (prompt ? t('等待验证') : t('正在连接…')) }}</p>
       <div v-if="failure" class="choices">
-        <button v-if="!project" class="button" @click="$emit('change')">更换主机</button>
-        <button class="button primary" @click="connect()"><RefreshCw :size="14" />重新连接</button>
+        <button v-if="!project" class="button" @click="$emit('change')">{{ t('更换主机') }}</button>
+        <button class="button primary" @click="connect()"><RefreshCw :size="14" />{{ t('重新连接') }}</button>
       </div>
     </div>
   </ScrollArea>

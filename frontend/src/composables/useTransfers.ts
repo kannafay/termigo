@@ -1,3 +1,5 @@
+import { t } from '../i18n.ts'
+import { message } from '../errors.ts'
 import { computed, onScopeDispose, shallowReactive, shallowRef, watch, type InjectionKey } from 'vue'
 import type { TransferRequest, TransferResult, Progress } from '../desktop'
 
@@ -106,10 +108,12 @@ export function useTransfers(api: Transport, active: () => boolean) {
     const pane = upload ? remote.value : local.value
     const target = upload ? request.remote : request.local
     if (done && pane?.path === target && !pane.blocked && (!upload || connected(job))) pane.refresh()
-    const summary = done ? '已' + (upload ? '上传 ' : '下载 ') + (done > 1 ? done + ' 项' : last) : ''
-    const text = [summary, skipped ? '已跳过 ' + skipped + ' 项' : '', failure || (cancelled ? '已取消' : '')]
+    let summary = ''
+    if (done === 1) summary = t(upload ? '已上传 {0}' : '已下载 {0}', last)
+    if (done > 1) summary = t(upload ? '已上传 {0} 项' : '已下载 {0} 项', done)
+    const text = [summary, skipped ? t('已跳过 {0} 项', skipped) : '', failure || (cancelled ? t('已取消') : '')]
       .filter(Boolean)
-      .join('，')
+      .join(t('，'))
     dismiss()
     status.value = { upload, text, error: !!failure }
     if (!failure) timer = setTimeout(dismiss, 4000)
@@ -149,8 +153,8 @@ export function useTransfers(api: Transport, active: () => boolean) {
         if (!connected(job) || stopping.value) break
         job.state = 'conflict'
         const choice = await ask({
-          title: '目标中已有同名项',
-          description: (req.upload ? req.remote : req.local) + ' 中已存在「' + req.name + '」。',
+          title: t('目标中已有同名项'),
+          description: t('{0} 中已存在「{1}」。', req.upload ? req.remote : req.local, req.name),
           canReplace: result.canReplace,
         })
         if (!connected(job) || stopping.value) break
@@ -164,12 +168,12 @@ export function useTransfers(api: Transport, active: () => boolean) {
       job.state = 'cancelled'
     } catch (e) {
       job.state = stopping.value ? 'cancelled' : 'failed'
-      if (!stopping.value) job.error = e instanceof Error ? e.message : String(e)
+      if (!stopping.value) job.error = message(e)
     } finally {
       clearInterval(timer)
       if (!connected(job) && job.state !== 'done') {
         job.state = 'failed'
-        job.error = 'SFTP 连接已断开'
+        job.error = t('SFTP 连接已断开')
       }
     }
   }
@@ -226,10 +230,11 @@ export function useTransfers(api: Transport, active: () => boolean) {
     const target = folder ? destination + (destination.endsWith(sep) ? '' : sep) + folder : destination
     const items = names.map((name) => (external ? droppedSource(name) : { name, local: localPath }))
     if (external) {
-      const what = items.length === 1 ? '「' + items[0]!.name + '」' : items.length + ' 项'
       const choice = await ask({
-        title: '确认上传',
-        description: '将' + what + '上传到 ' + target + '？',
+        title: t('确认上传'),
+        description: items.length === 1
+          ? t('将{0}上传到 {1}？', t('「{0}」', items[0]!.name), target)
+          : t('将 {0} 项上传到 {1}？', items.length, target),
         external: true,
       })
       if (choice !== 'upload' || disposed || remote.value?.id !== id) return
@@ -286,7 +291,7 @@ export function useTransfers(api: Transport, active: () => boolean) {
       waiting.value = []
       paused.value = false
       for (const job of stale) {
-        job.error = 'SFTP 连接已断开'
+        job.error = t('SFTP 连接已断开')
         job.state = 'failed'
         finish(job)
       }

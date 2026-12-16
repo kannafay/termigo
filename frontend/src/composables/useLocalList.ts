@@ -1,7 +1,8 @@
+import { t, type Message } from '../i18n.ts'
 import { shallowRef } from 'vue'
 
 // Like empty host folders, these lists follow the current WebView profile.
-export function useLocalList<T>(key: string, label: string, valid: (item: T) => boolean) {
+export function useLocalList<T>(key: string, label: Message, valid: (item: T) => boolean) {
   const entries = shallowRef<T[]>([])
   const error = shallowRef('')
 
@@ -14,7 +15,7 @@ export function useLocalList<T>(key: string, label: string, valid: (item: T) => 
       return true
     } catch {
       entries.value = []
-      error.value = `无法读取${label}，请检查本地数据`
+      error.value = t('无法读取{0}，请检查本地数据', t(label))
       return false
     }
   }
@@ -27,7 +28,7 @@ export function useLocalList<T>(key: string, label: string, valid: (item: T) => 
       error.value = ''
       return true
     } catch {
-      error.value = `无法保存${label}，请检查本地存储空间`
+      error.value = t('无法保存{0}，请检查本地存储空间', t(label))
       return false
     }
   }

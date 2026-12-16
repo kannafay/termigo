@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { ariaShortcuts, matchShortcut, shortcutHint } from '../shortcuts'
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { Events, System, Window } from '@wailsio/runtime'
@@ -52,7 +53,7 @@ const list = useTemplateRef('list')
 const track = useTemplateRef('track')
 const windowHover = shallowRef(false)
 const maximised = shallowRef(false)
-const maximiseLabel = computed(() => (maximised.value ? '还原' : '最大化'))
+const maximiseLabel = computed(() => (maximised.value ? t('还原') : t('最大化')))
 const { onWheel, updateEdges, stop, edge } = useTabScroll(list, track, () => props.active)
 const { dragging, start, update, release, afterDrag } = useTabDrag(
   list,
@@ -185,7 +186,7 @@ watch(labels, measureSessions, { flush: 'post' })
         <button
           type="button"
           class="icon-btn"
-          aria-label="切换主机栏"
+          :aria-label="t('切换主机栏')"
           aria-controls="host-library"
           :aria-expanded="sidebar"
           :aria-disabled="folding"
@@ -198,7 +199,7 @@ watch(labels, measureSessions, { flush: 'post' })
     </div>
     <nav
       ref="list"
-      aria-label="标签页"
+      :aria-label="t('标签页')"
       :style="{ scrollPaddingInline: edge + 'px' }"
       @wheel="dragging ? $event.preventDefault() : onWheel($event)"
       @scroll.passive="updateEdges"
@@ -216,7 +217,7 @@ watch(labels, measureSessions, { flush: 'post' })
         >
           <span class="tab-surface" aria-hidden="true" />
           <House />
-          工作台
+          {{ t('工作台') }}
         </button>
         <TransitionGroup name="session" @before-leave="retireTab">
           <div
@@ -234,7 +235,7 @@ watch(labels, measureSessions, { flush: 'post' })
             <ActionMenu
               v-slot="{ open }"
               context
-              :label="tab.detail + ' 会话操作'"
+              :label="t('{0} 会话操作', tab.detail)"
               :items="() => actions(tab.key, tab.detail, index)"
             >
               <div class="tab-clip">
@@ -256,10 +257,10 @@ watch(labels, measureSessions, { flush: 'post' })
                       </span>
                     </button>
                   </AppTooltip>
-                  <AppTooltip text="关闭会话" :disabled="open || dragging">
+                  <AppTooltip :text="t('关闭会话')" :disabled="open || dragging">
                     <button
                       class="icon-btn"
-                      :aria-label="'关闭 ' + tab.detail"
+                      :aria-label="t('关闭 {0}', tab.detail)"
                       @mousedown.left.prevent
                       @click="closeTab(tab.key)"
                     >
@@ -274,7 +275,7 @@ watch(labels, measureSessions, { flush: 'post' })
       </div>
     </nav>
     <AppTooltip :text="shortcutHint('local')">
-      <button class="icon-btn new-tab" aria-label="打开本地终端" @click="$emit('local')">
+      <button class="icon-btn new-tab" :aria-label="t('打开本地终端')" @click="$emit('local')">
         <Plus :size="18" />
       </button>
     </AppTooltip>
@@ -287,8 +288,8 @@ watch(labels, measureSessions, { flush: 'post' })
       @mousedown.left.prevent
       @click.capture="clearWindowHover"
     >
-      <AppTooltip text="最小化">
-        <button aria-label="最小化" @click="Window.Minimise()"><Minus :size="16" /></button>
+      <AppTooltip :text="t('最小化')">
+        <button :aria-label="t('最小化')" @click="Window.Minimise()"><Minus :size="16" /></button>
       </AppTooltip>
       <AppTooltip :text="maximiseLabel">
         <button :aria-label="maximiseLabel" @click="Window.ToggleMaximise()">
@@ -296,8 +297,8 @@ watch(labels, measureSessions, { flush: 'post' })
           <Square v-else :size="13" />
         </button>
       </AppTooltip>
-      <AppTooltip text="隐藏到系统托盘">
-        <button aria-label="隐藏到系统托盘" @click="Window.Close()"><X :size="17" /></button>
+      <AppTooltip :text="t('隐藏到系统托盘')">
+        <button :aria-label="t('隐藏到系统托盘')" @click="Window.Close()"><X :size="17" /></button>
       </AppTooltip>
     </div>
   </header>
@@ -306,7 +307,7 @@ watch(labels, measureSessions, { flush: 'post' })
     :title="request.title"
     :description="description"
     :busy="saving"
-    :confirm-label="unsaved ? '放弃修改并关闭' : '关闭会话'"
+    :confirm-label="unsaved ? t('放弃修改并关闭') : t('关闭会话')"
     @close="confirming = false"
     @confirm="confirmClose"
   />

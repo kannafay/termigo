@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { shallowRef, useTemplateRef, useId } from 'vue'
 import { validHostAddress } from '../composables/useHosts'
 
@@ -40,7 +41,7 @@ defineExpose({
         ref="addressField"
         v-model.trim="address"
         :data-autofocus="autofocus || undefined"
-        placeholder="IP 地址或域名"
+        :placeholder="t('IP 地址或域名')"
         required
         maxlength="253"
         spellcheck="false"
@@ -50,7 +51,7 @@ defineExpose({
       />
     </label>
     <label>
-      端口
+      {{ t('端口') }}
       <input
         ref="portField"
         v-model.number="port"
@@ -64,7 +65,7 @@ defineExpose({
       />
     </label>
     <span v-if="issue" :id="errorId" class="warning" :class="{ port: issue === 'port' }" role="alert">
-      {{ issue === 'address' ? '请输入有效的 IP 地址或域名' : '端口范围为 1–65535' }}
+      {{ issue === 'address' ? t('请输入有效的 IP 地址或域名') : t('端口范围为 1–65535') }}
     </span>
   </div>
 </template>

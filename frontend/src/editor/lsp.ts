@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts'
 import { editorTool, projectSource, type ToolAPI } from './tool.ts'
 
 export type Position = { line: number; character: number }
@@ -199,7 +200,7 @@ export function languageClient(
     if (closed) return
     const caps = (reply.result as InitializeResult | undefined)?.capabilities
     if (!caps || (caps.positionEncoding && caps.positionEncoding !== 'utf-16')) {
-      fail(Error(reply.error?.message || '语言服务未响应或不支持 UTF-16'))
+      fail(Error(reply.error?.message || t('语言服务未响应或不支持 UTF-16')))
       return
     }
     initialized = true

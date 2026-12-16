@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { FilePlus2, FolderPlus, LockKeyhole, Pencil, Trash2 } from 'lucide-vue-next'
 import { deleteDescription, selectionEnd, type FileEdit } from '../composables/fileActions'
@@ -21,10 +22,10 @@ const deleting = computed(() => target.value?.action === 'delete')
 const renaming = computed(() => target.value?.action === 'rename')
 const changingMode = computed(() => target.value?.action === 'permissions')
 const headings = {
-  file: { title: '新建文件', icon: FilePlus2, submit: '新建' },
-  directory: { title: '新建文件夹', icon: FolderPlus, submit: '新建' },
-  rename: { title: '重命名', icon: Pencil, submit: '重命名' },
-  permissions: { title: '文件权限', icon: LockKeyhole, submit: '保存' },
+  file: { get title() { return t('新建文件') }, icon: FilePlus2, get submit() { return t('新建') } },
+  directory: { get title() { return t('新建文件夹') }, icon: FolderPlus, get submit() { return t('新建') } },
+  rename: { get title() { return t('重命名') }, icon: Pencil, get submit() { return t('重命名') } },
+  permissions: { get title() { return t('文件权限') }, icon: LockKeyhole, get submit() { return t('保存') } },
 }
 const heading = computed(() => {
   const action = target.value?.action
@@ -58,7 +59,7 @@ async function submit() {
   if (!edit || !canSubmit.value) return
   if (changingMode.value && !edit.session) return
   if (!deleting.value && !changingMode.value && !name.value.trim()) {
-    error.value = '请输入名称'
+    error.value = t('请输入名称')
     input.value?.focus()
     return
   }
@@ -85,10 +86,10 @@ async function submit() {
   <ConfirmDialog
     v-if="deleting && target"
     :open="!!edit"
-    title="确认删除"
+    :title="t('确认删除')"
     :icon="Trash2"
     :description="deleteDescription(target)"
-    confirm-label="删除"
+    :confirm-label="t('删除')"
     :error="error"
     :busy="busy"
     @close="emit('close')"
@@ -111,7 +112,7 @@ async function submit() {
         @update:model-value="error = ''"
       />
       <label v-else>
-        名称
+        {{ t('名称') }}
         <input
           ref="input"
           v-model="name"
@@ -127,9 +128,9 @@ async function submit() {
       </label>
       <span v-if="changingMode && error" class="warning" role="alert">{{ error }}</span>
       <div class="actions">
-        <button type="button" class="button" :disabled="busy" @click="emit('close')">取消</button>
+        <button type="button" class="button" :disabled="busy" @click="emit('close')">{{ t('取消') }}</button>
         <button type="submit" class="button primary" :disabled="!canSubmit">
-          {{ busy ? '处理中…' : heading.submit }}
+          {{ busy ? t('处理中…') : heading.submit }}
         </button>
       </div>
     </form>

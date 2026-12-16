@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, shallowRef, watch } from 'vue'
 import { Minus, Plus, RotateCcw, Type } from 'lucide-vue-next'
 import { activeTheme } from '../appearance'
@@ -9,11 +10,13 @@ import AppTooltip from './ui/AppTooltip.vue'
 import ColorSwatch from './ui/ColorSwatch.vue'
 
 const { family, size, setColor, resetColors, customized, error } = useTerminalPreferences()
-const base = [
-  ['foreground', '文字'], ['background', '背景'], ['cursor', '光标'], ['selectionBackground', '选区'],
-] as const
-const labels = ['黑', '红', '绿', '黄', '蓝', '紫', '青', '白']
-const ansi = ansiKeys.map((name, i) => ({ name, label: (i >= 8 ? '亮' : '') + labels[i % 8] + '色' }))
+const base = computed(() => [
+  ['foreground', t('文字')], ['background', t('背景')], ['cursor', t('光标')], ['selectionBackground', t('选区')],
+] as const)
+const ansi = computed(() => {
+  const labels = [t('黑'), t('红'), t('绿'), t('黄'), t('蓝'), t('紫'), t('青'), t('白')]
+  return ansiKeys.map((name, i) => ({ name, label: t('{0}{1}色', i >= 8 ? t('亮') : '', labels[i % 8]) }))
+})
 const font = shallowRef(family.value)
 const candidates = [
   'Cascadia Mono', 'Cascadia Code', 'Consolas', 'JetBrains Mono', 'Fira Code', 'Source Code Pro',
@@ -45,7 +48,7 @@ const preview = computed(() => ({
 
 <template>
   <div class="terminal-settings">
-    <div class="preview" :style="preview" aria-label="终端预览">
+    <div class="preview" :style="preview" :aria-label="t('终端预览')">
       <div><span :style="{ color: terminalColors.green }">termigo</span> <span :style="{ color: terminalColors.blue }">~/project</span> $ git status</div>
       <div><span :style="{ color: terminalColors.yellow }"> M </span><span :style="{ backgroundColor: terminalColors.selectionBackground }">src/main.ts</span></div>
       <div>$ <span class="cursor" :style="{ backgroundColor: terminalColors.cursor }"></span></div>
@@ -53,37 +56,37 @@ const preview = computed(() => ({
     <div class="typography form">
       <AppCombobox
         v-model="font"
-        label="终端字体"
-        placeholder="默认等宽字体"
-        empty-label="默认等宽字体"
-        custom-label="使用"
+        :label="t('终端字体')"
+        :placeholder="t('默认等宽字体')"
+        :empty-label="t('默认等宽字体')"
+        :custom-label="t('使用')"
         :items="fonts"
         :maxlength="80"
         :icon="Type"
       />
       <div class="field">
-        终端字号
+        {{ t('终端字号') }}
         <div class="stepper">
-          <AppTooltip text="减小字号">
-            <button class="icon-btn" aria-label="减小字号" :disabled="size <= minSize" @click="size--">
+          <AppTooltip :text="t('减小字号')">
+            <button class="icon-btn" :aria-label="t('减小字号')" :disabled="size <= minSize" @click="size--">
               <Minus />
             </button>
           </AppTooltip>
           <output>{{ size }}</output>
-          <AppTooltip text="增大字号">
-            <button class="icon-btn" aria-label="增大字号" :disabled="size >= maxSize" @click="size++">
+          <AppTooltip :text="t('增大字号')">
+            <button class="icon-btn" :aria-label="t('增大字号')" :disabled="size >= maxSize" @click="size++">
               <Plus />
             </button>
           </AppTooltip>
         </div>
       </div>
     </div>
-    <p v-if="missing" class="warning" role="status">字体不可用，已回退到默认等宽字体</p>
+    <p v-if="missing" class="warning" role="status">{{ t('字体不可用，已回退到默认等宽字体') }}</p>
     <div class="colors">
       <div class="heading">
-        {{ activeTheme === 'dark' ? '深色方案' : '浅色方案' }}
+        {{ activeTheme === 'dark' ? t('深色方案') : t('浅色方案') }}
         <button class="text-action" :disabled="!customized" @click="resetColors">
-          <RotateCcw :size="14" />恢复默认配色
+          <RotateCcw :size="14" />{{ t('恢复默认配色') }}
         </button>
       </div>
       <div class="basic">
@@ -92,7 +95,7 @@ const preview = computed(() => ({
           {{ label }}
         </div>
       </div>
-      <div class="ansi" role="group" aria-label="ANSI 颜色">
+      <div class="ansi" role="group" :aria-label="t('ANSI 颜色')">
         <ColorSwatch
           v-for="{ name, label } in ansi"
           :key="name"

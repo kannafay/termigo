@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, inject, shallowRef } from 'vue'
 import {
   ArrowDown,
@@ -30,19 +31,19 @@ const rows = computed(() =>
 )
 const failed = computed(() => history.value.filter((job) => job.state === 'failed').length)
 const title = computed(() => {
-  if (paused.value) return current.value ? '当前任务完成后暂停' : '已暂停'
+  if (paused.value) return current.value ? t('当前任务完成后暂停') : t('已暂停')
   if (current.value) return expanded.value ? '' : current.value.request.name
-  if (failed.value) return failed.value + ' 项失败'
+  if (failed.value) return t('{0} 项失败', failed.value)
   return ''
 })
 const labels = {
-  waiting: '等待中',
-  running: '正在统计…',
-  conflict: '等待确认',
-  done: '已完成',
-  cancelled: '已取消',
-  skipped: '已跳过',
-  failed: '失败',
+  get waiting() { return t('等待中') },
+  get running() { return t('正在统计…') },
+  get conflict() { return t('等待确认') },
+  get done() { return t('已完成') },
+  get cancelled() { return t('已取消') },
+  get skipped() { return t('已跳过') },
+  get failed() { return t('失败') },
 }
 function clearHistory() {
   clear()
@@ -55,42 +56,42 @@ function bytes(value: number) {
   return Number((value / 1024 ** power).toFixed(1)) + ' ' + units[power]
 }
 function progress(job: TransferJob) {
-  if (job.state === 'running' && stopping.value) return '取消中…'
+  if (job.state === 'running' && stopping.value) return t('取消中…')
   if (job.state === 'running' && job.total !== undefined) {
-    if (job.bytes >= job.total) return '正在完成…'
+    if (job.bytes >= job.total) return t('正在完成…')
     return (
       bytes(job.bytes) + ' / ' + bytes(job.total) + '  ' + Math.floor((job.bytes / job.total) * 100) + '%'
     )
   }
-  if (job.state === 'done' && job.total !== undefined) return bytes(job.total) + ' · 已完成'
+  if (job.state === 'done' && job.total !== undefined) return t('{0} · 已完成', bytes(job.total))
   return labels[job.state]
 }
 function description(job: TransferJob) {
   const { local, remote, name, upload } = job.request
-  return [(upload ? '上传 ' : '下载 ') + name, '本地 ' + local, '远程 ' + remote, job.error]
+  return [t(upload ? '上传 {0}' : '下载 {0}', name), t('本地 {0}', local), t('远程 {0}', remote), job.error]
     .filter(Boolean)
     .join('\n')
 }
 </script>
 <template>
-  <section v-if="count || history.length" class="queue" aria-label="传输队列">
+  <section v-if="count || history.length" class="queue" :aria-label="t('传输队列')">
     <div class="bar">
-      <button class="toggle" aria-label="传输队列" :aria-expanded="expanded" @click="expanded = !expanded">
+      <button class="toggle" :aria-label="t('传输队列')" :aria-expanded="expanded" @click="expanded = !expanded">
         <component :is="expanded ? ChevronDown : ChevronUp" :size="15" />
-        传输队列 <span v-if="count" class="badge">{{ count }}</span>
+        {{ t('传输队列') }} <span v-if="count" class="badge">{{ count }}</span>
       </button>
       <span class="truncate summary" :class="{ error: failed && !current }">{{ title }}</span>
       <span v-if="current && !expanded" class="metric">{{ progress(current) }}</span>
-      <AppTooltip v-if="waiting.length" :text="paused ? '恢复队列' : '暂停后续任务'" side="top">
-        <button class="icon-btn" :aria-label="paused ? '恢复队列' : '暂停后续任务'" @click="togglePause()">
+      <AppTooltip v-if="waiting.length" :text="paused ? t('恢复队列') : t('暂停后续任务')" side="top">
+        <button class="icon-btn" :aria-label="paused ? t('恢复队列') : t('暂停后续任务')" @click="togglePause()">
           <component :is="paused ? Play : Pause" :size="15" />
         </button>
       </AppTooltip>
-      <AppTooltip v-if="count" text="全部取消" side="top">
-        <button class="icon-btn" aria-label="全部取消" @click="cancel()"><ListX /></button>
+      <AppTooltip v-if="count" :text="t('全部取消')" side="top">
+        <button class="icon-btn" :aria-label="t('全部取消')" @click="cancel()"><ListX /></button>
       </AppTooltip>
-      <AppTooltip v-if="history.length" text="清除结束记录" side="top">
-        <button class="icon-btn" aria-label="清除结束记录" @click="clearHistory">
+      <AppTooltip v-if="history.length" :text="t('清除结束记录')" side="top">
+        <button class="icon-btn" :aria-label="t('清除结束记录')" @click="clearHistory">
           <ListChecks />
         </button>
       </AppTooltip>
@@ -99,7 +100,7 @@ function description(job: TransferJob) {
       v-if="current"
       :value="current.total ? Math.min(current.bytes, current.total) : undefined"
       :max="current.total || 1"
-      aria-label="传输进度"
+      :aria-label="t('传输进度')"
     />
     <ScrollArea v-if="expanded" class="records" padding="4px 12px 8px" fade>
       <div>
@@ -108,7 +109,7 @@ function description(job: TransferJob) {
             :is="job.request.upload ? ArrowUp : ArrowDown"
             :size="15"
             class="direction"
-            :aria-label="job.request.upload ? '上传' : '下载'"
+            :aria-label="job.request.upload ? t('上传') : t('下载')"
           />
           <AppTooltip :text="description(job)" side="top">
             <span class="truncate name">{{ job.savedName ?? job.request.name }}</span>
@@ -118,11 +119,11 @@ function description(job: TransferJob) {
               job.error || progress(job)
             }}</span>
           </AppTooltip>
-          <AppTooltip v-if="job.state === 'waiting' || current === job" text="取消传输" side="top">
+          <AppTooltip v-if="job.state === 'waiting' || current === job" :text="t('取消传输')" side="top">
             <button
               class="icon-btn"
               :disabled="current === job && stopping"
-              :aria-label="'取消传输 ' + job.request.name"
+              :aria-label="t('取消传输 {0}', job.request.name)"
               @click="cancel(job)"
             >
               <X />
@@ -130,17 +131,17 @@ function description(job: TransferJob) {
           </AppTooltip>
           <AppTooltip
             v-else-if="['failed', 'cancelled'].includes(job.state) && connected(job)"
-            text="重试"
+            :text="t('重试')"
             side="top"
           >
-            <button class="icon-btn" :aria-label="'重试 ' + job.request.name" @click="retry(job)">
+            <button class="icon-btn" :aria-label="t('重试 {0}', job.request.name)" @click="retry(job)">
               <RotateCw :size="14" />
             </button>
           </AppTooltip>
           <span v-else class="result"><Check v-if="job.state === 'done'" :size="14" /></span>
         </div>
         <button v-if="rows.length < count + history.length" class="link" @click="limit += 50">
-          显示更多
+          {{ t('显示更多') }}
         </button>
       </div>
     </ScrollArea>

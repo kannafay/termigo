@@ -1,3 +1,4 @@
+import { language, t } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
 import { Hosts, message, type Host, type CredentialEdit } from '../desktop'
 
@@ -23,7 +24,7 @@ export function useHosts() {
   const groups = computed(() => {
     const names = new Set(emptyFolders.value)
     for (const host of hosts.value ?? []) if (host.group) names.add(host.group)
-    return [...names].sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }))
+    return [...names].sort((a, b) => a.localeCompare(b, language.value, { numeric: true }))
   })
 
   function setEmptyFolders(names: string[], failure = error) {
@@ -33,7 +34,7 @@ export function useHosts() {
       failure.value = ''
       return true
     } catch {
-      failure.value = '无法保存空分组，请检查本地存储空间'
+      failure.value = t('无法保存空分组，请检查本地存储空间')
       return false
     }
   }
@@ -134,10 +135,10 @@ export function parseTarget(value: string): Host {
   const match = /^([a-zA-Z0-9_][\w.-]{0,63})@(\[[a-fA-F0-9:.]+\]|[a-zA-Z0-9_][\w.-]*)(?::(\d{1,5}))?$/.exec(
     value.trim(),
   )
-  if (!match) throw new Error('请使用 用户名@主机地址 或 用户名@主机地址:端口')
+  if (!match) throw new Error(t('请使用 用户名@主机地址 或 用户名@主机地址:端口'))
   const port = Number(match[3] ?? '22')
-  if (port < 1 || port > 65535) throw new Error('端口须在 1 到 65535 之间')
+  if (port < 1 || port > 65535) throw new Error(t('端口须在 1 到 65535 之间'))
   const address = match[2]!.replace(/^\[|\]$/g, '')
-  if (!validHostAddress(address)) throw new Error('请输入有效的 IP 地址或主机名')
+  if (!validHostAddress(address)) throw new Error(t('请输入有效的 IP 地址或主机名'))
   return { ...emptyHost(), address, user: match[1]!, port, name: address }
 }

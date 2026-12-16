@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n.ts'
 import { nextTick, useTemplateRef, watch, type Component } from 'vue'
 import { X } from 'lucide-vue-next'
 import {
@@ -94,8 +95,8 @@ function requestClose(open: boolean) {
             <component :is="icon" v-if="icon" :size="17" aria-hidden="true" />
             {{ title }}
           </DialogTitle>
-          <AppTooltip text="关闭 (Esc)" side="top">
-            <DialogClose class="icon-btn" :disabled="busy" aria-label="关闭">
+          <AppTooltip :text="t('关闭 (Esc)')" side="top">
+            <DialogClose class="icon-btn" :disabled="busy" :aria-label="t('关闭')">
               <X />
             </DialogClose>
           </AppTooltip>

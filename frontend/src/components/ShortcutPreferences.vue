@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
 import { RotateCcw, Search, X } from 'lucide-vue-next'
 import {
@@ -28,7 +29,7 @@ const sections = computed(() => {
     ids: commandIds.filter((id) => {
       const item = commands[id]
       if (item.scope !== scope) return false
-      const text = [scope, item.label, binding(id), shortcutLabel(id)].join(' ')
+      const text = [t(scope), item.label, binding(id), shortcutLabel(id)].join(' ')
       return text.toLowerCase().replace(/[+\s]/g, '').includes(needle)
     }),
   })).filter((section) => section.ids.length)
@@ -47,7 +48,7 @@ function record(id: ShortcutId, e: KeyboardEvent) {
   if (e.key === 'Backspace') return change(id, '')
   const chord = eventChord(e)
   if (chord) change(id, chord)
-  else issue.value = { id, text: '不支持这个按键' }
+  else issue.value = { id, text: t('不支持这个按键') }
 }
 function change(id: ShortcutId, chord: string) {
   const error = setBinding(id, chord)
@@ -69,35 +70,35 @@ function resetAll() {
           <Search :size="15" />
           <input
             v-model="query"
-            aria-label="搜索操作或按键"
-            placeholder="搜索操作或按键"
+            :aria-label="t('搜索操作或按键')"
+            :placeholder="t('搜索操作或按键')"
             spellcheck="false"
             @keydown.esc="query && ($event.preventDefault(), query = '')"
           />
         </label>
-        <AppTooltip v-if="query" text="清除搜索">
-          <button class="icon-btn" aria-label="清除快捷键搜索" @click="query = ''"><X :size="14" /></button>
+        <AppTooltip v-if="query" :text="t('清除搜索')">
+          <button class="icon-btn" :aria-label="t('清除快捷键搜索')" @click="query = ''"><X :size="14" /></button>
         </AppTooltip>
       </div>
       <button class="text-action" :disabled="!modified.length" @click="confirm = true">
-        <RotateCcw :size="14" />全部重置
+        <RotateCcw :size="14" />{{ t('全部重置') }}
       </button>
     </div>
     <p v-if="issue && !issue.id" class="warning" role="alert">{{ issue.text }}</p>
     <ScrollArea class="commands" fade padding="var(--field-gap) var(--scrollbar-space) var(--field-gap) 2px">
-      <p v-if="!sections.length" class="empty" role="status">未找到匹配的快捷键</p>
+      <p v-if="!sections.length" class="empty" role="status">{{ t('未找到匹配的快捷键') }}</p>
       <section v-for="{ scope, ids } in sections" :key="scope">
-        <h3>{{ scope }}</h3>
+        <h3>{{ t(scope) }}</h3>
         <div v-for="id in ids" :key="id" class="command">
           <span>{{ commands[id].label }}</span>
           <span class="help" role="status">
             <span v-if="issue?.id === id" class="warning">{{ issue.text }}</span>
-            <span v-else-if="recording === id">Esc 取消 · Backspace 清除</span>
+            <span v-else-if="recording === id">{{ t('Esc 取消 · Backspace 清除') }}</span>
           </span>
-          <AppTooltip v-if="modified.includes(id)" :text="'恢复默认' + (commands[id].key ? ' · ' + commands[id].key : '')">
+          <AppTooltip v-if="modified.includes(id)" :text="t('恢复默认{0}', commands[id].key ? ' · ' + commands[id].key : '')">
             <button
               class="icon-btn"
-              :aria-label="'重置' + commands[id].label + '快捷键'"
+              :aria-label="t('重置{0}快捷键', commands[id].label)"
               @click="change(id, commands[id].key)"
               @blur="issue?.id === id && listen()"
             ><RotateCcw :size="14" /></button>
@@ -105,26 +106,26 @@ function resetAll() {
           <button
             class="binding"
             :class="{ listening: recording === id }"
-            :aria-label="'修改' + commands[id].label + '快捷键'"
+            :aria-label="t('修改{0}快捷键', commands[id].label)"
             :aria-pressed="recording === id"
             @click="listen(recording === id ? undefined : id)"
             @keydown="record(id, $event)"
             @blur="recording === id && listen()"
           >
-            <span v-if="recording === id">按下组合键</span>
+            <span v-if="recording === id">{{ t('按下组合键') }}</span>
             <kbd v-else-if="binding(id)">{{ shortcutLabel(id) }}</kbd>
-            <span v-else>未设置</span>
+            <span v-else>{{ t('未设置') }}</span>
           </button>
         </div>
       </section>
     </ScrollArea>
     <ConfirmDialog
       :open="confirm"
-      title="重置全部快捷键？"
+      :title="t('重置全部快捷键？')"
       :icon="RotateCcw"
-      :description="'将恢复 ' + modified.length + ' 项自定义快捷键的默认设置。'"
+      :description="t('将恢复 {0} 项自定义快捷键的默认设置。', modified.length)"
       primary
-      confirm-label="重置"
+      :confirm-label="t('重置')"
       @confirm="resetAll"
       @close="confirm = false"
     />

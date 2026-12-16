@@ -1,3 +1,5 @@
+import { t } from '../i18n.ts'
+import { message } from '../errors.ts'
 import { computed, onScopeDispose, shallowReactive, shallowRef, watch } from 'vue'
 import {
   searchProject,
@@ -59,7 +61,7 @@ export function useProjectSearch(
     const run = generation
     const stopped = () => run !== generation || session() !== id
     running.value = true
-    status.value = '正在搜索…'
+    status.value = t('正在搜索…')
     try {
       const data = await searchProject(
         root,
@@ -71,12 +73,12 @@ export function useProjectSearch(
           stopped,
         },
         (scanned, count) => {
-          status.value = '已搜索 ' + scanned + ' 个文件 · ' + count + ' 处匹配'
+          status.value = t('已搜索 {0} 个文件 · {1} 处匹配', scanned, count)
         },
       )
       if (!stopped()) results.value = data
     } catch (e) {
-      if (!stopped()) error.value = e instanceof Error ? e.message : String(e)
+      if (!stopped()) error.value = message(e)
     } finally {
       if (!stopped()) {
         pending = undefined
@@ -125,14 +127,14 @@ export function useProjectSearch(
     const run = generation
     try {
       const outcome = await files.replace(jobs, replacement.value, edited, (index) => {
-        status.value = '正在替换 ' + index + '/' + jobs.length
+        status.value = t('正在替换 {0}/{1}', index, jobs.length)
       })
       if (run !== generation && !outcome.interrupted) return
       report.value = outcome
       results.value = undefined
       excluded.clear()
     } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e)
+      error.value = message(e)
     } finally {
       status.value = ''
     }

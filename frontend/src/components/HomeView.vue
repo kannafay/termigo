@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { shortcutLabel } from '../shortcuts'
 import { shallowRef, useId, useTemplateRef } from 'vue'
 import { ArrowRight, FolderOpen, History, Plus, SquareTerminal, Terminal } from 'lucide-vue-next'
@@ -70,7 +71,7 @@ defineExpose({ focus: () => quick.value?.focus(), create })
           </svg>
           <img src="../assets/termigo-workspace.webp" alt="" draggable="false" />
         </div>
-        <h1>快速连接</h1>
+        <h1>{{ t('快速连接') }}</h1>
       </div>
       <form class="quick input-group" :class="{ invalid: error }" @submit.prevent="connect()">
         <label @pointerdown.left.self.prevent="quick?.focus()">
@@ -78,23 +79,23 @@ defineExpose({ focus: () => quick.value?.focus(), create })
           <input
             ref="quick"
             v-model="target"
-            aria-label="快速连接地址"
+            :aria-label="t('快速连接地址')"
             :aria-invalid="!!error"
             :aria-describedby="error ? errorId : undefined"
             autocomplete="off"
             spellcheck="false"
-            placeholder="用户名@主机地址:端口"
+            :placeholder="t('用户名@主机地址:端口')"
             @input="error = ''"
           />
           <kbd v-if="!target && shortcutLabel('quick')">{{ shortcutLabel('quick', ' ') }}</kbd>
         </label>
-        <AppTooltip text="最近连接">
-          <button class="icon-btn recent" aria-label="最近连接" type="button" @click="emit('recent')">
+        <AppTooltip :text="t('最近连接')">
+          <button class="icon-btn recent" :aria-label="t('最近连接')" type="button" @click="emit('recent')">
             <History />
           </button>
         </AppTooltip>
-        <AppTooltip text="连接">
-          <button class="connect" aria-label="连接" type="submit">
+        <AppTooltip :text="t('连接')">
+          <button class="connect" :aria-label="t('连接')" type="submit">
             <ArrowRight :size="20" />
           </button>
         </AppTooltip>
@@ -103,12 +104,12 @@ defineExpose({ focus: () => quick.value?.focus(), create })
       <div class="shortcuts">
         <button class="text-action" @click="create">
           <Plus />
-          新建主机
+          {{ t('新建主机') }}
           <kbd v-if="shortcutLabel('newHost')">{{ shortcutLabel('newHost', ' ') }}</kbd>
         </button>
         <button class="text-action" @click="$emit('local')">
           <SquareTerminal />
-          本地终端
+          {{ t('本地终端') }}
           <kbd v-if="shortcutLabel('local')">{{ shortcutLabel('local', ' ') }}</kbd>
         </button>
         <button class="text-action" @click="connect(true)">

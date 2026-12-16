@@ -15,6 +15,8 @@
 | 提示 | 统一用无箭头的 `AppTooltip`，禁用原生 `title` 提示。纯图标按钮保留 `aria-label`。主机、地址和路径分行展示。 |
 | 滚动与分隔 | `ScrollArea` 封装 OverlayScrollbars，虚拟列表复用其视口。分栏用 `ResizeHandle`，支持拖动、键盘、双击复原和 `Esc` 撤销。 |
 
+界面文案使用 `t()`，在 [en.ts](../frontend/src/en.ts) 补齐英文。用 `{0}` 等占位符插入用户数据，避免拼接句子。在模板、计算属性或取值函数中读取译文，确保切换语言时同步更新。
+
 ## 尺寸与主题
 
 使用逻辑像素，不重复计算系统缩放。颜色、字体、圆角和动效引用 [theme.css](../frontend/src/theme.css) 变量。收藏用金色星标，危险操作用红色。新增颜色需同时适配深浅两套主题，非 CSS 渲染器订阅 `activeTheme`，原地更新配色。终端 ANSI 颜色独立。

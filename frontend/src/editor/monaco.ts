@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts'
 // Load the locale before Monaco registers command labels. Only import features
 // used by the editors. Language tokenizers are loaded on demand.
 import 'monaco-editor/nls/lang/zh-cn'
@@ -201,7 +202,7 @@ export function createEditor(
   const view = editor.create(host, {
     model: null,
     theme: 'termigo',
-    ariaLabel: '远程文件内容',
+    ariaLabel: t('远程文件内容'),
     automaticLayout: true,
     fontFamily: getComputedStyle(host).getPropertyValue('--mono').trim(),
     fontSize: 14,

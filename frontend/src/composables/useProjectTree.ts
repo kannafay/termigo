@@ -1,3 +1,5 @@
+import { t } from '../i18n.ts'
+import { message } from '../errors.ts'
 import { computed, onScopeDispose, shallowReactive } from 'vue'
 import type { Directory } from '../desktop'
 
@@ -76,13 +78,13 @@ export function useProjectTree(root: string, read: Read, children: (dir: Directo
       const dir = await request
       if (loading.get(path) !== request) return
       // A directory can become a symlink between listing and expansion.
-      if (dir.path !== path) throw new Error('目录已变化，请刷新上级目录')
+      if (dir.path !== path) throw new Error(t('目录已变化，请刷新上级目录'))
       loading.delete(path)
       update(dir)
     } catch (error) {
       if (loading.get(path) !== request) return
       loading.delete(path)
-      failures.set(path, error instanceof Error ? error.message : String(error))
+      failures.set(path, message(error))
     }
   }
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { matchShortcut, shortcutHint } from '../shortcuts'
 import {
   computed,
@@ -71,10 +72,14 @@ function revealMatch() {
 }
 const offline = computed(() => !!files && !remote?.id)
 const selectedFile = computed(() => files?.selected.value)
-const label = computed(() => (projectRoot ? '项目' : remote ? '远程' : '本地'))
+const label = computed(() => (projectRoot ? t('项目') : remote ? t('远程') : t('本地')))
 const editingPath = shallowRef(false)
 const input = useTemplateRef('input')
 const address = shallowRef(initialPath)
+const displayedAddress = computed({
+  get: () => !remote && address.value === '此电脑' ? t('此电脑') : address.value,
+  set: (value: string) => (address.value = value),
+})
 const {
   current,
   loading,
@@ -101,7 +106,7 @@ const compactTree = shallowRef(false)
 const showTree = computed(
   () => !!projectRoot && !offline.value && (compact.value ? compactTree.value : wideTree.value),
 )
-const treeLabel = computed(() => (showTree.value ? '隐藏项目文件树' : '显示项目文件树'))
+const treeLabel = computed(() => (showTree.value ? t('隐藏项目文件树') : t('显示项目文件树')))
 const treeSize = shallowRef<number>()
 const preview = shallowRef<number>()
 const maxTreeWidth = computed(() => Math.min(420, projectWidth - 304))
@@ -146,21 +151,21 @@ onBeforeUnmount(() => {
 })
 
 const controls = computed(() => [
-  { icon: ArrowLeft, text: '后退', command: 'back' as const, run: back, disabled: !canBack.value },
-  { icon: ArrowRight, text: '前进', command: 'forward' as const, run: forward, disabled: !canForward.value },
-  { icon: ArrowUp, text: '上一级', command: 'up' as const, run: up, disabled: !current.value?.parent },
+  { icon: ArrowLeft, text: t('后退'), command: 'back' as const, run: back, disabled: !canBack.value },
+  { icon: ArrowRight, text: t('前进'), command: 'forward' as const, run: forward, disabled: !canForward.value },
+  { icon: ArrowUp, text: t('上一级'), command: 'up' as const, run: up, disabled: !current.value?.parent },
   ...(!remote
     ? [
         {
           icon: HardDrive,
-          text: '此电脑',
+          text: t('此电脑'),
           run: () => navigate('此电脑'),
           disabled: current.value?.path === '此电脑',
         },
       ]
     : []),
-  ...(projectRoot ? [] : [{ icon: House, text: '主目录', run: () => navigate('') }]),
-  { icon: RefreshCw, text: '刷新', command: 'refresh' as const, run: refresh, disabled: loading.value },
+  ...(projectRoot ? [] : [{ icon: House, text: t('主目录'), run: () => navigate('') }]),
+  { icon: RefreshCw, text: t('刷新'), command: 'refresh' as const, run: refresh, disabled: loading.value },
 ])
 
 function navigateByKey(event: KeyboardEvent) {
@@ -268,19 +273,19 @@ onMounted(() => {
 <template>
   <section
     class="directory"
-    :aria-label="label + '目录'"
+    :aria-label="t('{0}目录', label)"
     :aria-busy="loading"
     @keydown.capture="editor?.shortcut($event)"
     @keydown="navigateByKey"
   >
     <div class="toolbar">
       <AppTooltip
-        :text="remote ? remote.host.name + '\n' + formatTarget(remote.host) : '本地'"
+        :text="remote ? remote.host.name + '\n' + formatTarget(remote.host) : t('本地')"
         :disabled="!remote"
       >
         <h2>
           <component :is="remote ? Server : Monitor" />
-          <span class="truncate">{{ remote?.host.name ?? '本地' }}</span>
+          <span class="truncate">{{ remote?.host.name ?? t('本地') }}</span>
         </h2>
       </AppTooltip>
       <ProjectGit
@@ -307,10 +312,10 @@ onMounted(() => {
             <ListTree />
           </button>
         </AppTooltip>
-        <AppTooltip v-if="remote && projectRoot === undefined" text="以工作区打开当前目录">
+        <AppTooltip v-if="remote && projectRoot === undefined" :text="t('以工作区打开当前目录')">
           <button
             class="icon-btn"
-            aria-label="以工作区打开当前目录"
+            :aria-label="t('以工作区打开当前目录')"
             :disabled="!canOpenProject"
             @click="openProject()"
           >
@@ -345,24 +350,24 @@ onMounted(() => {
       <FolderOpen />
       <input
         ref="input"
-        v-model="address"
-        :aria-label="label + '路径'"
+        v-model="displayedAddress"
+        :aria-label="t('{0}路径', label)"
         autocomplete="off"
         spellcheck="false"
-        :placeholder="loading ? '正在读取…' : '输入目录路径'"
+        :placeholder="loading ? t('正在读取…') : t('输入目录路径')"
         @focus="input?.select()"
         @blur="projectRoot && address === current?.path && (editingPath = false)"
         @keydown.esc.prevent="reset"
       />
-      <AppTooltip v-if="address && address !== current?.path" text="前往目录">
-        <button class="icon-btn" type="submit" :aria-label="'前往' + label + '目录'"><ArrowRight /></button>
+      <AppTooltip v-if="address && address !== current?.path" :text="t('前往目录')">
+        <button class="icon-btn" type="submit" :aria-label="t('前往{0}目录', label)"><ArrowRight /></button>
       </AppTooltip>
     </form>
     <div v-if="error && !offline" class="failure" role="alert">
       <p class="warning">{{ error }}</p>
-      <button class="link" @click="retry">重试</button>
-      <AppTooltip v-if="current" text="收起提示">
-        <button class="icon-btn" aria-label="收起提示" @click="reset"><X /></button>
+      <button class="link" @click="retry">{{ t('重试') }}</button>
+      <AppTooltip v-if="current" :text="t('收起提示')">
+        <button class="icon-btn" :aria-label="t('收起提示')" @click="reset"><X /></button>
       </AppTooltip>
     </div>
     <div v-if="current" class="directory-body">
@@ -380,7 +385,7 @@ onMounted(() => {
       />
       <ResizeHandle
         v-if="showTree && !compact"
-        aria-label="调整项目文件树宽度"
+        :aria-label="t('调整项目文件树宽度')"
         :size="treeWidth"
         :min="184"
         :max="maxTreeWidth"
@@ -412,7 +417,7 @@ onMounted(() => {
         />
       </div>
     </div>
-    <p v-else-if="loading" class="loading" role="status">正在读取…</p>
+    <p v-else-if="loading" class="loading" role="status">{{ t('正在读取…') }}</p>
     <FileChangeDialog :edit="edit" @close="edit = undefined" @changed="changed" @refresh="refresh" />
   </section>
 </template>

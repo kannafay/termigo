@@ -1,3 +1,5 @@
+import { t } from '../i18n.ts'
+import { message } from '../errors.ts'
 import { computed, onScopeDispose, shallowReactive, shallowRef, watch } from 'vue'
 import {
   debugAdapter,
@@ -18,9 +20,6 @@ export type ProjectDebug = ReturnType<typeof useProjectDebug>
 type Client = ReturnType<typeof debugClient>
 type Phase = 'idle' | 'starting' | 'running' | 'paused' | 'stopping' | 'ended'
 
-function message(reason: unknown) {
-  return reason instanceof Error ? reason.message : String(reason)
-}
 const validID = (id: number | undefined): id is number =>
   Number.isSafeInteger(id) && id !== undefined && id >= 0
 
@@ -112,7 +111,7 @@ export function useProjectDebug(root: string, session: () => string, files: Proj
     if (client !== current || lines !== breakpoints.get(path)) return
     const failed = lines.filter((_, i) => !result?.breakpoints?.[i]?.verified)
     rejected.set(path, failed)
-    if (failed.length) append('未能绑定断点 · ' + path + ' · ' + failed.join(', ') + '\n')
+    if (failed.length) append(t('未能绑定断点 · {0} · {1}\n', path, failed.join(', ')))
   }
   function setLines(lines: number[]) {
     const path = selected.value
@@ -204,7 +203,7 @@ export function useProjectDebug(root: string, session: () => string, files: Proj
   async function firstThread(current: Client) {
     const result = await current.request<{ threads: { id: number }[] }>('threads')
     const id = result.threads.find((t) => validID(t?.id))?.id
-    if (!validID(id)) throw Error('没有可调试的线程')
+    if (!validID(id)) throw Error(t('没有可调试的线程'))
     return id
   }
   async function paused(current: Client, body: DebugEvent['body']) {
@@ -214,7 +213,7 @@ export function useProjectDebug(root: string, session: () => string, files: Proj
     phase.value = 'paused'
     panel.value = 'variables'
     reason.value = body?.description || body?.text || ''
-    if (body?.reason === 'exception') append('异常 · ' + reason.value + '\n')
+    if (body?.reason === 'exception') append(t('异常 · {0}\n', reason.value))
     error.value = ''
     inspecting.value = true
     try {
@@ -229,7 +228,7 @@ export function useProjectDebug(root: string, session: () => string, files: Proj
       if (version !== pauseVersion) return
       frames.value = result.stackFrames.filter((f) => validID(f?.id) && typeof f.name === 'string')
       const initial = frames.value[0]
-      if (!initial) throw Error('没有可用的调用帧')
+      if (!initial) throw Error(t('没有可用的调用帧'))
       await selectFrame(initial)
     } catch (e) {
       if (version === pauseVersion) {
@@ -263,7 +262,7 @@ export function useProjectDebug(root: string, session: () => string, files: Proj
     if (event === 'output' && body?.category !== 'telemetry' && typeof body?.output === 'string')
       append(body.output)
     if (event === 'exited' && Number.isInteger(body?.exitCode))
-      append('\n进程已退出，退出码 ' + body?.exitCode + '\n')
+      append(t('\n进程已退出，退出码 {0}\n', body?.exitCode))
     if (event === 'terminated') return finish(current)
     if (phase.value === 'stopping') return
     if (event === 'initialized') void configure(current).catch((e) => finish(current, e))

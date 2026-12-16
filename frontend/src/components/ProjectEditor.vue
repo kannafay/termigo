@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
+import { message as statusText } from '../errors.ts'
 import { matchShortcut, shortcutHint } from '../shortcuts'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { Clipboard } from '@wailsio/runtime'
@@ -42,7 +44,7 @@ const copied = shallowRef<ProjectFile>()
 const confirm = shallowRef<{ file: ProjectFile; action: 'close' | 'reload' }>()
 const pending = computed(() => confirm.value?.file)
 const ready = computed(() => (file.value?.source.value ? file.value : undefined))
-const notice = computed(() => file.value?.error.value || file.value?.source.value?.readOnly)
+const notice = computed(() => file.value?.error.value || statusText(file.value?.source.value?.readOnly || ''))
 
 function focus() {
   if (active && !covered.value && ready.value) input.value?.focus()
@@ -115,7 +117,7 @@ function shortcut(event: KeyboardEvent) {
 function revealed(found: boolean) {
   if (!ready.value) return
   ready.value.location.value = undefined
-  if (!found) ready.value.reportError('匹配内容已变化，请重新搜索')
+  if (!found) ready.value.reportError(t('匹配内容已变化，请重新搜索'))
 }
 function replace(id: number, text: string) {
   input.value?.replace(id, text)
@@ -158,7 +160,7 @@ defineExpose({ shortcut, focus, replace })
         @update:model-value="ready && (ready.draft.value = $event)"
       />
       <p v-if="file && !ready" class="empty" role="status">
-        {{ file.loading.value ? '正在读取…' : offline ? '等待重新连接' : notice }}
+        {{ file.loading.value ? t('正在读取…') : offline ? t('等待重新连接') : notice }}
       </p>
       <p v-if="ready && notice" class="warning" role="alert">{{ notice }}</p>
       <p v-else-if="ready && warning" class="warning truncate" role="status">{{ warning }}</p>
@@ -168,7 +170,7 @@ defineExpose({ shortcut, focus, replace })
           ><bdi class="truncate">{{ file.fullPath }}</bdi></AppTooltip
         >
         <span v-if="ready" class="format"
-          >UTF-8{{ ready.source.value?.bom ? ' BOM' : '' }} · {{ ready.source.value?.ending }}</span
+          >UTF-8{{ ready.source.value?.bom ? ' BOM' : '' }} · {{ statusText(ready.source.value?.ending || '') }}</span
         >
         <AppTooltip
           v-if="ready && server"
@@ -185,25 +187,25 @@ defineExpose({ shortcut, focus, replace })
             <component :is="busy ? LoaderCircle : CodeXml" :class="{ 'animate-spin': busy }" :size="16" />
           </button>
         </AppTooltip>
-        <AppTooltip v-if="ready" :text="copied === file ? '已复制' : '复制全文'" side="top">
-          <button class="icon-btn" aria-label="复制全文" @click="copy(file)">
+        <AppTooltip v-if="ready" :text="copied === file ? t('已复制') : t('复制全文')" side="top">
+          <button class="icon-btn" :aria-label="t('复制全文')" @click="copy(file)">
             <component :is="copied === file ? Check : Copy" :size="15" />
           </button>
         </AppTooltip>
-        <AppTooltip text="重新加载" side="top">
+        <AppTooltip :text="t('重新加载')" side="top">
           <button
             class="icon-btn"
-            aria-label="重新加载"
+            :aria-label="t('重新加载')"
             :disabled="offline || file.loading.value || file.saving.value"
             @click="request(file, 'reload')"
           >
             <RefreshCw :size="15" />
           </button>
         </AppTooltip>
-        <AppTooltip v-if="ready && !ready.source.value?.readOnly" :text="shortcutHint('save', '保存')" side="top">
+        <AppTooltip v-if="ready && !ready.source.value?.readOnly" :text="shortcutHint('save', t('保存'))" side="top">
           <button
             class="icon-btn save"
-            aria-label="保存"
+            :aria-label="t('保存')"
             :disabled="!ready.canSave.value"
             @click="ready.save()"
           >
@@ -214,21 +216,21 @@ defineExpose({ shortcut, focus, replace })
     </div>
     <AppDialog
       :open="!!confirm"
-      :title="confirm?.action === 'reload' ? '重新加载文件？' : '保存修改？'"
+      :title="confirm?.action === 'reload' ? t('重新加载文件？') : t('保存修改？')"
       :description="
         confirm?.action === 'reload'
-          ? '远程版本将替换「' + pending?.name + '」的草稿。'
-          : '「' + pending?.fullPath + '」有未保存的修改。'
+          ? t('远程版本将替换「{0}」的草稿。', pending?.name)
+          : t('「{0}」有未保存的修改。', pending?.fullPath)
       "
       :busy="pending?.saving.value"
       @close="confirm = undefined"
     >
       <div class="actions">
         <button class="button" data-autofocus :disabled="pending?.saving.value" @click="confirm = undefined">
-          取消
+          {{ t('取消') }}
         </button>
         <button class="button delete" :disabled="pending?.saving.value" @click="discard">
-          {{ confirm?.action === 'reload' ? '放弃并重新加载' : '放弃修改' }}
+          {{ confirm?.action === 'reload' ? t('放弃并重新加载') : t('放弃修改') }}
         </button>
         <button
           v-if="confirm?.action === 'close' && pending?.connected.value && !pending.source.value?.readOnly"
@@ -236,7 +238,7 @@ defineExpose({ shortcut, focus, replace })
           :disabled="!pending.canSave.value"
           @click="saveAndClose"
         >
-          {{ pending.saving.value ? '保存中…' : '保存并关闭' }}
+          {{ pending.saving.value ? t('保存中…') : t('保存并关闭') }}
         </button>
       </div>
     </AppDialog>

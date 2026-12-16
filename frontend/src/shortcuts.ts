@@ -1,9 +1,10 @@
+import { t, type Message } from './i18n.ts'
 import { shallowRef } from 'vue'
 
 type Scope = '工作台' | '终端' | '文件管理' | '远程项目' | '调试'
 
-function action(scope: Scope, label: string, key = '') {
-  return { scope, label, key }
+function action(scope: Scope, label: Message, key = '') {
+  return { scope, get label() { return t(label) }, key }
 }
 
 export const commands = {
@@ -72,17 +73,17 @@ export function eventChord(e: KeyboardEvent) {
 function invalid(id: ShortcutId, chord: string) {
   if (!chord) return ''
   const key = chord.replace(/^(Ctrl\+)?(Alt\+)?(Shift\+)?/, '')
-  if (!namedKeys.test(key) && !Object.values(codeNames).includes(key)) return '不支持这个按键'
-  if (['Alt+F4', 'Alt+Space', 'Ctrl+Alt+Delete', 'Shift+F10'].includes(chord)) return '这个组合由系统使用'
+  if (!namedKeys.test(key) && !Object.values(codeNames).includes(key)) return t('不支持这个按键')
+  if (['Alt+F4', 'Alt+Space', 'Ctrl+Alt+Delete', 'Shift+F10'].includes(chord)) return t('这个组合由系统使用')
   if (chord === 'Delete' && id === 'deleteFiles') return ''
-  if (!/^(Ctrl\+|Alt\+|(?:Shift\+)?F\d+$)/.test(chord)) return '请搭配 Ctrl 或 Alt，或使用功能键'
-  if (chord === 'Ctrl+C' && id !== 'copy') return 'Ctrl+C 保留用于复制或中断'
-  if (chord === 'Ctrl+V' && id !== 'paste') return 'Ctrl+V 保留用于粘贴'
+  if (!/^(Ctrl\+|Alt\+|(?:Shift\+)?F\d+$)/.test(chord)) return t('请搭配 Ctrl 或 Alt，或使用功能键')
+  if (chord === 'Ctrl+C' && id !== 'copy') return t('Ctrl+C 保留用于复制或中断')
+  if (chord === 'Ctrl+V' && id !== 'paste') return t('Ctrl+V 保留用于粘贴')
   const scope = commands[id].scope
   if (scope !== '终端' && /^Ctrl\+[AXZY]$/.test(chord) && !(id === 'selectFiles' && chord === 'Ctrl+A'))
-    return '这个组合用于文本编辑'
+    return t('这个组合用于文本编辑')
   if ((scope === '远程项目' || scope === '调试') && /^Ctrl\+(?:[FHIM]|Space)$/.test(chord))
-    return '这个组合用于代码编辑'
+    return t('这个组合用于代码编辑')
   return ''
 }
 
@@ -185,7 +186,7 @@ function save(keys: Bindings) {
     overrides.value = keys
     return ''
   } catch {
-    return '无法保存快捷键，请检查本地存储空间'
+    return t('无法保存快捷键，请检查本地存储空间')
   }
 }
 
@@ -196,7 +197,7 @@ export function setBinding(id: ShortcutId, chord: string) {
   if (chord === commands[id].key) delete next[id]
   else next[id] = chord
   const other = conflict(next, id)
-  if (other) return '已用于「' + commands[other].label + '」'
+  if (other) return t('已用于「{0}」', commands[other].label)
   return save(next)
 }
 

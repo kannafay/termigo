@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
 import type { Host } from '../desktop'
 import { splitActions } from '../composables/useTabActions'
@@ -69,7 +70,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
       :size="divider.size"
       :min="divider.min"
       :max="divider.max"
-      :aria-label="divider.split.axis === 'x' ? '调整左右分屏' : '调整上下分屏'"
+      :aria-label="divider.split.axis === 'x' ? t('调整左右分屏') : t('调整上下分屏')"
       @preview="layout.preview = $event === undefined ? undefined : { key: divider.split.key, size: $event }"
       @change="layout.resize(divider, $event)"
     />

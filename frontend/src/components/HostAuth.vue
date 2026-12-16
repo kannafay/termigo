@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { LockKeyhole } from 'lucide-vue-next'
 import type { CredentialEdit, Host } from '../desktop'
@@ -19,9 +20,9 @@ const storing = computed(() =>
     : auth.value === 'password' && (filled.value || editing.value === 'replace'),
 )
 const modes = [
-  { label: '自动', value: 'auto' },
-  { label: '密码', value: 'password' },
-  { label: '私钥', value: 'key' },
+  { get label() { return t('自动') }, value: 'auto' },
+  { get label() { return t('密码') }, value: 'password' },
+  { get label() { return t('私钥') }, value: 'key' },
 ]
 
 watch(auth, () => {
@@ -74,42 +75,42 @@ defineExpose({ prepare })
 
 <template>
   <div class="form">
-    <SegmentedControl v-model="auth" label="认证方式" :items="modes" />
+    <SegmentedControl v-model="auth" :label="t('认证方式')" :items="modes" />
     <div v-if="saved" class="stored">
       <div class="options">
         <LockKeyhole :size="15" aria-hidden="true" />
-        <span>{{ auth === 'password' ? '已保存密码' : '已导入私钥' }}</span>
-        <button type="button" class="option" @click="editing = 'replace'">更换</button>
-        <button type="button" class="option danger" @click="remove">移除</button>
+        <span>{{ auth === 'password' ? t('已保存密码') : t('已导入私钥') }}</span>
+        <button type="button" class="option" @click="editing = 'replace'">{{ t('更换') }}</button>
+        <button type="button" class="option danger" @click="remove">{{ t('移除') }}</button>
       </div>
       <code v-if="initial.keyFingerprint">{{ initial.keyFingerprint }}</code>
     </div>
     <template v-else-if="auth === 'password'">
       <label>
-        SSH 密码
+        {{ t('SSH 密码') }}
         <input
           ref="password"
           type="password"
           autocomplete="new-password"
           :aria-invalid="missing"
-          :placeholder="editing === 'replace' ? '输入新密码' : '留空则在连接时输入'"
+          :placeholder="editing === 'replace' ? t('输入新密码') : t('留空则在连接时输入')"
           @input="onPasswordInput"
         />
-        <span v-if="missing" class="warning" role="alert">请输入新密码</span>
+        <span v-if="missing" class="warning" role="alert">{{ t('请输入新密码') }}</span>
       </label>
       <p v-if="!initial.hasSecret" class="options">
-        <LockKeyhole :size="14" aria-hidden="true" />填写后随主机加密保存
+        <LockKeyhole :size="14" aria-hidden="true" />{{ t('填写后随主机加密保存') }}
       </p>
     </template>
     <HostKey v-else-if="auth === 'key'" ref="key" :initial-path="initial.identityFile" />
-    <p v-else class="options">连接时由 SSH 客户端自动选择认证方式。</p>
+    <p v-else class="options">{{ t('连接时由 SSH 客户端自动选择认证方式。') }}</p>
     <div class="options" v-if="initial.hasSecret && !saved">
-      <span>{{ storing ? '保存后替换原凭据' : '保存后移除原凭据' }}</span>
-      <button class="option" type="button" @click="undo">撤销</button>
+      <span>{{ storing ? t('保存后替换原凭据') : t('保存后移除原凭据') }}</span>
+      <button class="option" type="button" @click="undo">{{ t('撤销') }}</button>
     </div>
     <p v-else-if="auth === 'key' && !saved" class="options">
       <LockKeyhole v-if="storing" :size="14" aria-hidden="true" />
-      {{ storing ? '私钥随主机加密保存' : '只保存本机文件路径' }}
+      {{ storing ? t('私钥随主机加密保存') : t('只保存本机文件路径') }}
     </p>
   </div>
 </template>

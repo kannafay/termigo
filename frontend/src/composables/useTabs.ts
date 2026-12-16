@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
 import type { Host } from '../desktop'
 import type { EditStatus } from './useProjectFiles'
@@ -67,7 +68,7 @@ export function useTabs() {
 
   function chooseProject(host: Host) {
     insert(
-      { key: next++, kind: 'project', host, title: '打开远程项目', project: { root: '' } },
+      { key: next++, kind: 'project', host, get title() { return t('打开远程项目') }, project: { root: '' } },
       tabs.value.length,
     )
   }

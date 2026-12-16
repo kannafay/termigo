@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, provide, shallowRef, useTemplateRef } from 'vue'
 import { Files, Upload } from 'lucide-vue-next'
 import type { EditStatus } from '../composables/useProjectFiles'
@@ -59,7 +60,7 @@ onBeforeUnmount(() => observer.disconnect())
       <DirectoryPane v-if="!project" />
       <ResizeHandle
         v-if="!project && available > 0"
-        aria-label="调整文件面板大小"
+        :aria-label="t('调整文件面板大小')"
         :split="stacked ? 'y' : 'x'"
         :style="
           stacked
@@ -96,13 +97,13 @@ onBeforeUnmount(() => observer.disconnect())
   >
     <div class="actions">
       <template v-if="prompt?.external">
-        <button class="button" data-autofocus @click="answer('cancel')">取消</button>
-        <button class="button primary" @click="answer('upload')">上传</button>
+        <button class="button" data-autofocus @click="answer('cancel')">{{ t('取消') }}</button>
+        <button class="button primary" @click="answer('upload')">{{ t('上传') }}</button>
       </template>
       <template v-else>
-        <button class="button" data-autofocus @click="answer('skip')">跳过</button>
-        <button v-if="prompt?.canReplace" class="button delete" @click="answer('replace')">替换</button>
-        <button class="button primary" @click="answer('keep')">保留两者</button>
+        <button class="button" data-autofocus @click="answer('skip')">{{ t('跳过') }}</button>
+        <button v-if="prompt?.canReplace" class="button delete" @click="answer('replace')">{{ t('替换') }}</button>
+        <button class="button primary" @click="answer('keep')">{{ t('保留两者') }}</button>
       </template>
     </div>
   </AppDialog>

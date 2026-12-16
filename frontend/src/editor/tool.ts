@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts'
 export type ToolAPI = {
   StartTool: (session: string, root: string, name: string) => Promise<string>
   ReadTool: (session: string, token: string) => Promise<string>
@@ -40,7 +41,7 @@ export function editorTool(
     while (!closed) {
       const data = await api.ReadTool(session, token)
       if (closed) return
-      if (!data) throw Error(name + ' 已停止')
+      if (!data) throw Error(t('{0} 已停止', name))
       receive(data)
     }
   }

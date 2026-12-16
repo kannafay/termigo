@@ -1,3 +1,5 @@
+import { language, t } from '../i18n.ts'
+import { message } from '../errors.ts'
 import { computed, onScopeDispose, shallowRef } from 'vue'
 import type { Directory, Entry } from '../desktop'
 
@@ -38,16 +40,16 @@ export function useDirectory(read: Read, root = '', initial?: Directory) {
     retry = undefined
     let request: ReturnType<Read> | undefined
     try {
-      if (root && !inProject(root, path)) throw new Error('路径不在当前项目内')
+      if (root && !inProject(root, path)) throw new Error(t('路径不在当前项目内'))
       request = pending = read(path)
       const next = await request
       if (pending !== request) return
-      if (root && !inProject(root, next.path)) throw new Error('目标目录不在当前项目内')
+      if (root && !inProject(root, next.path)) throw new Error(t('目标目录不在当前项目内'))
       accept(next)
     } catch (e) {
       if (pending !== request) return
       retry = () => inspect(path, accept)
-      error.value = e instanceof Error ? e.message : String(e)
+      error.value = message(e)
     } finally {
       if (pending === request) {
         pending = undefined
@@ -106,7 +108,7 @@ export function childPath(parent: string, entry: Entry, remote: boolean) {
   return parent + (parent.endsWith(separator) ? '' : separator) + entry.name
 }
 
-const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+const collator = computed(() => new Intl.Collator(language.value, { numeric: true, sensitivity: 'base' }))
 export type Column = 'name' | 'size' | 'permissions' | 'modified'
 
 export function sortedEntries(entries: Entry[], column: Column, reverse: boolean) {
@@ -117,6 +119,6 @@ export function sortedEntries(entries: Entry[], column: Column, reverse: boolean
     if (column === 'permissions') {
       delta = Number.parseInt(a.permissions ?? '-1', 8) - Number.parseInt(b.permissions ?? '-1', 8)
     } else if (column !== 'name') delta = a[column] - b[column]
-    return (delta || collator.compare(a.name, b.name)) * (reverse ? -1 : 1)
+    return (delta || collator.value.compare(a.name, b.name)) * (reverse ? -1 : 1)
   })
 }

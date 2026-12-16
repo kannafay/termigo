@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { shortcutHint } from '../shortcuts'
 import { computed } from 'vue'
 import { ChevronRight, FolderCode, Pencil } from 'lucide-vue-next'
@@ -22,7 +23,7 @@ const crumbs = computed(() => {
 </script>
 
 <template>
-  <nav class="breadcrumbs" aria-label="项目路径">
+  <nav class="breadcrumbs" :aria-label="t('项目路径')">
     <FolderCode :size="16" />
     <template v-for="(item, index) in crumbs" :key="item.path">
       <ChevronRight v-if="index" :size="13" />
@@ -39,7 +40,7 @@ const crumbs = computed(() => {
       </AppTooltip>
     </template>
     <AppTooltip :text="shortcutHint('address')">
-      <button class="icon-btn" aria-label="编辑项目路径" @click="$emit('edit')"><Pencil :size="14" /></button>
+      <button class="icon-btn" :aria-label="t('编辑项目路径')" @click="$emit('edit')"><Pencil :size="14" /></button>
     </AppTooltip>
   </nav>
 </template>

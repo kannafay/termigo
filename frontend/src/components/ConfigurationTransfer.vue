@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { shallowRef, useTemplateRef } from 'vue'
 import { Download, FileJson, Upload } from 'lucide-vue-next'
 import { Config, Hosts, message, type Host } from '../desktop'
@@ -36,7 +37,7 @@ function download() {
   void run(async () => {
     if (!props.hosts) return
     const saved = await Config.SaveBackup(exportConfig(props.hosts, props.groups, localStorage))
-    if (saved) notice.value = '配置已导出'
+    if (saved) notice.value = t('配置已导出')
   })
 }
 
@@ -46,7 +47,7 @@ function preview() {
   input.value = ''
   if (!file) return
   void run(async () => {
-    if (file.size > maxBackupSize) throw new Error('配置文件不能超过 8 MiB')
+    if (file.size > maxBackupSize) throw new Error(t('配置文件不能超过 8 MiB'))
     const data = readConfig(await file.text())
     const result = await Hosts.ImportHosts(JSON.stringify(data.hosts), false)
     restore.value = true
@@ -67,7 +68,7 @@ function accept() {
     )
     emit('imported', merged.hosts ?? [], prefs)
     pending.value = undefined
-    notice.value = '配置已导入'
+    notice.value = t('配置已导入')
   })
 }
 function cancel() {
@@ -80,31 +81,31 @@ function cancel() {
   <div class="transfer">
     <div class="row">
       <div>
-        <h3>导出配置</h3>
-        <p>将主机、分组和偏好设置保存为 JSON 文件。</p>
+        <h3>{{ t('导出配置') }}</h3>
+        <p>{{ t('将主机、分组和偏好设置保存为 JSON 文件。') }}</p>
       </div>
       <button class="button" :disabled="busy || !hosts" @click="download">
-        <Download :size="15" />导出
+        <Download :size="15" />{{ t('导出') }}
       </button>
     </div>
     <div class="row">
       <div>
-        <h3>导入配置</h3>
-        <p>预览后合并主机和分组，保留已有主机。</p>
+        <h3>{{ t('导入配置') }}</h3>
+        <p>{{ t('预览后合并主机和分组，保留已有主机。') }}</p>
       </div>
       <input ref="picker" type="file" accept=".json,application/json" hidden @change="preview" />
       <button class="button" :disabled="busy || !hosts" @click="picker?.click()">
-        <Upload :size="15" />导入
+        <Upload :size="15" />{{ t('导入') }}
       </button>
     </div>
-    <p class="note">配置文件为明文，包含主机地址和用户名。不会导出密码、私钥及其路径、连接历史或命令片段。</p>
-    <p v-if="!hosts" class="warning" role="alert">请先加载主机库</p>
+    <p class="note">{{ t('配置文件为明文，包含主机地址和用户名。不会导出密码、私钥及其路径、连接历史或命令片段。') }}</p>
+    <p v-if="!hosts" class="warning" role="alert">{{ t('请先加载主机库') }}</p>
     <p v-else-if="error && !pending" class="warning" role="alert">{{ error }}</p>
     <p v-else-if="notice" class="success" role="status">{{ notice }}</p>
   </div>
   <AppDialog
     :open="!!pending"
-    title="导入配置"
+    :title="t('导入配置')"
     :icon="FileJson"
     :busy="busy"
     :error="error"
@@ -112,13 +113,13 @@ function cancel() {
   >
     <div v-if="pending" class="summary">
       <bdi>{{ pending.name }}</bdi>
-      <p>新增 {{ pending.result.added }} 台主机，跳过 {{ pending.result.skipped }} 台重复主机。</p>
-      <p v-if="pending.result.keys" class="warning">{{ pending.result.keys }} 台主机将改用密码认证，请重新选择私钥。</p>
-      <AppCheckbox v-model="restore" :disabled="busy">覆盖本机偏好设置</AppCheckbox>
+      <p>{{ t('新增 {0} 台主机，跳过 {1} 台重复主机。', pending.result.added, pending.result.skipped) }}</p>
+      <p v-if="pending.result.keys" class="warning">{{ t('{0} 台主机将改用密码认证，请重新选择私钥。', pending.result.keys) }}</p>
+      <AppCheckbox v-model="restore" :disabled="busy">{{ t('覆盖本机偏好设置') }}</AppCheckbox>
     </div>
     <template #actions>
-      <button class="button" data-autofocus :disabled="busy" @click="cancel">取消</button>
-      <button class="button primary" :disabled="busy" @click="accept">确认导入</button>
+      <button class="button" data-autofocus :disabled="busy" @click="cancel">{{ t('取消') }}</button>
+      <button class="button primary" :disabled="busy" @click="accept">{{ t('确认导入') }}</button>
     </template>
   </AppDialog>
 </template>

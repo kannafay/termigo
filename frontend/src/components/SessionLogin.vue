@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, shallowRef, useId, useTemplateRef } from 'vue'
 import { Fingerprint, FolderOpen, Network } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
@@ -16,9 +17,9 @@ const jumpLogin = computed(() => prompt.step === 'jump')
 const fileLogin = computed(() => prompt.step === 'sftp')
 const trustJump = computed(() => prompt.step === 'trustJump')
 const secretLabel = computed(() => {
-  if (fileLogin.value) return host.auth === 'key' ? '私钥口令' : 'SSH 密码'
-  if (jumpLogin.value) return prompt.jump?.auth === 'key' ? '私钥口令' : '跳板机密码'
-  return '代理密码'
+  if (fileLogin.value) return host.auth === 'key' ? t('私钥口令') : t('SSH 密码')
+  if (jumpLogin.value) return prompt.jump?.auth === 'key' ? t('私钥口令') : t('跳板机密码')
+  return t('代理密码')
 })
 const endpoint = computed(() => {
   if (prompt.step === 'proxy' && proxy.value)
@@ -46,7 +47,7 @@ function confirm() {
     v-else-if="prompt.step === 'proxy' || jumpLogin || fileLogin"
     open
     :icon="fileLogin ? FolderOpen : Network"
-    :title="fileLogin ? 'SFTP 认证' : jumpLogin ? '跳板机认证' : '代理认证'"
+    :title="fileLogin ? t('SFTP 认证') : jumpLogin ? t('跳板机认证') : t('代理认证')"
     :description="endpoint"
     @close="emit('close')"
   >
@@ -56,7 +57,7 @@ function confirm() {
         <input
           ref="password"
           type="password"
-          placeholder="仅用于本次连接"
+          :placeholder="t('仅用于本次连接')"
           data-autofocus
           autocomplete="new-password"
           :aria-invalid="missing"
@@ -65,10 +66,10 @@ function confirm() {
           required
         />
       </label>
-      <p v-if="missing" :id="errorId" role="alert" class="warning">请输入{{ secretLabel }}</p>
+      <p v-if="missing" :id="errorId" role="alert" class="warning">{{ t('请输入{0}', secretLabel) }}</p>
       <div class="actions">
-        <button type="button" class="button" @click="emit('close')">取消</button>
-        <button class="button primary" type="submit">连接</button>
+        <button type="button" class="button" @click="emit('close')">{{ t('取消') }}</button>
+        <button class="button primary" type="submit">{{ t('连接') }}</button>
       </div>
     </form>
   </AppDialog>
@@ -76,14 +77,14 @@ function confirm() {
     v-else-if="prompt.fingerprint"
     open
     :icon="Fingerprint"
-    :title="trustJump ? '确认跳板机指纹' : '确认主机指纹'"
-    :description="'首次连接 ' + endpoint + '，请先核对指纹。'"
+    :title="trustJump ? t('确认跳板机指纹') : t('确认主机指纹')"
+    :description="t('首次连接 {0}，请先核对指纹。', endpoint)"
     @close="emit('close')"
   >
     <code class="fingerprint">{{ prompt.fingerprint }}</code>
     <div class="actions">
-      <button class="button" data-autofocus @click="emit('close')">取消</button>
-      <button class="button primary" @click="confirm">信任并连接</button>
+      <button class="button" data-autofocus @click="emit('close')">{{ t('取消') }}</button>
+      <button class="button primary" @click="confirm">{{ t('信任并连接') }}</button>
     </div>
   </AppDialog>
 </template>

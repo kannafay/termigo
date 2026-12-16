@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { ArrowLeftRight, Folder, KeyRound, Network, Server, Star } from 'lucide-vue-next'
 import { Hosts, message, type CredentialEdit, type Host } from '../desktop'
@@ -14,10 +15,10 @@ import AppTooltip from './ui/AppTooltip.vue'
 const props = defineProps<{ initial: Host; hosts: Host[]; busy: boolean; groups: string[]; error: string }>()
 const emit = defineEmits<{ save: [host: Host, edit: CredentialEdit]; cancel: [] }>()
 const tabs = [
-  { label: '基本信息', value: 'basic', icon: Server },
-  { label: '身份验证', value: 'auth', icon: KeyRound },
-  { label: '代理设置', value: 'proxy', icon: Network },
-  { label: '端口转发', value: 'forwards', icon: ArrowLeftRight },
+  { get label() { return t('基本信息') }, value: 'basic', icon: Server },
+  { get label() { return t('身份验证') }, value: 'auth', icon: KeyRound },
+  { get label() { return t('代理设置') }, value: 'proxy', icon: Network },
+  { get label() { return t('端口转发') }, value: 'forwards', icon: ArrowLeftRight },
 ] as const
 type Tab = (typeof tabs)[number]['value']
 const active = shallowRef<Tab>('basic')
@@ -56,7 +57,7 @@ function showIssue(tab: Tab) {
 watch(
   [() => props.error, vaultError],
   ([error, vaultIssue]) => {
-    if (error && /私钥|口令|凭据|密码/.test(error)) active.value = 'auth'
+    if (error && /私钥|口令|凭据|密码|private key|passphrase|credential|password/i.test(error)) active.value = 'auth'
     if (error || vaultIssue) failure.value?.focus()
   },
   { flush: 'post' },
@@ -107,7 +108,7 @@ async function submit() {
       ...form.value,
       ...route,
       forwards: rules.length ? rules : undefined,
-      group: group === '未分组' && !props.groups.includes('未分组') ? '' : group,
+      group: group === t('未分组') && !props.groups.includes(group) ? '' : group,
       auth,
       identityFile,
     },
@@ -126,24 +127,24 @@ async function submit() {
         variant="form"
         class="host-tabs"
         :items="tabs"
-        label="主机设置"
+        :label="t('主机设置')"
       >
         <template #default="{ value }">
           <div v-if="value === 'basic'" class="form">
             <EndpointFields
               ref="endpoint"
-              label="主机地址"
+              :label="t('主机地址')"
               v-model:address="form.address"
               v-model:port="form.port"
               autofocus
             />
             <div class="validated">
               <label>
-                用户名
+                {{ t('用户名') }}
                 <input
                   ref="user"
                   v-model.trim="form.user"
-                  placeholder="SSH 登录用户"
+                  :placeholder="t('SSH 登录用户')"
                   maxlength="64"
                   required
                   pattern="[a-zA-Z0-9_][a-zA-Z0-9._\-]*"
@@ -154,19 +155,19 @@ async function submit() {
                 />
               </label>
               <span v-if="userInvalid" :id="errorId" class="warning" role="alert"
-                >请输入有效的登录用户名</span
+                >{{ t('请输入有效的登录用户名') }}</span
               >
             </div>
             <div class="details">
               <label>
-                名称
-                <input v-model.trim="form.name" placeholder="默认使用主机地址" maxlength="80" />
+                {{ t('名称') }}
+                <input v-model.trim="form.name" :placeholder="t('默认使用主机地址')" maxlength="80" />
               </label>
               <AppCombobox
                 v-model="form.group"
-                label="分组"
-                placeholder="输入或选择分组"
-                empty-label="未分组"
+                :label="t('分组')"
+                :placeholder="t('输入或选择分组')"
+                :empty-label="t('未分组')"
                 :icon="Folder"
                 :items="groups"
                 :maxlength="40"
@@ -182,19 +183,19 @@ async function submit() {
         {{ vaultError || error }}
       </p>
       <div class="actions">
-        <AppTooltip :text="form.favorite ? '取消收藏' : '收藏'">
+        <AppTooltip :text="form.favorite ? t('取消收藏') : t('收藏')">
           <button
             type="button"
             class="icon-btn favorite"
-            aria-label="收藏"
+            :aria-label="t('收藏')"
             :aria-pressed="form.favorite"
             @click="form.favorite = !form.favorite"
           >
             <Star :fill="form.favorite ? 'currentColor' : 'none'" />
           </button>
         </AppTooltip>
-        <button type="button" class="button" @click="$emit('cancel')">取消</button>
-        <button class="button primary" type="submit">{{ busy ? '保存中…' : '保存' }}</button>
+        <button type="button" class="button" @click="$emit('cancel')">{{ t('取消') }}</button>
+        <button class="button primary" type="submit">{{ busy ? t('保存中…') : t('保存') }}</button>
       </div>
     </fieldset>
   </form>

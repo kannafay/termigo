@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
 import {
   ArrowRightToLine,
@@ -16,7 +17,7 @@ import type { Tab } from './useTabs'
 import type { Axis, PaneLayout } from '../terminal/layout'
 
 type Scope = 'others' | 'right' | 'all'
-const titles = { others: '关闭其他', right: '关闭右边', all: '全部关闭' }
+const titles = { get others() { return t('关闭其他') }, get right() { return t('关闭右边') }, get all() { return t('全部关闭') } }
 
 export function splitActions(layout: PaneLayout, key = layout.current, select?: () => void) {
   function split(axis: Axis) {
@@ -25,7 +26,7 @@ export function splitActions(layout: PaneLayout, key = layout.current, select?: 
   }
   return [
     {
-      label: '向右分屏',
+      label: t('向右分屏'),
       icon: Columns2,
       command: 'splitRight' as const,
       shortcut: shortcutLabel('splitRight'),
@@ -33,7 +34,7 @@ export function splitActions(layout: PaneLayout, key = layout.current, select?: 
       run: () => split('x'),
     },
     {
-      label: '向下分屏',
+      label: t('向下分屏'),
       icon: Rows2,
       command: 'splitDown' as const,
       shortcut: shortcutLabel('splitDown'),
@@ -41,7 +42,7 @@ export function splitActions(layout: PaneLayout, key = layout.current, select?: 
       run: () => split('y'),
     },
     ...(layout.geometry.panes.length > 1
-      ? [{ label: '关闭当前分屏', icon: X, run: () => layout.close(key) }]
+      ? [{ label: t('关闭当前分屏'), icon: X, run: () => layout.close(key) }]
       : []),
   ]
 }
@@ -62,13 +63,13 @@ export function useTabActions(
   const saving = computed(() => affected.value.some((tab) => tab.edits?.saving))
   const description = computed(
     () =>
-      request.value.description + (unsaved.value ? ' 将丢弃 ' + unsaved.value + ' 个文件的未保存修改。' : ''),
+      request.value.description + (unsaved.value ? t(' 将丢弃 {0} 个文件的未保存修改。', unsaved.value) : ''),
   )
 
   function closeOne(key: number, onClose: (key: number) => void = close) {
     const tab = tabs().find((tab) => tab.key === key)
     if (!tab?.edits?.dirty && !tab?.edits?.saving) return onClose(key)
-    request.value = { title: '关闭项目', description: '关闭「' + tab.title + '」？', keys: [key] }
+    request.value = { title: t('关闭项目'), description: t('关闭「{0}」？', tab.title), keys: [key] }
     confirming.value = true
   }
 
@@ -92,22 +93,22 @@ export function useTabActions(
         0,
       )
       const descriptions = {
-        others: `保留「${label}」，关闭其他 ${total} 个会话？`,
-        right: `关闭「${label}」右边的 ${total} 个会话？`,
-        all: `关闭全部 ${total} 个会话？`,
+        others: t('保留「{0}」，关闭其他 {1} 个会话？', label, total),
+        right: t('关闭「{0}」右边的 {1} 个会话？', label, total),
+        all: t('关闭全部 {0} 个会话？', total),
       }
       request.value = { title: titles[scope], description: descriptions[scope], keys }
       confirming.value = true
     }
 
     return [
-      { label: '复制会话', icon: CopyPlus, run: () => duplicate(key) },
+      { label: t('复制会话'), icon: CopyPlus, run: () => duplicate(key) },
       ...(host && tab.kind !== 'sftp'
-        ? [{ label: '打开 SFTP', icon: FolderOpen, run: () => files(host) }]
+        ? [{ label: t('打开 SFTP'), icon: FolderOpen, run: () => files(host) }]
         : []),
-      ...(host && layout ? [{ label: '打开远程项目', icon: FolderCode, run: () => project(host) }] : []),
+      ...(host && layout ? [{ label: t('打开远程项目'), icon: FolderCode, run: () => project(host) }] : []),
       ...(layout ? splitActions(layout, layout.current, () => select(key)) : []),
-      { label: '关闭', icon: X, separatorBefore: true, run: () => closeOne(key) },
+      { label: t('关闭'), icon: X, separatorBefore: true, run: () => closeOne(key) },
       {
         label: titles.others,
         icon: FoldHorizontal,

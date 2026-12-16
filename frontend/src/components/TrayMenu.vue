@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { refreshLanguage, t } from '../i18n.ts'
 import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { Events, Window } from '@wailsio/runtime'
 import { AppWindow, Power, RotateCw } from 'lucide-vue-next'
@@ -8,10 +9,10 @@ import ActionMenu from './ui/ActionMenu.vue'
 const open = shallowRef(document.hasFocus())
 const nativeBackdrop = shallowRef(false)
 const items = [
-  { label: '显示 Termigo', icon: AppWindow, run: () => Events.Emit('tray:show') },
-  { label: '重启 Termigo', icon: RotateCw, run: () => Events.Emit('tray:restart') },
+  { get label() { return t('显示 Termigo') }, icon: AppWindow, run: () => Events.Emit('tray:show') },
+  { get label() { return t('重启 Termigo') }, icon: RotateCw, run: () => Events.Emit('tray:restart') },
   {
-    label: '退出 Termigo',
+    get label() { return t('退出 Termigo') },
     icon: Power,
     danger: true,
     separatorBefore: true,
@@ -47,6 +48,7 @@ function hideAfterClose() {
 const stop = Events.On('tray:open', (event) => {
   // A suspended tray WebView may not have received its storage event yet.
   refreshTheme()
+  refreshLanguage()
   nativeBackdrop.value = event.data === true && !matchMedia('(prefers-reduced-transparency: reduce)').matches
   if (open.value) syncBackdrop()
   open.value = true
@@ -64,7 +66,7 @@ onBeforeUnmount(() => {
     v-model:open="open"
     standalone
     :native-backdrop="nativeBackdrop"
-    label="Termigo 托盘菜单"
+    :label="t('Termigo 托盘菜单')"
     :items="items"
     @closed="hideAfterClose"
   />

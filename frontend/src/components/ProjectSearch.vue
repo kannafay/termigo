@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { ariaShortcuts, matchShortcut, shortcutHint } from '../shortcuts'
 import { computed, shallowRef, watch, nextTick, useTemplateRef } from 'vue'
 import { CaseSensitive, Replace, Search, Square, WholeWord } from 'lucide-vue-next'
@@ -51,38 +52,32 @@ const {
 } = useProjectSearch(root, () => session, files, Sessions)
 const busy = computed(() => running.value || files.replacing.value)
 const summary = computed(() => {
-  if (files.stopRequested.value) return '正在完成当前文件…'
+  if (files.stopRequested.value) return t('正在完成当前文件…')
   if (status.value) return status.value
   if (report.value) {
     const { count, drafts, errors, remaining, interrupted } = report.value
     return (
-      (interrupted ? '连接中断，请核对远程版本 · ' : '') +
-      '已替换 ' +
-      count +
-      ' 处' +
-      (drafts ? ' · ' + drafts + ' 个草稿待保存' : '') +
-      (errors.length ? ' · ' + errors.length + ' 个文件失败' : '') +
-      (remaining ? ' · ' + remaining + ' 个文件未处理' : '')
+      t('{0}已替换 {1} 处{2}{3}{4}', interrupted ? t('连接中断，请核对远程版本 · ') : '', count, drafts ? t(' · {0} 个草稿待保存', drafts) : '', errors.length ? t(' · {0} 个文件失败', errors.length) : '', remaining ? t(' · {0} 个文件未处理', remaining) : '')
     )
   }
   if (!results.value) return root
   const { results: groups, skipped, count, limited } = results.value
   const matches = count
     ? limited
-      ? '仅列出前 ' + resultLimit + ' 处'
-      : groups.length + ' 个文件 · ' + count + ' 处匹配'
-    : '未找到匹配项'
-  return matches + (skipped ? ' · 跳过 ' + skipped + ' 项' : '')
+      ? t('仅列出前 {0} 处', resultLimit)
+      : t('{0} 个文件 · {1} 处匹配', groups.length, count)
+    : t('未找到匹配项')
+  return matches + (skipped ? t(' · 跳过 {0} 项', skipped) : '')
 })
 const warning = computed(() => {
   const items = confirmation.value ?? []
   const drafts = items.filter((item) => item.result.draft).length
   const saved = items.length - drafts
   const parts = [
-    replacement.value ? '替换选中的 ' + total.value + ' 处文本？' : '删除选中的 ' + total.value + ' 处文本？',
+    replacement.value ? t('替换选中的 {0} 处文本？', total.value) : t('删除选中的 {0} 处文本？', total.value),
   ]
-  if (saved) parts.push(saved + ' 个文件将直接保存到远程主机。')
-  if (drafts) parts.push(drafts + ' 个文件仅更新未保存的草稿。')
+  if (saved) parts.push(t('{0} 个文件将直接保存到远程主机。', saved))
+  if (drafts) parts.push(t('{0} 个文件仅更新未保存的草稿。', drafts))
   return parts.join('')
 })
 function show(replace = false) {
@@ -131,7 +126,7 @@ watch(
 
 <template>
   <AppTooltip v-if="session" :text="shortcutHint('findProject')">
-    <button class="icon-btn" aria-label="搜索项目" :aria-keyshortcuts="ariaShortcuts('findProject')" @click="show()">
+    <button class="icon-btn" :aria-label="t('搜索项目')" :aria-keyshortcuts="ariaShortcuts('findProject')" @click="show()">
       <Search />
     </button>
   </AppTooltip>
@@ -139,7 +134,7 @@ watch(
     :open="visible"
     :width="704"
     :icon="Search"
-    title="搜索项目"
+    :title="t('搜索项目')"
     :busy="files.replacing.value"
     :error="error"
     @close="close"
@@ -153,8 +148,8 @@ watch(
         <input
           ref="queryField"
           v-model="term"
-          aria-label="搜索内容"
-          placeholder="搜索内容"
+          :aria-label="t('搜索内容')"
+          :placeholder="t('搜索内容')"
           data-autofocus
           :readonly="busy"
           autocomplete="off"
@@ -162,11 +157,11 @@ watch(
           maxlength="256"
         />
         <div class="options">
-          <AppTooltip text="区分大小写">
+          <AppTooltip :text="t('区分大小写')">
             <button
               type="button"
               class="icon-btn"
-              aria-label="区分大小写"
+              :aria-label="t('区分大小写')"
               :disabled="busy"
               :aria-pressed="matchCase"
               @click="matchCase = !matchCase"
@@ -174,11 +169,11 @@ watch(
               <CaseSensitive :size="18" />
             </button>
           </AppTooltip>
-          <AppTooltip text="全字匹配">
+          <AppTooltip :text="t('全字匹配')">
             <button
               type="button"
               class="icon-btn"
-              aria-label="全字匹配"
+              :aria-label="t('全字匹配')"
               :disabled="busy"
               :aria-pressed="wholeWord"
               @click="wholeWord = !wholeWord"
@@ -186,11 +181,11 @@ watch(
               <WholeWord />
             </button>
           </AppTooltip>
-          <AppTooltip :text="shortcutHint('replaceProject', '替换')">
+          <AppTooltip :text="shortcutHint('replaceProject', t('替换'))">
             <button
               type="button"
               class="icon-btn"
-              aria-label="显示替换"
+              :aria-label="t('显示替换')"
               :disabled="busy"
               :aria-pressed="replacing"
               @click="replacing = !replacing"
@@ -200,17 +195,17 @@ watch(
           </AppTooltip>
         </div>
       </div>
-      <button v-if="running" class="button" type="button" @click="stop"><Square :size="12" />停止</button>
+      <button v-if="running" class="button" type="button" @click="stop"><Square :size="12" />{{ t('停止') }}</button>
       <button v-else class="button primary" type="submit" :disabled="!session || !term || files.saving.value">
-        搜索
+        {{ t('搜索') }}
       </button>
       <input
         v-if="replacing"
         ref="replaceField"
         v-model="replacement"
         class="replacement"
-        aria-label="替换为"
-        placeholder="替换为，留空则删除匹配内容"
+        :aria-label="t('替换为')"
+        :placeholder="t('替换为，留空则删除匹配内容')"
         :disabled="files.replacing.value"
         autocomplete="off"
         spellcheck="false"
@@ -239,7 +234,7 @@ watch(
         :model-value="allSelected"
         :disabled="!eligible.length"
         @update:model-value="selectAll"
-        >全选</AppCheckbox
+        >{{ t('全选') }}</AppCheckbox
       >
       <AppTooltip :text="summary" side="top">
         <span class="summary truncate" role="status">{{ summary }}</span>
@@ -250,7 +245,7 @@ watch(
         :disabled="files.stopRequested.value"
         @click="files.stopRequested.value = true"
       >
-        <Square :size="12" />停止替换
+        <Square :size="12" />{{ t('停止替换') }}
       </button>
       <button
         v-else-if="replacing && results?.count"
@@ -258,16 +253,16 @@ watch(
         :disabled="!total || files.saving.value"
         @click="confirmation = plan"
       >
-        替换所选{{ total ? ' (' + total + ')' : '' }}
+        {{ t('替换所选{0}', total ? ' (' + total + ')' : '') }}
       </button>
     </template>
   </AppDialog>
   <ConfirmDialog
     :open="!!confirmation"
-    title="确认替换"
+    :title="t('确认替换')"
     :icon="Replace"
     :description="warning"
-    confirm-label="确认替换"
+    :confirm-label="t('确认替换')"
     @close="confirmation = undefined"
     @confirm="apply((id, text) => emit('edit', id, text))"
   />

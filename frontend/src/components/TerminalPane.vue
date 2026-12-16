@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { nextTick, onBeforeUnmount, onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { ClipboardPaste, Copy, RotateCw, Search, SquareDashed, SquareTerminal, X } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
@@ -55,7 +56,7 @@ const { seconds, pending, schedule, reset, stop } = useReconnect(
   () => props.autoReconnect && !!props.host?.hasSecret,
   () => void start(true),
   () => {
-    ended.value = '已取消自动重连'
+    ended.value = t('已取消自动重连')
     void connecting?.cancel()
   },
 )
@@ -163,11 +164,11 @@ async function insertSnippet(text: string) {
 
 function actions(): Action[] {
   return [
-    { label: '复制', icon: Copy, shortcut: shortcutLabel('copy'), disabled: !hasSelection.value, run: input.copy },
-    { label: '粘贴', icon: ClipboardPaste, shortcut: shortcutLabel('paste'), disabled: !id.value, run: input.paste },
-    { label: '全选', icon: SquareDashed, shortcut: shortcutLabel('selectOutput'), run: input.selectAll },
-    { label: '搜索终端', icon: Search, shortcut: shortcutLabel('findOutput'), separatorBefore: true, run: search },
-    { label: '命令片段', icon: SquareTerminal, shortcut: shortcutLabel('snippets'), disabled: !id.value, run: openSnippets },
+    { label: t('复制'), icon: Copy, shortcut: shortcutLabel('copy'), disabled: !hasSelection.value, run: input.copy },
+    { label: t('粘贴'), icon: ClipboardPaste, shortcut: shortcutLabel('paste'), disabled: !id.value, run: input.paste },
+    { label: t('全选'), icon: SquareDashed, shortcut: shortcutLabel('selectOutput'), run: input.selectAll },
+    { label: t('搜索终端'), icon: Search, shortcut: shortcutLabel('findOutput'), separatorBefore: true, run: search },
+    { label: t('命令片段'), icon: SquareTerminal, shortcut: shortcutLabel('snippets'), disabled: !id.value, run: openSnippets },
     ...props.paneActions().map((action, index) => ({ ...action, separatorBefore: index === 0 })),
   ]
 }
@@ -210,7 +211,7 @@ function send(key: string, text: string) {
 function cancelLogin() {
   prompt.value = undefined
   login = {}
-  ended.value = '已取消连接'
+  ended.value = t('已取消连接')
 }
 
 function resume(reply: Login) {
@@ -242,12 +243,12 @@ async function start(automatic = false) {
     pending.value = false
     if (result.offline) {
       login = {}
-      ended.value = result.offline
+      ended.value = message(result.offline)
       if (automatic) schedule()
       return
     }
     if (result.step) {
-      if (automatic) ended.value = '需要重新验证，请手动连接'
+      if (automatic) ended.value = t('需要重新验证，请手动连接')
       else prompt.value = result
       return
     }
@@ -267,7 +268,7 @@ async function start(automatic = false) {
       const { data, disconnected } = await Sessions.Read(key)
       if (disposed || key !== id.value) return
       if (!data) {
-        ended.value = disconnected ? '连接已中断' : '会话已结束'
+        ended.value = disconnected ? t('连接已中断') : t('会话已结束')
         if (disconnected) {
           if (performance.now() - connectedAt >= 30000) reset()
           schedule()
@@ -366,7 +367,7 @@ onUnmounted(() => terminal?.dispose())
 <template>
   <div class="pane" :style="{ backgroundColor: terminalColors.background }" @mousedown.left.self.prevent="focusActivePane">
     <div class="screen" @mousedown.left.self.prevent="focusActivePane">
-      <ActionMenu context label="终端操作" :items="actions">
+      <ActionMenu context :label="t('终端操作')" :items="actions">
         <div
           ref="surface"
           class="surface"
@@ -380,17 +381,17 @@ onUnmounted(() => terminal?.dispose())
     <CommandSnippets :open="!!snippetSession" @close="snippetSession = ''" @insert="insertSnippet" />
     <div v-if="ended || pending" class="ended" role="status">
       <ScrollArea class="reason">
-        <template v-if="pending">正在重新连接…</template>
-        <template v-else-if="seconds">连接已中断，{{ seconds }} 秒后重连</template>
+        <template v-if="pending">{{ t('正在重新连接…') }}</template>
+        <template v-else-if="seconds">{{ t('连接已中断，{0} 秒后重连', seconds) }}</template>
         <template v-else>{{ ended }}</template>
       </ScrollArea>
-      <button v-if="seconds || pending" class="button" @click="stop">取消</button>
+      <button v-if="seconds || pending" class="button" @click="stop">{{ t('取消') }}</button>
       <button v-if="!pending" class="button primary" @click="start()">
         <RotateCw :size="14" />
-        {{ seconds ? '立即重连' : host ? '重新连接' : '重新打开' }}
+        {{ seconds ? t('立即重连') : host ? t('重新连接') : t('重新打开') }}
       </button>
-      <AppTooltip text="关闭会话" side="top">
-        <button class="icon-btn" aria-label="关闭会话" @click="$emit('close')"><X /></button>
+      <AppTooltip :text="t('关闭会话')" side="top">
+        <button class="icon-btn" :aria-label="t('关闭会话')" @click="$emit('close')"><X /></button>
       </AppTooltip>
     </div>
     <SessionLogin

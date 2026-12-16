@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts'
 import type { ITerminalAddon, Terminal } from '@xterm/xterm'
 import { createScrollbar } from '../scrollbar'
 
@@ -8,7 +9,7 @@ export class ScrollbarAddon implements ITerminalAddon {
 
   activate(terminal: Terminal) {
     const root = terminal.element
-    if (!root) throw new Error('请在终端打开后加载滚动条')
+    if (!root) throw new Error(t('请在终端打开后加载滚动条'))
 
     const host = document.createElement('div')
     const spacer = document.createElement('div')

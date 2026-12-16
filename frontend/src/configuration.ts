@@ -1,3 +1,4 @@
+import { languages, parseLanguage, t } from './i18n.ts'
 import type { Host } from './desktop.ts'
 import { themeOptions } from './appearance.ts'
 import { parseBindings } from './shortcuts.ts'
@@ -12,6 +13,7 @@ function preferences(storage: Storage) {
   const theme = storage.getItem('theme')
   const width = Number(storage.getItem('sidebarWidth'))
   return {
+    language: parseLanguage(storage.getItem('language')),
     theme: themeOptions.find((item) => item.value === theme)?.value ?? 'dark',
     sidebar: storage.getItem('sidebar') === 'hidden' ? 'hidden' : 'visible',
     sidebarWidth: width >= minWidth && width <= maxWidth ? width : defaultWidth,
@@ -60,24 +62,25 @@ export function readConfig(text: string): Backup {
   try {
     data = JSON.parse(text.replace(/^\uFEFF/, ''))
   } catch {
-    throw new Error('无法解析 JSON 文件')
+    throw new Error(t('无法解析 JSON 文件'))
   }
-  if (data?.format !== format || data.version !== version) throw new Error('不支持的 Termigo 配置版本')
+  if (data?.format !== format || data.version !== version) throw new Error(t('不支持的 Termigo 配置版本'))
   const { groups, hosts, preferences: prefs } = data
   if (!Array.isArray(hosts) || !hosts.every((item) => item && typeof item.id === 'string') ||
       !Array.isArray(groups) || !groups.every((name) => typeof name === 'string' && name && name === name.trim() &&
-        [...name].length <= 40 && !/\p{Cc}/u.test(name))) throw new Error('配置中的主机或分组无效')
-  if (!prefs || !themeOptions.some((item) => item.value === prefs.theme) ||
+        [...name].length <= 40 && !/\p{Cc}/u.test(name))) throw new Error(t('配置中的主机或分组无效'))
+  if (!prefs || (prefs.language !== undefined && !languages.some((item) => item.value === prefs.language)) ||
+      !themeOptions.some((item) => item.value === prefs.theme) ||
       !['hidden', 'visible'].includes(prefs.sidebar) || typeof prefs.sidebarWidth !== 'number' ||
       prefs.sidebarWidth < minWidth || prefs.sidebarWidth > maxWidth ||
       typeof prefs.rememberConnections !== 'boolean' || typeof prefs.autoReconnect !== 'boolean' ||
       !sameRecord(prefs.terminalAppearance, parseAppearance(JSON.stringify(prefs.terminalAppearance), null)) ||
       !sameRecord(prefs.shortcuts, parseBindings(JSON.stringify(prefs.shortcuts)))) {
-    throw new Error('配置中的偏好设置无效')
+    throw new Error(t('配置中的偏好设置无效'))
   }
   // Never spread file-supplied keys into localStorage.
   const { theme, sidebar, sidebarWidth, autoReconnect, rememberConnections, terminalAppearance, shortcuts } = prefs
-  return { groups, hosts, preferences: { theme, sidebar, sidebarWidth, autoReconnect, rememberConnections, terminalAppearance, shortcuts } }
+  return { groups, hosts, preferences: { language: parseLanguage(prefs.language), theme, sidebar, sidebarWidth, autoReconnect, rememberConnections, terminalAppearance, shortcuts } }
 }
 
 // Stage the small preference writes first. If a quota check or the atomic

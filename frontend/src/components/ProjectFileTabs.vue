@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, nextTick, useTemplateRef } from 'vue'
 import { CircleAlert, FolderOpen, LoaderCircle, X } from 'lucide-vue-next'
 import type { ProjectFile, ProjectFiles } from '../composables/useProjectFiles'
@@ -71,10 +72,10 @@ function retire(el: Element) {
 
 <template>
   <div class="file-tabs">
-    <AppTooltip text="目录列表">
+    <AppTooltip :text="t('目录列表')">
       <button
         class="icon-btn"
-        aria-label="目录列表"
+        :aria-label="t('目录列表')"
         :aria-pressed="!selected"
         :disabled="offline"
         @click="select()"
@@ -86,7 +87,7 @@ function retire(el: Element) {
       ref="list"
       class="strip"
       role="tablist"
-      aria-label="已打开的文件"
+      :aria-label="t('已打开的文件')"
       :style="{ scrollPaddingInline: edge + 'px' }"
       @wheel="onWheel"
       @scroll.passive="updateEdges"
@@ -108,7 +109,7 @@ function retire(el: Element) {
                 role="tab"
                 :aria-selected="selected === file"
                 :aria-label="file.fullPath"
-                :aria-description="file.dirty.value ? '未保存' : undefined"
+                :aria-description="file.dirty.value ? t('未保存') : undefined"
                 :tabindex="(selected ?? tabs[0]) === file ? 0 : -1"
                 @keydown="keydown($event, i)"
                 @click="activate(file)"
@@ -122,10 +123,10 @@ function retire(el: Element) {
                 >
               </button>
             </AppTooltip>
-            <AppTooltip :text="file.dirty.value ? '未保存，关闭文件' : '关闭文件'">
+            <AppTooltip :text="file.dirty.value ? t('未保存，关闭文件') : t('关闭文件')">
               <button
                 class="icon-btn close"
-                :aria-label="'关闭文件 ' + file.fullPath"
+                :aria-label="t('关闭文件 {0}', file.fullPath)"
                 :class="{ dirty: file.dirty.value }"
                 :disabled="file.saving.value"
                 @mousedown.left.prevent

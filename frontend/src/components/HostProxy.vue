@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, shallowRef, useTemplateRef } from 'vue'
 import EndpointFields from './EndpointFields.vue'
 import JumpPicker from './JumpPicker.vue'
@@ -20,10 +21,10 @@ const user = shallowRef(proxy?.user ?? '')
 const endpoint = useTemplateRef('endpoint')
 const issue = shallowRef('')
 const modes = [
-  { label: '直连', value: 'direct' },
+  { get label() { return t('直连') }, value: 'direct' },
   { label: 'HTTP', value: 'http' },
   { label: 'SOCKS5', value: 'socks5' },
-  { label: '跳板机', value: 'jump' },
+  { get label() { return t('跳板机') }, value: 'jump' },
 ]
 
 function select(value: string) {
@@ -67,31 +68,31 @@ defineExpose({ prepare })
 <template>
   <div class="form">
     <div class="field">
-      <span>代理类型</span>
-      <SegmentedControl :model-value="kind" label="代理类型" :items="modes" @update:model-value="select" />
+      <span>{{ t('代理类型') }}</span>
+      <SegmentedControl :model-value="kind" :label="t('代理类型')" :items="modes" @update:model-value="select" />
     </div>
-    <p v-if="kind === 'direct'" class="notice">直接连接目标主机。</p>
+    <p v-if="kind === 'direct'" class="notice">{{ t('直接连接目标主机。') }}</p>
     <template v-if="kind === 'jump'">
-      <p v-if="usedBy" class="notice">「{{ usedBy.name }}」正在使用这台跳板机，暂不支持多级跳转。</p>
-      <p v-else-if="!candidates.length" class="notice">请先在主机库添加可用的跳板机。</p>
+      <p v-if="usedBy" class="notice">{{ t('「{0}」正在使用这台跳板机，暂不支持多级跳转。', usedBy.name) }}</p>
+      <p v-else-if="!candidates.length" class="notice">{{ t('请先在主机库添加可用的跳板机。') }}</p>
       <template v-else
         ><JumpPicker :hosts="candidates" v-model="selected" @update:model-value="issue = ''" />
-        <span v-if="issue === 'jump'" class="warning" role="alert">请选择跳板机</span>
+        <span v-if="issue === 'jump'" class="warning" role="alert">{{ t('请选择跳板机') }}</span>
       </template>
     </template>
     <div v-else-if="kind !== 'direct'" class="fields">
-      <EndpointFields ref="endpoint" label="代理地址" v-model:address="address" v-model:port="port" />
+      <EndpointFields ref="endpoint" :label="t('代理地址')" v-model:address="address" v-model:port="port" />
       <label>
-        代理用户名
+        {{ t('代理用户名') }}
         <input
           v-model.trim="user"
           maxlength="255"
           spellcheck="false"
-          placeholder="无需认证时留空"
+          :placeholder="t('无需认证时留空')"
           :aria-invalid="issue === 'user'"
           @input="issue = ''"
         />
-        <span v-if="issue === 'user'" class="warning" role="alert">请输入有效的代理用户名</span>
+        <span v-if="issue === 'user'" class="warning" role="alert">{{ t('请输入有效的代理用户名') }}</span>
       </label>
     </div>
   </div>

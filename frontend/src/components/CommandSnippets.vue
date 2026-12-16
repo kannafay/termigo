@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { Pencil, Plus, SquareTerminal, Trash2 } from 'lucide-vue-next'
 import { useLocalList } from '../composables/useLocalList'
@@ -52,7 +53,7 @@ function checkPaste(event: ClipboardEvent) {
   const text = event.clipboardData?.getData('text/plain')
   if (text && !validCommand(text)) {
     event.preventDefault()
-    reject('command', '请粘贴单行命令')
+    reject('command', t('请粘贴单行命令'))
   }
 }
 function back() {
@@ -63,10 +64,10 @@ function back() {
 }
 function submit() {
   const item = { name: name.value.trim(), command: command.value }
-  if (!item.name) return reject('name', '请输入片段名称')
+  if (!item.name) return reject('name', t('请输入片段名称'))
   if (entries.value.some((entry) => entry !== editing.value && entry.name === item.name))
-    return reject('name', '片段名称已存在')
-  if (!validCommand(item.command)) return reject('command', '请输入单行命令')
+    return reject('name', t('片段名称已存在'))
+  if (!validCommand(item.command)) return reject('command', t('请输入单行命令'))
   const next = editing.value
     ? entries.value.map((entry) => (entry === editing.value ? item : entry))
     : [item, ...entries.value]
@@ -89,7 +90,7 @@ function remove() {
 <template>
   <AppDialog
     :open="open"
-    :title="editing === undefined ? '命令片段' : editing ? '编辑命令片段' : '新建命令片段'"
+    :title="editing === undefined ? t('命令片段') : editing ? t('编辑命令片段') : t('新建命令片段')"
     :icon="SquareTerminal"
     :error="error"
     @close="emit('close')"
@@ -102,65 +103,65 @@ function remove() {
       @input="issue = ''"
     >
       <label>
-        名称
+        {{ t('名称') }}
         <input
           ref="nameField"
           v-model="name"
           data-autofocus
-          placeholder="片段名称"
+          :placeholder="t('片段名称')"
           :aria-invalid="!!issue && invalid === 'name'"
           :aria-describedby="issue && invalid === 'name' ? issueId : undefined"
         />
       </label>
       <label>
-        命令
+        {{ t('命令') }}
         <input
           ref="commandField"
           v-model="command"
           class="command"
           spellcheck="false"
-          placeholder="输入单行命令"
+          :placeholder="t('输入单行命令')"
           :aria-invalid="!!issue && invalid === 'command'"
           :aria-describedby="issue && invalid === 'command' ? issueId : undefined"
           @paste="checkPaste"
         />
       </label>
       <p v-if="issue" :id="issueId" class="warning" role="alert">{{ issue }}</p>
-      <small v-else>片段以明文保存在本地，请勿填写密码或密钥。</small>
+      <small v-else>{{ t('片段以明文保存在本地，请勿填写密码或密钥。') }}</small>
       <div class="actions">
-        <button type="button" class="button" @click="back">取消</button>
-        <button class="button primary" type="submit">保存</button>
+        <button type="button" class="button" @click="back">{{ t('取消') }}</button>
+        <button class="button primary" type="submit">{{ t('保存') }}</button>
       </div>
     </form>
     <template v-else-if="entries.length">
       <div v-for="item in entries" :key="item.name" class="snippet">
         <AppTooltip :text="item.command" side="right">
-          <button class="insert" :aria-label="'插入 ' + item.name" @click="emit('insert', item.command)">
+          <button class="insert" :aria-label="t('插入 {0}', item.name)" @click="emit('insert', item.command)">
             <span class="truncate">{{ item.name }}</span>
             <code class="truncate">{{ item.command }}</code>
           </button>
         </AppTooltip>
-        <AppTooltip text="编辑">
-          <button class="icon-btn" :aria-label="'编辑 ' + item.name" @click="edit(item)"><Pencil /></button>
+        <AppTooltip :text="t('编辑')">
+          <button class="icon-btn" :aria-label="t('编辑 {0}', item.name)" @click="edit(item)"><Pencil /></button>
         </AppTooltip>
-        <AppTooltip text="删除">
-          <button class="icon-btn remove" :aria-label="'删除 ' + item.name" @click="confirm(item)">
+        <AppTooltip :text="t('删除')">
+          <button class="icon-btn remove" :aria-label="t('删除 {0}', item.name)" @click="confirm(item)">
             <Trash2 />
           </button>
         </AppTooltip>
       </div>
       <div class="actions">
-        <button ref="add" data-autofocus class="button primary" @click="edit(null)"><Plus />新建片段</button>
+        <button ref="add" data-autofocus class="button primary" @click="edit(null)"><Plus />{{ t('新建片段') }}</button>
       </div>
     </template>
-    <button v-else class="button" @click="read">重试</button>
+    <button v-else class="button" @click="read">{{ t('重试') }}</button>
   </AppDialog>
   <ConfirmDialog
     :open="confirming"
     :icon="Trash2"
-    title="删除命令片段"
-    :description="`删除「${removing?.name}」？`"
-    confirm-label="删除"
+    :title="t('删除命令片段')"
+    :description="t('删除「{0}」？', removing?.name)"
+    :confirm-label="t('删除')"
     @close="confirming = false"
     @confirm="remove"
   />

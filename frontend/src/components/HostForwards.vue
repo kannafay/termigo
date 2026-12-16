@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, nextTick, ref, shallowRef, useId, useTemplateRef } from 'vue'
 import { ArrowRight, Plus, Trash2 } from 'lucide-vue-next'
 import { validHostAddress } from '../composables/useHosts'
@@ -9,8 +10,8 @@ import SegmentedControl from './ui/SegmentedControl.vue'
 
 const props = defineProps<{ initial?: Forward[] | null }>()
 const directions = [
-  { value: 'local', label: '本地转发' },
-  { value: 'remote', label: '远程转发' },
+  { value: 'local', get label() { return t('本地转发') } },
+  { value: 'remote', get label() { return t('远程转发') } },
 ]
 const form = useTemplateRef('form')
 const errorId = useId()
@@ -63,12 +64,12 @@ function prepare() {
   const next: Forward[] = []
   const used = new Set<string>()
   for (const { key, direction, listenPort, address, port, enabled } of rows.value) {
-    if (!validPort(listenPort)) return reject(key, 'listenPort', '监听端口须在 1 到 65535 之间')
+    if (!validPort(listenPort)) return reject(key, 'listenPort', t('监听端口须在 1 到 65535 之间'))
     const endpoint = direction + ':' + listenPort
-    if (enabled && used.has(endpoint)) return reject(key, 'listenPort', '同一侧的监听端口不能重复')
+    if (enabled && used.has(endpoint)) return reject(key, 'listenPort', t('同一侧的监听端口不能重复'))
     if (enabled) used.add(endpoint)
-    if (!validHostAddress(address)) return reject(key, 'address', '请输入有效的目标 IP 地址或域名')
-    if (!validPort(port)) return reject(key, 'port', '目标端口须在 1 到 65535 之间')
+    if (!validHostAddress(address)) return reject(key, 'address', t('请输入有效的目标 IP 地址或域名'))
+    if (!validPort(port)) return reject(key, 'port', t('目标端口须在 1 到 65535 之间'))
     next.push({ direction, listenPort, address, port, disabled: !enabled })
   }
   return next
@@ -81,28 +82,28 @@ defineExpose({ prepare })
     <fieldset
       v-for="(rule, index) in rows"
       :key="rule.key"
-      :aria-label="'转发规则 ' + (index + 1)"
+      :aria-label="t('转发规则 {0}', index + 1)"
       @input="issue = undefined"
     >
       <div class="controls">
         <SegmentedControl
           v-model="rule.direction"
-          label="转发方向"
+          :label="t('转发方向')"
           :items="directions"
           @update:model-value="issue = undefined"
         />
-        <AppTooltip :text="rule.enabled ? '停用规则' : '启用规则'">
-          <AppSwitch v-model="rule.enabled" aria-label="启用规则" @update:model-value="issue = undefined" />
+        <AppTooltip :text="rule.enabled ? t('停用规则') : t('启用规则')">
+          <AppSwitch v-model="rule.enabled" :aria-label="t('启用规则')" @update:model-value="issue = undefined" />
         </AppTooltip>
-        <AppTooltip text="删除规则">
-          <button type="button" class="icon-btn remove" aria-label="删除规则" @click="remove(index)">
+        <AppTooltip :text="t('删除规则')">
+          <button type="button" class="icon-btn remove" :aria-label="t('删除规则')" @click="remove(index)">
             <Trash2 />
           </button>
         </AppTooltip>
       </div>
       <div class="endpoints">
         <label>
-          {{ rule.direction === 'local' ? '本地端口' : '远程端口' }}
+          {{ rule.direction === 'local' ? t('本地端口') : t('远程端口') }}
           <input
             v-model.number="rule.listenPort"
             name="listenPort"
@@ -116,18 +117,18 @@ defineExpose({ prepare })
         </label>
         <ArrowRight :size="15" aria-hidden="true" />
         <label>
-          {{ rule.direction === 'local' ? '远程地址' : '本地地址' }}
+          {{ rule.direction === 'local' ? t('远程地址') : t('本地地址') }}
           <input
             v-model.trim="rule.address"
             spellcheck="false"
             maxlength="253"
             required
-            placeholder="IP 地址或域名"
+            :placeholder="t('IP 地址或域名')"
             v-bind="errorAttrs(rule.key, 'address')"
           />
         </label>
         <label>
-          目标端口
+          {{ t('目标端口') }}
           <input
             v-model.number="rule.port"
             type="number"
@@ -141,10 +142,10 @@ defineExpose({ prepare })
       </div>
       <p v-if="issue?.key === rule.key" :id="errorId" role="alert" class="warning">{{ issue.text }}</p>
     </fieldset>
-    <p v-if="hasRemote" class="notice">远程转发允许服务器访问本地目标。实际监听范围由服务器决定。</p>
+    <p v-if="hasRemote" class="notice">{{ t('远程转发允许服务器访问本地目标。实际监听范围由服务器决定。') }}</p>
     <div :class="{ empty: !rows.length }">
-      <p v-if="!rows.length">暂无转发规则</p>
-      <button type="button" class="text-action add" @click="add"><Plus />添加规则</button>
+      <p v-if="!rows.length">{{ t('暂无转发规则') }}</p>
+      <button type="button" class="text-action add" @click="add"><Plus />{{ t('添加规则') }}</button>
     </div>
   </div>
 </template>

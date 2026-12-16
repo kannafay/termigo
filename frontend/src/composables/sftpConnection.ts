@@ -1,3 +1,5 @@
+import { t } from '../i18n.ts'
+import { message } from '../errors.ts'
 import { shallowRef } from 'vue'
 import type { Directory, Host, Login, OpenResult, Sessions } from '../desktop'
 
@@ -37,7 +39,7 @@ export function createSftpConnection(api: Transport, host: Host) {
   function cancel() {
     login = {}
     prompt.value = undefined
-    failure.value = '已取消连接'
+    failure.value = t('已取消连接')
   }
 
   async function connect(reply: Login = {}) {
@@ -59,20 +61,20 @@ export function createSftpConnection(api: Transport, host: Host) {
       }
       login = {}
       if (!result.id) {
-        failure.value = result.offline || '无法连接 SFTP'
+        failure.value = result.offline ? message(result.offline) : t('无法连接 SFTP')
         return
       }
       id.value = result.id
       try {
         await api.WaitSFTP(result.id)
-        failure.value = 'SFTP 连接已断开'
+        failure.value = t('SFTP 连接已断开')
       } finally {
         if (owners) void api.Close(result.id)
         id.value = ''
       }
     } catch (e) {
       login = {}
-      if (owners) failure.value = e instanceof Error ? e.message : String(e)
+      if (owners) failure.value = message(e)
     } finally {
       opening = undefined
     }

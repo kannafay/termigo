@@ -1,3 +1,5 @@
+import { t } from '../i18n.ts'
+import { message } from '../errors.ts'
 import {
   computed,
   onScopeDispose,
@@ -70,7 +72,7 @@ function projectServer(api: ToolAPI, session: string, root: string, name: string
   }
   function fail(reason: unknown) {
     if (stopped) return
-    error.value = reason instanceof Error ? reason.message : String(reason)
+    error.value = message(reason)
     stop()
   }
 
@@ -180,7 +182,7 @@ function projectServer(api: ToolAPI, session: string, root: string, name: string
         const path = projectPath(root, target?.targetUri ?? target?.uri)
         const start = target?.targetSelectionRange?.start ?? target?.range?.start
         if (!path || !isPosition(start)) {
-          notice.value = target && !path ? '定义在当前项目之外' : '未找到定义'
+          notice.value = target && !path ? t('定义在当前项目之外') : t('未找到定义')
           return
         }
         notice.value = ''
@@ -213,9 +215,9 @@ export function useProjectLanguage(root: string, session: () => string, files: P
     files.selected.value ? current.value?.editor(files.selected.value) : undefined,
   )
   const label = computed(() => {
-    if (busy.value) return '取消启动语言服务'
-    if (enabled.value) return '停止语言服务'
-    return current.value ? '重试语言服务' : '启动语言服务'
+    if (busy.value) return t('取消启动语言服务')
+    if (enabled.value) return t('停止语言服务')
+    return current.value ? t('重试语言服务') : t('启动语言服务')
   })
 
   function remove(key: string) {

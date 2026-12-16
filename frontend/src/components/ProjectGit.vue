@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { ariaShortcuts, shortcutHint } from '../shortcuts'
 import { computed, shallowRef, watch } from 'vue'
 import {
@@ -73,13 +74,13 @@ const branch = computed(() => {
   return s.branch === '(detached)' ? 'HEAD · ' + s.head.slice(0, 8) : s.branch
 })
 const prompt = computed(() => {
-  const drafts = files.dirty.value ? '未保存的草稿不会包含在提交中。' : ''
-  return '将 ' + staged.value + ' 个已暂存文件提交到 ' + branch.value + '。' + drafts
+  const drafts = files.dirty.value ? t('未保存的草稿不会包含在提交中。') : ''
+  return t('将 {0} 个已暂存文件提交到 {1}。{2}', staged.value, branch.value, drafts)
 })
-const labels: Record<string, string> = { M: '已修改', A: '新增', D: '已删除', T: '类型变更', '?': '未跟踪' }
+const labels: Record<string, string> = { get M() { return t('已修改') }, get A() { return t('新增') }, get D() { return t('已删除') }, get T() { return t('类型变更') }, get '?'() { return t('未跟踪') } }
 function action(row: GitRow) {
-  if (row.staged) return '取消暂存'
-  return dirty(row) ? '请先保存草稿' : '暂存更改'
+  if (row.staged) return t('取消暂存')
+  return dirty(row) ? t('请先保存草稿') : t('暂存更改')
 }
 function reload() {
   notice.value = ''
@@ -97,7 +98,7 @@ function openFile(row: GitRow) {
   <AppTooltip v-if="session" :text="shortcutHint('git')">
     <button
       class="icon-btn"
-      aria-label="源代码管理"
+      :aria-label="t('源代码管理')"
       :aria-keyshortcuts="ariaShortcuts('git')"
       :disabled="files.saving.value"
       @click="show"
@@ -105,7 +106,7 @@ function openFile(row: GitRow) {
       <GitFork />
     </button>
   </AppTooltip>
-  <AppDialog :open="visible" title="源代码管理" :icon="GitFork" :width="886" :busy="writing" @close="close">
+  <AppDialog :open="visible" :title="t('源代码管理')" :icon="GitFork" :width="886" :busy="writing" @close="close">
     <div class="repository">
       <div class="branchbar">
         <GitBranch :size="16" />
@@ -114,22 +115,22 @@ function openFile(row: GitRow) {
         </AppTooltip>
         <template v-if="status?.upstream">
           <bdi class="upstream truncate">{{ status.upstream }}</bdi>
-          <span v-if="status.ahead" class="distance" :aria-label="'领先 ' + status.ahead + ' 次提交'"
+          <span v-if="status.ahead" class="distance" :aria-label="t('领先 {0} 次提交', status.ahead)"
             ><ArrowUp :size="13" />{{ status.ahead }}</span
           >
-          <span v-if="status.behind" class="distance" :aria-label="'落后 ' + status.behind + ' 次提交'"
+          <span v-if="status.behind" class="distance" :aria-label="t('落后 {0} 次提交', status.behind)"
             ><ArrowDown :size="13" />{{ status.behind }}</span
           >
         </template>
         <span v-if="notice" role="status" class="success"><Check :size="14" />{{ notice }}</span>
-        <AppTooltip text="刷新 Git 状态">
-          <button class="icon-btn" aria-label="刷新 Git 状态" :disabled="busy" @click="reload">
+        <AppTooltip :text="t('刷新 Git 状态')">
+          <button class="icon-btn" :aria-label="t('刷新 Git 状态')" :disabled="busy" @click="reload">
             <RefreshCw :class="{ spinning: loading }" />
           </button>
         </AppTooltip>
       </div>
       <div v-if="status?.files?.length" class="changes">
-        <ScrollArea class="file-list" aria-label="Git 文件变更" fade>
+        <ScrollArea class="file-list" :aria-label="t('Git 文件变更')" fade>
           <div>
             <template v-for="group in groups" :key="group.title">
               <section v-if="group.rows.length" :aria-label="group.title">
@@ -142,7 +143,7 @@ function openFile(row: GitRow) {
                   class="file"
                   :class="{ current: selected === row }"
                 >
-                  <AppTooltip :text="row.path + '\n' + (labels[row.code] ?? '合并冲突')" side="right">
+                  <AppTooltip :text="row.path + '\n' + (labels[row.code] ?? t('合并冲突'))" side="right">
                     <button
                       class="file-path"
                       :aria-label="group.title + ' ' + row.path"
@@ -152,7 +153,7 @@ function openFile(row: GitRow) {
                     >
                       <component :is="projectFileIcon(row.path)" :size="15" />
                       <bdi class="truncate">{{ row.path }}</bdi>
-                      <span v-if="dirty(row)" class="unsaved" aria-label="未保存"></span>
+                      <span v-if="dirty(row)" class="unsaved" :aria-label="t('未保存')"></span>
                       <span
                         class="code"
                         :class="{
@@ -176,7 +177,7 @@ function openFile(row: GitRow) {
                   </AppTooltip>
                 </div>
                 <button v-if="group.rows.length > limit" class="link more" @click="limit += 80">
-                  显示更多
+                  {{ t('显示更多') }}
                 </button>
               </section>
             </template>
@@ -187,40 +188,40 @@ function openFile(row: GitRow) {
             <AppTooltip :text="selected.path"
               ><bdi class="truncate">{{ selected.path }}</bdi></AppTooltip
             >
-            <span>{{ selected.conflict ? '合并冲突' : selected.staged ? '已暂存' : '工作区' }}</span>
-            <AppTooltip v-if="selected.code !== 'D' && !selected.path.endsWith('/')" text="在编辑器打开">
-              <button class="icon-btn" aria-label="在编辑器打开" :disabled="busy" @click="openFile(selected)">
+            <span>{{ selected.conflict ? t('合并冲突') : selected.staged ? t('已暂存') : t('工作区') }}</span>
+            <AppTooltip v-if="selected.code !== 'D' && !selected.path.endsWith('/')" :text="t('在编辑器打开')">
+              <button class="icon-btn" :aria-label="t('在编辑器打开')" :disabled="busy" @click="openFile(selected)">
                 <SquarePen />
               </button>
             </AppTooltip>
           </header>
           <p v-if="patchError" class="center warning" role="alert">{{ patchError }}</p>
           <ProjectGitDiff v-else-if="patch" :patch="patch" />
-          <p v-else class="center">{{ loading ? '正在读取差异…' : '没有可显示的文本差异' }}</p>
+          <p v-else class="center">{{ loading ? t('正在读取差异…') : t('没有可显示的文本差异') }}</p>
         </div>
       </div>
       <div v-else-if="!error" class="center empty" role="status">
-        <template v-if="status"><CircleCheck :size="26" />工作区干净</template>
-        <template v-else>正在读取 Git 状态…</template>
+        <template v-if="status"><CircleCheck :size="26" />{{ t('工作区干净') }}</template>
+        <template v-else>{{ t('正在读取 Git 状态…') }}</template>
       </div>
       <p v-if="error" class="warning" role="alert" tabindex="-1">{{ error }}</p>
-      <p v-else-if="conflicts" class="warning">请在终端解决合并冲突后刷新。</p>
+      <p v-else-if="conflicts" class="warning">{{ t('请在终端解决合并冲突后刷新。') }}</p>
       <p v-else-if="files.dirty.value && status" class="draft">
-        Git 只读取已保存的内容，未保存的草稿保留在编辑器中。
+        {{ t('Git 只读取已保存的内容，未保存的草稿保留在编辑器中。') }}
       </p>
     </div>
     <template #actions v-if="status">
       <form class="form commit" @submit.prevent="canCommit && (confirmation = true)">
         <input
           v-model="message"
-          aria-label="提交说明"
+          :aria-label="t('提交说明')"
           maxlength="1024"
-          placeholder="提交说明"
+          :placeholder="t('提交说明')"
           :disabled="writing"
           autocomplete="off"
         />
         <button class="button primary" type="submit" :disabled="!canCommit">
-          <GitCommitHorizontal :size="17" />提交{{ staged ? ' (' + staged + ')' : '' }}
+          <GitCommitHorizontal :size="17" />{{ t('提交{0}', staged ? ' (' + staged + ')' : '') }}
         </button>
       </form>
     </template>
@@ -228,9 +229,9 @@ function openFile(row: GitRow) {
   <ConfirmDialog
     :open="confirmation"
     :icon="GitCommitHorizontal"
-    title="确认提交"
+    :title="t('确认提交')"
     :description="prompt"
-    confirm-label="提交"
+    :confirm-label="t('提交')"
     primary
     @close="confirmation = false"
     @confirm="write()"

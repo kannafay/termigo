@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts'
 import { editorTool, projectSource, type ToolAPI } from './tool.ts'
 
 export type Adapter = 'dlv' | 'debugpy'
@@ -96,7 +97,7 @@ export function debugClient(
       if (!request) return
       const detail = msg.body?.error?.format || msg.message
       request.finish(
-        msg.success ? undefined : Error(typeof detail === 'string' ? detail : '调试请求失败'),
+        msg.success ? undefined : Error(typeof detail === 'string' ? detail : t('调试请求失败')),
         msg.body,
       )
     } else if (msg?.type === 'event') {
@@ -115,10 +116,10 @@ export function debugClient(
   }
 
   function request<T = void>(command: string, args: object = {}, timeout = 10000): Promise<T> {
-    if (!connected || closed) return Promise.reject(Error('调试已结束'))
+    if (!connected || closed) return Promise.reject(Error(t('调试已结束')))
     const id = ++seq
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => finish(Error('调试请求超时 · ' + command)), timeout)
+      const timer = setTimeout(() => finish(Error(t('调试请求超时 · {0}', command))), timeout)
       function finish(error?: Error, value?: unknown) {
         clearTimeout(timer)
         pending.delete(id)
@@ -148,7 +149,7 @@ export function debugClient(
     if (closed || stopping) return
     // debugpy waits for configurationDone before it answers launch. Handle
     // initialized events independently from request completion.
-    startup = setTimeout(() => fail(Error('调试器启动超时')), 60000)
+    startup = setTimeout(() => fail(Error(t('调试器启动超时'))), 60000)
     await request('launch', launchOptions(root, target), 60000)
   }
 
@@ -156,7 +157,7 @@ export function debugClient(
     if (closed) return
     closed = true
     clearTimeout(startup)
-    for (const req of pending.values()) req.finish(Error('调试已结束'))
+    for (const req of pending.values()) req.finish(Error(t('调试已结束')))
     tool.close()
   }
   async function stop() {

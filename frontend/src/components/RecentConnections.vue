@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, shallowRef, useTemplateRef, watch } from 'vue'
+import { language, t } from '../i18n.ts'
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { History, Trash2, X } from 'lucide-vue-next'
 import type { Host } from '../desktop'
 import { formatTarget } from '../composables/useHosts'
@@ -15,13 +16,13 @@ const { rows, enabled, setEnabled, error, clear, remove } = props.recent
 const confirming = shallowRef(false)
 const list = useTemplateRef('list')
 const quick = useTemplateRef('quick')
-const date = new Intl.DateTimeFormat('zh-CN', {
+const date = computed(() => new Intl.DateTimeFormat(language.value, {
   month: '2-digit',
   day: '2-digit',
   hour: '2-digit',
   minute: '2-digit',
   hour12: false,
-})
+}))
 
 watch(
   () => props.open,
@@ -42,31 +43,31 @@ function clearAll() {
 </script>
 
 <template>
-  <AppDialog :open="open" :icon="History" title="最近连接" :error="error" @close="emit('close')">
+  <AppDialog :open="open" :icon="History" :title="t('最近连接')" :error="error" @close="emit('close')">
     <div class="toolbar">
-      <AppSwitch :model-value="enabled" aria-label="记录最近连接" @update:model-value="setEnabled" />
-      记录最近连接
+      <AppSwitch :model-value="enabled" :aria-label="t('记录最近连接')" @update:model-value="setEnabled" />
+      {{ t('记录最近连接') }}
       <button v-if="rows.length || error" class="text-action clear" @click="confirming = true">
-        <Trash2 :size="14" />清空记录
+        <Trash2 :size="14" />{{ t('清空记录') }}
       </button>
     </div>
     <div v-if="rows.length" ref="list">
       <div v-for="({ key, host, at }, index) in rows" :key="key" class="entry">
         <template v-if="host">
           <AppTooltip
-            :text="[host.name, formatTarget(host), new Date(at).toLocaleString('zh-CN')].join('\n')"
+            :text="[host.name, formatTarget(host), new Date(at).toLocaleString(language)].join('\n')"
             side="right"
           >
-            <button class="reopen" :aria-label="'连接 ' + formatTarget(host)" @click="emit('connect', host)">
+            <button class="reopen" :aria-label="t('连接 {0}', formatTarget(host))" @click="emit('connect', host)">
               <span class="truncate">{{ host.id ? host.name : formatTarget(host, false) }}</span>
               <span v-if="host.id" class="truncate endpoint">{{ formatTarget(host, false) }}</span>
               <time :datetime="new Date(at).toISOString()">{{ date.format(at) }}</time>
             </button>
           </AppTooltip>
         </template>
-        <span v-else class="reopen">主机不可用</span>
-        <AppTooltip text="移除记录">
-          <button class="icon-btn" :aria-label="'移除记录 ' + (host?.name ?? '')" @click="forget(key, index)">
+        <span v-else class="reopen">{{ t('主机不可用') }}</span>
+        <AppTooltip :text="t('移除记录')">
+          <button class="icon-btn" :aria-label="t('移除记录 {0}', host?.name ?? '')" @click="forget(key, index)">
             <X :size="14" />
           </button>
         </AppTooltip>
@@ -74,16 +75,16 @@ function clearAll() {
     </div>
     <div v-else-if="!error" class="empty">
       <History :size="26" aria-hidden="true" />
-      <p role="status">{{ enabled ? '暂无最近连接' : '已暂停记录' }}</p>
-      <button ref="quick" class="link" @click="emit('quick')">快速连接</button>
+      <p role="status">{{ enabled ? t('暂无最近连接') : t('已暂停记录') }}</p>
+      <button ref="quick" class="link" @click="emit('quick')">{{ t('快速连接') }}</button>
     </div>
   </AppDialog>
   <ConfirmDialog
     :open="confirming"
-    title="清空最近连接"
+    :title="t('清空最近连接')"
     :icon="Trash2"
-    description="清空本地连接记录？已保存的主机和运行中的会话将保留。"
-    confirm-label="清空"
+    :description="t('清空本地连接记录？已保存的主机和运行中的会话将保留。')"
+    :confirm-label="t('清空')"
     @close="confirming = false"
     @confirm="clearAll"
   />

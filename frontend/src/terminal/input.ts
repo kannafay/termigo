@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts'
 import type { Clipboard } from '@wailsio/runtime'
 import type { IBufferRange, Terminal } from '@xterm/xterm'
 import { matchShortcut } from '../shortcuts.ts'
@@ -61,7 +62,7 @@ export function bindTerminalInput(
   function copy() {
     const selection = terminal.getSelection()
     if (!selection.trim()) return
-    queue = queue.then(() => clipboard.SetText(selection)).catch(() => warn('无法复制到剪贴板'))
+    queue = queue.then(() => clipboard.SetText(selection)).catch(() => warn(t('无法复制到剪贴板')))
   }
 
   function selectAll() {
@@ -83,7 +84,7 @@ export function bindTerminalInput(
           pasting = false
         }
       })
-      .catch(() => warn('无法读取剪贴板'))
+      .catch(() => warn(t('无法读取剪贴板')))
   }
 
   terminal.attachCustomKeyEventHandler((event) => {

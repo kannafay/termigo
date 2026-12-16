@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n.ts'
 import { computed, shallowRef, useId, type Component } from 'vue'
 import { Check, ChevronDown, Layers, Plus } from 'lucide-vue-next'
 import {
@@ -52,8 +53,8 @@ const selected = computed(() => (custom.value ? '' : draft.value || null))
           :maxlength="maxlength"
           spellcheck="false"
         />
-        <AppTooltip :text="'选择' + label" :disabled="open">
-          <ComboboxTrigger class="arrow icon-btn" type="button" :aria-label="'选择' + label">
+        <AppTooltip :text="t('选择{0}', label)" :disabled="open">
+          <ComboboxTrigger class="arrow icon-btn" type="button" :aria-label="t('选择{0}', label)">
             <ChevronDown aria-hidden="true" />
           </ComboboxTrigger>
         </AppTooltip>
@@ -98,7 +99,7 @@ const selected = computed(() => (custom.value ? '' : draft.value || null))
               :text-value="value"
             >
               <Plus :size="15" aria-hidden="true" />
-              <span class="name">{{ customLabel ?? '新建' }}「{{ draft }}」</span>
+              <span class="name">{{ customLabel ?? t('新建') }}「{{ draft }}」</span>
             </ComboboxItem>
           </ScrollArea>
         </ComboboxContent>

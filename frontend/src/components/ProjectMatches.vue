@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
 import { ChevronRight } from 'lucide-vue-next'
 import { projectFileIcon } from './projectFileIcon'
@@ -33,15 +34,15 @@ const groups = computed(() => {
 </script>
 
 <template>
-  <ScrollArea class="matches" aria-label="项目搜索结果" fade>
+  <ScrollArea class="matches" :aria-label="t('项目搜索结果')" fade>
     <section v-for="{ file, hits } in groups.rows" :key="file.relative">
       <header>
         <component :is="projectFileIcon(file.name)" :size="15" />
         <AppTooltip :text="file.relative">
           <bdi class="truncate">{{ file.relative }}</bdi>
         </AppTooltip>
-        <span v-if="file.draft">草稿</span>
-        <span v-if="file.readOnly">只读</span>
+        <span v-if="file.draft">{{ t('草稿') }}</span>
+        <span v-if="file.readOnly">{{ t('只读') }}</span>
         <span class="count">{{ file.matches.length }}</span>
       </header>
       <div v-for="hit in hits" :key="hit.offset" class="row">
@@ -49,12 +50,12 @@ const groups = computed(() => {
           v-if="replacing"
           :disabled="!!file.readOnly || hit.value === replacement"
           :model-value="included(file, hit)"
-          :aria-label="'选择 ' + file.relative + ' 第 ' + hit.line + ' 行第 ' + hit.column + ' 列'"
+          :aria-label="t('选择 {0} 第 {1} 行第 {2} 列', file.relative, hit.line, hit.column)"
           @update:model-value="$emit('toggle', hit, $event)"
         />
         <button
           class="match"
-          :aria-label="file.relative + ' 第 ' + hit.line + ' 行第 ' + hit.column + ' 列'"
+          :aria-label="t('{0} 第 {1} 行第 {2} 列', file.relative, hit.line, hit.column)"
           @click="$emit('open', file, hit)"
         >
           <span class="line">{{ hit.line }}</span>
@@ -69,7 +70,7 @@ const groups = computed(() => {
         </button>
       </div>
     </section>
-    <button v-if="groups.more" class="link more" @click="limit += 80">显示更多</button>
+    <button v-if="groups.more" class="link more" @click="limit += 80">{{ t('显示更多') }}</button>
   </ScrollArea>
 </template>
 

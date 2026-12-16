@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
+import { message as statusText } from '../errors.ts'
 import { matchShortcut, shortcutHint } from '../shortcuts'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { Clipboard } from '@wailsio/runtime'
@@ -25,7 +27,7 @@ const { source, draft, error, reportError, loading, saving, dirty, connected, ca
     () => props.session,
     (file) => emit('saved', file),
   )
-const notice = computed(() => (!connected.value ? 'SFTP 连接已断开' : error.value || source.value?.readOnly))
+const notice = computed(() => (!connected.value ? t('SFTP 连接已断开') : error.value || statusText(source.value?.readOnly || '')))
 function request(action: 'close' | 'reload') {
   if (saving.value || confirm.value) return
   if (dirty.value) confirm.value = action
@@ -67,7 +69,7 @@ watch(loading, async (pending) => {
   <AppDialog
     :open="!!target"
     wide
-    title="编辑远程文件"
+    :title="t('编辑远程文件')"
     :icon="FilePenLine"
     :busy="saving"
     @close="request('close')"
@@ -77,15 +79,15 @@ watch(loading, async (pending) => {
         <AppTooltip :text="path"
           ><bdi class="truncate">{{ path }}</bdi></AppTooltip
         >
-        <AppTooltip v-if="source" :text="copied ? '已复制' : '复制全文'" side="top">
-          <button class="icon-btn" aria-label="复制全文" @click="copy">
+        <AppTooltip v-if="source" :text="copied ? t('已复制') : t('复制全文')" side="top">
+          <button class="icon-btn" :aria-label="t('复制全文')" @click="copy">
             <component :is="copied ? Check : Copy" :size="15" />
           </button>
         </AppTooltip>
-        <AppTooltip text="重新加载" side="top">
+        <AppTooltip :text="t('重新加载')" side="top">
           <button
             class="icon-btn"
-            aria-label="重新加载"
+            :aria-label="t('重新加载')"
             :disabled="loading || saving || !connected"
             @click="request('reload')"
           >
@@ -101,28 +103,28 @@ watch(loading, async (pending) => {
         :name="target.name"
         :read-only="!!source.readOnly || loading || saving"
       />
-      <p v-else-if="loading" role="status">正在读取…</p>
+      <p v-else-if="loading" role="status">{{ t('正在读取…') }}</p>
       <p v-if="notice" class="warning" role="alert">{{ notice }}</p>
       <div class="actions">
         <span v-if="source" class="details">
-          UTF-8{{ source.bom ? ' BOM' : '' }} · {{ source.ending }}
-          <span v-if="dirty" class="dirty">未保存</span>
+          UTF-8{{ source.bom ? ' BOM' : '' }} · {{ statusText(source.ending || '') }}
+          <span v-if="dirty" class="dirty">{{ t('未保存') }}</span>
         </span>
-        <button class="button" :disabled="saving" @click="request('close')">关闭</button>
-        <AppTooltip v-if="source && !source.readOnly" :text="shortcutHint('save', '保存')" side="top">
+        <button class="button" :disabled="saving" @click="request('close')">{{ t('关闭') }}</button>
+        <AppTooltip v-if="source && !source.readOnly" :text="shortcutHint('save', t('保存'))" side="top">
           <button class="button primary" :disabled="!canSave" @click="save">
-            {{ saving ? '保存中…' : '保存' }}
+            {{ saving ? t('保存中…') : t('保存') }}
           </button>
         </AppTooltip>
       </div>
     </div>
     <ConfirmDialog
       :open="!!confirm"
-      title="放弃未保存的修改？"
+      :title="t('放弃未保存的修改？')"
       :description="
-        confirm === 'reload' ? '将用远程版本替换当前草稿。' : '关闭后将丢失对「' + target?.name + '」的修改。'
+        confirm === 'reload' ? t('将用远程版本替换当前草稿。') : t('关闭后将丢失对「{0}」的修改。', target?.name)
       "
-      :confirm-label="confirm === 'reload' ? '放弃并重新加载' : '放弃修改'"
+      :confirm-label="confirm === 'reload' ? t('放弃并重新加载') : t('放弃修改')"
       @close="confirm = undefined"
       @confirm="discard"
     />

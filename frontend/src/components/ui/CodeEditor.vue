@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n.ts'
 import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import type { DebugMarks } from '../../editor/debugMonaco'
 import type { EditorLanguage } from '../../editor/lsp'
@@ -63,7 +64,7 @@ async function open() {
     focus()
     reveal()
   } catch (e) {
-    console.error('无法加载代码编辑器', e)
+    console.error(t('无法加载代码编辑器'), e)
     state.value = 'error'
   }
 }
@@ -95,10 +96,10 @@ defineExpose({ focus, replace, toggleBreakpoint: () => editor?.debug.toggle() })
   <div class="code-editor">
     <div ref="host" class="surface"></div>
     <div ref="scroll" class="bars" aria-hidden="true"></div>
-    <span v-if="state === 'loading'" role="status">正在加载编辑器…</span>
+    <span v-if="state === 'loading'" role="status">{{ t('正在加载编辑器…') }}</span>
     <div v-else-if="state === 'error'" role="alert">
-      无法加载编辑器
-      <button class="link" @click="open">重试</button>
+      {{ t('无法加载编辑器') }}
+      <button class="link" @click="open">{{ t('重试') }}</button>
     </div>
   </div>
 </template>

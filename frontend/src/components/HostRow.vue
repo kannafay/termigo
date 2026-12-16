@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed } from 'vue'
 import { FolderCode, FolderInput, FolderOpen, Pencil, Server, Star, Trash2 } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
@@ -17,17 +18,17 @@ const emit = defineEmits<{
   remove: []
 }>()
 const actions = computed(() => [
-  { label: '打开 SFTP', icon: FolderOpen, run: () => emit('files') },
-  { label: '打开远程项目', icon: FolderCode, run: () => emit('project') },
-  { label: '编辑主机', icon: Pencil, separatorBefore: true, run: () => emit('edit') },
-  { label: '移动到分组', icon: FolderInput, run: () => emit('move') },
-  { label: host.favorite ? '取消收藏' : '收藏主机', icon: Star, run: () => emit('favorite') },
-  { label: '删除主机', icon: Trash2, danger: true, separatorBefore: true, run: () => emit('remove') },
+  { label: t('打开 SFTP'), icon: FolderOpen, run: () => emit('files') },
+  { label: t('打开远程项目'), icon: FolderCode, run: () => emit('project') },
+  { label: t('编辑主机'), icon: Pencil, separatorBefore: true, run: () => emit('edit') },
+  { label: t('移动到分组'), icon: FolderInput, run: () => emit('move') },
+  { label: host.favorite ? t('取消收藏') : t('收藏主机'), icon: Star, run: () => emit('favorite') },
+  { label: t('删除主机'), icon: Trash2, danger: true, separatorBefore: true, run: () => emit('remove') },
 ])
 </script>
 
 <template>
-  <ActionMenu v-slot="{ open }" context :label="host.name + ' 主机操作'" :items="actions">
+  <ActionMenu v-slot="{ open }" context :label="t('{0} 主机操作', host.name)" :items="actions">
     <div class="host">
       <AppTooltip
         :text="[host.name, host.group, formatTarget(host)].filter(Boolean).join('\n')"
@@ -38,7 +39,7 @@ const actions = computed(() => [
         <button
           class="open-host"
           :aria-current="selected || undefined"
-          :aria-label="'连接 ' + host.name + ' ' + formatTarget(host)"
+          :aria-label="t('连接 {0} {1}', host.name, formatTarget(host))"
           @click="emit('connect')"
         >
           <span class="server"><Server :size="16" /></span>
@@ -50,7 +51,7 @@ const actions = computed(() => [
         </button>
       </AppTooltip>
       <div class="more">
-        <ActionMenu :label="host.name + ' 更多操作'" tooltip="更多操作" :items="actions" />
+        <ActionMenu :label="t('{0} 更多操作', host.name)" :tooltip="t('更多操作')" :items="actions" />
       </div>
     </div>
   </ActionMenu>

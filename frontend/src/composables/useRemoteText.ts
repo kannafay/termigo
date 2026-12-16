@@ -1,3 +1,5 @@
+import { t } from '../i18n.ts'
+import { message } from '../errors.ts'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import type { TextDocument, TextEdit } from '../desktop'
 
@@ -34,7 +36,7 @@ export function useRemoteText(
   let disposed = false
 
   function reportError(e: unknown) {
-    localError.value = e instanceof Error ? e.message : String(e)
+    localError.value = message(e)
   }
 
   function clearErrors() {
@@ -92,11 +94,11 @@ export function useRemoteText(
         source.value = { ...doc, text, revision }
         onSaved(file)
       } catch (e) {
-        if (!disposed && file === target()) saveError.value = e instanceof Error ? e.message : String(e)
+        if (!disposed && file === target()) saveError.value = message(e)
       } finally {
         if (!dirty.value) saveError.value = ''
         else if (!disposed && keepOnReconnect && (file !== target() || !connected.value)) {
-          saveError.value = '保存时连接已中断，请核对远程版本后重试'
+          saveError.value = t('保存时连接已中断，请核对远程版本后重试')
         }
         saving.value = false
       }

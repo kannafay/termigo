@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { matchShortcut } from '../shortcuts'
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { CaseSensitive, ChevronDown, ChevronUp, Search, X } from 'lucide-vue-next'
@@ -22,7 +23,7 @@ const results = shallowRef({ resultIndex: -1, resultCount: 0 })
 const count = computed(() => {
   if (!query.value) return ''
   const { resultIndex, resultCount } = results.value
-  if (!resultCount) return '无结果'
+  if (!resultCount) return t('无结果')
   const total = resultCount >= limit ? `${limit}+` : resultCount
   return resultIndex < 0 ? total : `${resultIndex + 1} / ${total}`
 })
@@ -98,7 +99,7 @@ onBeforeUnmount(() => {
     :class="{ bottom }"
     data-state="open"
     role="search"
-    aria-label="搜索终端"
+    :aria-label="t('搜索终端')"
     @keydown="navigate"
   >
     <div class="field input-group">
@@ -107,16 +108,16 @@ onBeforeUnmount(() => {
         <input
           ref="input"
           v-model="query"
-          placeholder="搜索终端"
-          aria-label="搜索终端"
+          :placeholder="t('搜索终端')"
+          :aria-label="t('搜索终端')"
           autocomplete="off"
           spellcheck="false"
         />
       </label>
-      <AppTooltip text="区分大小写">
+      <AppTooltip :text="t('区分大小写')">
         <button
           class="icon-btn"
-          aria-label="区分大小写"
+          :aria-label="t('区分大小写')"
           :aria-pressed="matchCase"
           @mousedown.prevent
           @click="matchCase = !matchCase"
@@ -126,10 +127,10 @@ onBeforeUnmount(() => {
       </AppTooltip>
     </div>
     <span class="count" role="status">{{ count }}</span>
-    <AppTooltip text="上一处 (Shift+Enter)">
+    <AppTooltip :text="t('上一处 (Shift+Enter)')">
       <button
         class="icon-btn"
-        aria-label="上一处"
+        :aria-label="t('上一处')"
         :disabled="!query || !results.resultCount"
         @mousedown.prevent
         @click="find(true)"
@@ -137,10 +138,10 @@ onBeforeUnmount(() => {
         <ChevronUp />
       </button>
     </AppTooltip>
-    <AppTooltip text="下一处 (Enter)">
+    <AppTooltip :text="t('下一处 (Enter)')">
       <button
         class="icon-btn"
-        aria-label="下一处"
+        :aria-label="t('下一处')"
         :disabled="!query || !results.resultCount"
         @mousedown.prevent
         @click="find()"
@@ -148,8 +149,8 @@ onBeforeUnmount(() => {
         <ChevronDown />
       </button>
     </AppTooltip>
-    <AppTooltip text="关闭搜索 (Esc)">
-      <button class="icon-btn" aria-label="关闭搜索" @click="emit('close')"><X /></button>
+    <AppTooltip :text="t('关闭搜索 (Esc)')">
+      <button class="icon-btn" :aria-label="t('关闭搜索')" @click="emit('close')"><X /></button>
     </AppTooltip>
   </div>
 </template>

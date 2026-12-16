@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
+import { message } from '../errors.ts'
 import { shallowRef, watch } from 'vue'
 import { ChevronRight } from 'lucide-vue-next'
 import type { Scope, Variable } from '../editor/debug'
@@ -29,7 +31,7 @@ watch(
       const result = await load(item.variablesReference)
       if (live) children.value = result
     } catch (e) {
-      if (live) error.value = e instanceof Error ? e.message : String(e)
+      if (live) error.value = message(e)
     }
   },
   { immediate: true },
@@ -52,8 +54,8 @@ watch(
     </component>
     <div v-if="expanded" class="children">
       <p v-if="error" class="warning">{{ error }}</p>
-      <p v-else-if="!children">正在加载…</p>
-      <p v-else-if="!children.length">无变量</p>
+      <p v-else-if="!children">{{ t('正在加载…') }}</p>
+      <p v-else-if="!children.length">{{ t('无变量') }}</p>
       <template v-else>
         <DebugVariable
           v-for="(child, index) in children.slice(0, limit)"
@@ -62,7 +64,7 @@ watch(
           :load="load"
           :depth="depth + 1"
         />
-        <button class="link" v-if="children.length > limit" @click="limit += 100">显示更多</button>
+        <button class="link" v-if="children.length > limit" @click="limit += 100">{{ t('显示更多') }}</button>
       </template>
     </div>
   </div>

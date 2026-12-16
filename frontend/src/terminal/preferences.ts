@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
 import { activeTheme, themeColor, type Theme } from '../appearance.ts'
 import { colorKeys, terminalTheme, type ColorKey, type ColorOverrides } from './palette.ts'
@@ -63,7 +64,7 @@ function persist() {
     localStorage.setItem(key, JSON.stringify({ ...font.value, ...overrides.value }))
     error.value = ''
   } catch {
-    error.value = '终端外观仅本次生效，无法写入本地设置'
+    error.value = t('终端外观仅本次生效，无法写入本地设置')
   }
 }
 

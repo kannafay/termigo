@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed, shallowRef, useTemplateRef } from 'vue'
 import { ArrowRight, Server, ServerOff } from 'lucide-vue-next'
 import { formatTarget, parseTarget } from '../composables/useHosts'
@@ -29,21 +30,21 @@ function connect() {
 </script>
 
 <template>
-  <section class="picker" aria-label="选择远程主机">
-    <h2><Server />远程</h2>
+  <section class="picker" :aria-label="t('选择远程主机')">
+    <h2><Server />{{ t('远程') }}</h2>
     <form class="form" @submit.prevent="connect">
       <input
         ref="input"
         v-model="target"
-        aria-label="搜索主机或输入 SFTP 地址"
-        placeholder="主机名或 用户名@主机:端口"
+        :aria-label="t('搜索主机或输入 SFTP 地址')"
+        :placeholder="t('主机名或 用户名@主机:端口')"
         autocomplete="off"
         spellcheck="false"
         :aria-invalid="!!error"
         @input="error = ''"
       />
-      <AppTooltip text="连接 SFTP">
-        <button class="icon-btn" type="submit" aria-label="连接 SFTP" :disabled="!target.trim()">
+      <AppTooltip :text="t('连接 SFTP')">
+        <button class="icon-btn" type="submit" :aria-label="t('连接 SFTP')" :disabled="!target.trim()">
           <ArrowRight />
         </button>
       </AppTooltip>
@@ -55,7 +56,7 @@ function connect() {
           v-for="host in matches"
           :key="host.id"
           class="target"
-          :aria-label="'打开 SFTP ' + host.name + ' ' + formatTarget(host)"
+          :aria-label="t('打开 SFTP {0} {1}', host.name, formatTarget(host))"
           @click="emit('choose', host)"
         >
           <Server />
@@ -65,7 +66,7 @@ function connect() {
       </div>
       <div v-else class="empty">
         <ServerOff :size="26" />
-        {{ target.trim() ? '没有匹配的已保存主机' : '输入地址连接远程主机' }}
+        {{ target.trim() ? t('没有匹配的已保存主机') : t('输入地址连接远程主机') }}
       </div>
     </ScrollArea>
   </section>

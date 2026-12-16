@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { computed } from 'vue'
 import { File, Folder } from 'lucide-vue-next'
 import type { Entry } from '../desktop'
@@ -12,16 +13,16 @@ const mode = computed(() => parsePermissions(code.value, item.permissions))
 // Keep the checkboxes stable while the octal field is partially typed.
 const preview = computed<number>((previous) => mode.value ?? previous ?? 0)
 const folder = computed(() => item.kind === 'directory')
-const actions = computed(() => ['读取', '写入', folder.value ? '进入' : '执行'])
+const actions = computed(() => [t('读取'), t('写入'), folder.value ? t('进入') : t('执行')])
 const groups = [
-  { label: '所有者', bits: [0o400, 0o200, 0o100] },
-  { label: '所属组', bits: [0o040, 0o020, 0o010] },
-  { label: '其他用户', bits: [0o004, 0o002, 0o001] },
+  { get label() { return t('所有者') }, bits: [0o400, 0o200, 0o100] },
+  { get label() { return t('所属组') }, bits: [0o040, 0o020, 0o010] },
+  { get label() { return t('其他用户') }, bits: [0o004, 0o002, 0o001] },
 ]
 const special = [
-  { label: 'SetUID', bit: 0o4000, hint: '设置用户 ID 位' },
-  { label: 'SetGID', bit: 0o2000, hint: '设置组 ID 位' },
-  { label: 'Sticky', bit: 0o1000, hint: '设置粘滞位' },
+  { label: 'SetUID', bit: 0o4000, get hint() { return t('设置用户 ID 位') } },
+  { label: 'SetGID', bit: 0o2000, get hint() { return t('设置组 ID 位') } },
+  { label: 'Sticky', bit: 0o1000, get hint() { return t('设置粘滞位') } },
 ]
 function toggle(bit: number) {
   if (item.permissions) code.value = togglePermission(preview.value, bit, item.permissions)
@@ -43,7 +44,7 @@ function showFullMode() {
     <code>{{ mode === undefined ? '—' : symbolicPermissions(mode) }}</code>
   </div>
   <div class="matrix">
-    <table aria-label="读写权限">
+    <table :aria-label="t('读写权限')">
       <thead>
         <tr>
           <th></th>
@@ -77,13 +78,13 @@ function showFullMode() {
     </div>
   </div>
   <label class="octal">
-    八进制权限
-    <span v-if="mode === undefined" class="warning" role="alert">请输入 3 或 4 位数字（0–7）</span>
+    {{ t('八进制权限') }}
+    <span v-if="mode === undefined" class="warning" role="alert">{{ t('请输入 3 或 4 位数字（0–7）') }}</span>
     <input
       v-model="code"
       data-autofocus
       autocomplete="off"
-      aria-label="八进制权限"
+      :aria-label="t('八进制权限')"
       inputmode="numeric"
       spellcheck="false"
       :readonly="busy"

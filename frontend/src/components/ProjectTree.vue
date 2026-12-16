@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n.ts'
 import { matchShortcut } from '../shortcuts'
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
@@ -177,12 +178,12 @@ function icon(row: TreeRow) {
 <template>
   <aside class="project-tree">
     <header>
-      <span>项目文件</span>
-      <AppTooltip text="定位当前目录">
-        <button class="icon-btn" aria-label="定位当前目录" @click="locate"><LocateFixed :size="15" /></button>
+      <span>{{ t('项目文件') }}</span>
+      <AppTooltip :text="t('定位当前目录')">
+        <button class="icon-btn" :aria-label="t('定位当前目录')" @click="locate"><LocateFixed :size="15" /></button>
       </AppTooltip>
-      <AppTooltip text="折叠所有文件夹">
-        <button class="icon-btn" aria-label="折叠所有文件夹" @click="collapseAll">
+      <AppTooltip :text="t('折叠所有文件夹')">
+        <button class="icon-btn" :aria-label="t('折叠所有文件夹')" @click="collapseAll">
           <ChevronsDownUp :size="16" />
         </button>
       </AppTooltip>
@@ -193,7 +194,7 @@ function icon(row: TreeRow) {
         class="tree"
         role="tree"
         tabindex="0"
-        aria-label="项目文件树"
+        :aria-label="t('项目文件树')"
         :aria-activedescendant="activeId"
         :style="{ height: virtual.getTotalSize() + 'px' }"
         @keydown="onKey"
@@ -201,14 +202,14 @@ function icon(row: TreeRow) {
         <AppTooltip
           v-for="{ row, index: i, start } in items"
           :key="row.path"
-          :text="failures.get(row.path) ? failures.get(row.path) + '\n点击箭头重试' : row.path"
+          :text="failures.get(row.path) ? t('{0}\n点击箭头重试', failures.get(row.path)) : row.path"
           side="right"
         >
           <div
             :id="uid + '-' + i"
             role="treeitem"
             :aria-label="row.name"
-            :aria-description="failures.get(row.path) ?? (empty(row.path) ? '空文件夹' : undefined)"
+            :aria-description="failures.get(row.path) ?? (empty(row.path) ? t('空文件夹') : undefined)"
             :aria-level="row.depth + 1"
             :aria-posinset="row.position"
             :aria-setsize="row.count"
@@ -232,7 +233,7 @@ function icon(row: TreeRow) {
             <component :is="icon(row)" class="node-icon" :size="15" />
             <bdi class="truncate">{{ row.name }}</bdi>
             <span v-if="empty(row.path) && !loading.has(row.path) && !failures.has(row.path)" class="empty"
-              >空</span
+              >{{ t('空') }}</span
             >
           </div>
         </AppTooltip>
