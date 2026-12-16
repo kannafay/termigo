@@ -35,6 +35,12 @@ function setup() {
       model.text = next
       listener?.({ isFlush: true })
     },
+    setSelection(range) {
+      calls.push(['select', range])
+    },
+    revealRangeInCenter(range) {
+      calls.push(['reveal', range])
+    },
     setPosition(position) {
       calls.push(position)
     },
@@ -53,6 +59,29 @@ function setup() {
     (text, name) => ({
       name,
       text,
+      getLineCount() {
+        return this.text.split('\n').length
+      },
+      getValueLength(_eol, preserve) {
+        return (preserve ? this.text : this.text.replace(/^\uFEFF/, '')).length
+      },
+      getValueInRange(range) {
+        return this.text
+          .replace(/^\uFEFF/, '')
+          .split('\n')
+          [range.startLineNumber - 1].slice(range.startColumn - 1, range.endColumn - 1)
+      },
+      getFullModelRange() {
+        return 'full'
+      },
+      pushStackElement() {
+        calls.push('undo boundary')
+      },
+      pushEditOperations(_selection, [edit]) {
+        assert.equal(edit.range, 'full')
+        this.text = edit.text
+        calls.push(['write', this.name, edit.text])
+      },
       dispose: () => released.push(name),
     }),
     (text) => calls.push(['edit', text]),
@@ -122,4 +151,28 @@ test('switching tabs or browsing restores the right model without replacing its 
   assert.deepEqual(released, ['b.go'])
   binding.dispose()
   assert.deepEqual(released, ['b.go', 'a.txt'])
+})
+
+test('project search reveals the matching UTF-16 range only if it is still current', () => {
+  const { binding, calls } = setup()
+  binding.select(2, 'hello.md', '\uFEFF🐈 hello\nnext')
+  const target = { line: 1, column: 5, value: 'hello' }
+  assert(binding.reveal(target))
+  const range = { startLineNumber: 1, startColumn: 4, endLineNumber: 1, endColumn: 9 }
+  assert(!binding.reveal({ ...target, line: 3 }))
+  assert(!binding.reveal({ ...target, value: 'cat' }))
+  assert.deepEqual(calls, [
+    ['select', range],
+    ['reveal', range],
+  ])
+})
+
+test('a project replacement edits a hidden model as one undo unit without switching files', () => {
+  const { binding, calls, content } = setup()
+  binding.select(2, 'hello.md', 'second')
+  binding.replace(1, 'updated')
+  assert.equal(content(), 'second')
+  binding.select(1, 'a.txt', 'updated')
+  assert.equal(content(), 'updated')
+  assert.deepEqual(calls, ['undo boundary', ['write', 'a.txt', 'updated'], 'undo boundary'])
 })

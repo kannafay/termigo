@@ -96,7 +96,15 @@ function shortcut(event: KeyboardEvent) {
   event.preventDefault()
   event.stopPropagation()
 }
-defineExpose({ shortcut, focus })
+function revealed(found: boolean) {
+  if (!ready.value) return
+  ready.value.location.value = undefined
+  if (!found) ready.value.reportError('匹配内容已变化，请重新搜索')
+}
+function replace(id: number, text: string) {
+  input.value?.replace(id, text)
+}
+defineExpose({ shortcut, focus, replace })
 </script>
 
 <template>
@@ -108,6 +116,8 @@ defineExpose({ shortcut, focus })
         v-show="ready"
         ref="input"
         :document-id="ready?.id ?? null"
+        :location="ready?.location.value"
+        @revealed="revealed"
         :open-ids="ids"
         :active="active && !covered"
         :name="ready?.name ?? ''"

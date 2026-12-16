@@ -7,11 +7,13 @@ const props = withDefaults(
     name: string
     readOnly: boolean
     documentId?: number | null
+    location?: { line: number; column: number; value: string }
     openIds?: readonly number[]
     active?: boolean
   }>(),
   { documentId: 0, active: true },
 )
+const emit = defineEmits<{ revealed: [found: boolean] }>()
 const text = defineModel<string>({ required: true })
 const host = useTemplateRef('host')
 const scroll = useTemplateRef('scroll')
@@ -20,6 +22,16 @@ let editor: ReturnType<typeof createEditor> | undefined
 
 function select() {
   editor?.select(props.documentId, props.name, text.value)
+}
+
+function reveal() {
+  if (!props.active || !props.location || !editor || props.documentId === null) return
+  emit('revealed', editor.reveal(props.location))
+  focus()
+}
+
+function replace(id: number, value: string) {
+  editor?.replace(id, value)
 }
 
 function focus() {
@@ -38,6 +50,7 @@ async function open() {
     editor.setReadOnly(props.readOnly)
     state.value = 'ready'
     focus()
+    reveal()
   } catch (e) {
     console.error('无法加载代码编辑器', e)
     state.value = 'error'
@@ -57,9 +70,10 @@ watch(
   { flush: 'post' },
 )
 watch(() => props.documentId, focus, { flush: 'post' })
+watch([() => props.location, () => props.active, () => props.documentId], reveal, { flush: 'post' })
 onMounted(open)
 onBeforeUnmount(() => editor?.dispose())
-defineExpose({ focus })
+defineExpose({ focus, replace })
 </script>
 
 <template>

@@ -14,6 +14,7 @@ export function bindDocument(
   change: (text: string) => void,
 ) {
   const buffers = new Map<number, Buffer>()
+  const hasBOM = (model: editor.ITextModel) => model.getValueLength(undefined, true) > model.getValueLength()
   let current: Buffer | undefined
   const subscription = view.onDidChangeModelContent((event) => {
     if (event.isFlush || !current) return
@@ -23,6 +24,31 @@ export function bindDocument(
   return {
     focus: () => view.focus(),
     setReadOnly: (readOnly: boolean) => view.updateOptions({ readOnly }),
+    reveal({ line, column, value }: { line: number; column: number; value: string }) {
+      if (!current || line > current.model.getLineCount()) return false
+      const startColumn = column - (line === 1 && hasBOM(current.model) ? 1 : 0)
+      const range = {
+        startLineNumber: line,
+        startColumn,
+        endLineNumber: line,
+        endColumn: startColumn + value.length,
+      }
+      if (startColumn < 1 || current.model.getValueInRange(range) !== value) return false
+      view.setSelection(range)
+      view.revealRangeInCenter(range)
+      return true
+    },
+    // Keep project-wide edits in the same undo stack as typing, even in a background tab.
+    replace(id: number, text: string) {
+      const buffer = buffers.get(id)
+      if (!buffer || buffer.text === text) return
+      const { model } = buffer
+      const body = hasBOM(model) ? text.replace(/^\uFEFF/, '') : text
+      model.pushStackElement()
+      model.pushEditOperations(null, [{ range: model.getFullModelRange(), text: body }], () => null)
+      model.pushStackElement()
+      buffer.text = text
+    },
     select(id: number | null, name: string, text: string) {
       let next = id === null ? undefined : buffers.get(id)
       if (id !== null && !next) {

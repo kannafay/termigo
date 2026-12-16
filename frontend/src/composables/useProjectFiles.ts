@@ -1,4 +1,5 @@
 import { computed, effectScope, onScopeDispose, shallowRef } from 'vue'
+import { replaceFile, type Replacement, type Match } from '../editor/projectSearch.ts'
 import { useRemoteText, type TextAPI, type TextTarget } from './useRemoteText.ts'
 
 export type EditStatus = { dirty: number; saving: boolean }
@@ -24,6 +25,7 @@ function createFile(
     id,
     path,
     name,
+    location: shallowRef<Match>(),
     fullPath: path.replace(/\/$/, '') + '/' + name,
     ...state,
     dispose: () => scope.stop(),
@@ -40,7 +42,11 @@ export function useProjectFiles(
   const selected = shallowRef<ProjectFile>()
   const dirty = computed(() => tabs.value.filter((file) => file.dirty.value).length)
   const progress = shallowRef<{ current: number; total: number }>()
-  const saving = computed(() => !!progress.value || tabs.value.some((file) => file.saving.value))
+  const replacing = shallowRef(false)
+  const stopRequested = shallowRef(false)
+  const saving = computed(
+    () => replacing.value || !!progress.value || tabs.value.some((file) => file.saving.value),
+  )
   const canSaveAll = computed(() => !saving.value && tabs.value.some((file) => file.canSave.value))
   const failures = computed(() => tabs.value.filter((file) => file.dirty.value && file.saveError.value))
   let disposed = false
@@ -71,13 +77,63 @@ export function useProjectFiles(
   const saveAll = () => saveFiles(tabs.value)
   const retryFailed = () => saveFiles(failures.value)
 
-  function open({ path, name, session: id }: TextTarget) {
+  function lookup(path: string, name: string) {
+    return tabs.value.find((tab) => tab.path === path && tab.name === name)
+  }
+
+  async function replace(
+    plan: Replacement[],
+    replacement: string,
+    edited: (id: number, text: string) => void,
+    advance: (current: number) => void,
+  ) {
+    const id = session()
+    if (!id || disposed || saving.value) throw Error('项目正忙或已断开')
+    const connected = () => !disposed && session() === id
+    const changed = new Map<string, TextTarget>()
+    const errors: { path: string; reason: string }[] = []
+    let count = 0
+    let drafts = 0
+    let remaining = plan.length
+    replacing.value = true
+    try {
+      for (const [index, item] of plan.entries()) {
+        // Let any in-flight atomic save finish before stopping the batch.
+        if (!connected() || stopRequested.value) break
+        advance(index + 1)
+        remaining--
+        const { path, name, relative } = item.result
+        try {
+          const outcome = await replaceFile(item, replacement, {
+            api,
+            session: id,
+            lookup,
+            connected,
+            edited,
+          })
+          if (outcome === 'draft') drafts++
+          if (outcome === 'saved') changed.set(path, { session: id, path, name })
+          count += item.hits.length
+        } catch (e) {
+          errors.push({ path: relative, reason: e instanceof Error ? e.message : String(e) })
+        }
+      }
+      if (connected()) for (const target of changed.values()) refreshed(target)
+      return { count, drafts, errors, remaining, interrupted: !connected() }
+    } finally {
+      stopRequested.value = false
+      replacing.value = false
+    }
+  }
+
+  function open({ path, name, session: id }: TextTarget, location?: Match) {
     if (!id || id !== session()) return
-    let file = tabs.value.find((tab) => tab.path === path && tab.name === name)
+    let file = lookup(path, name)
     if (!file) {
       file = createFile(next++, path, name, api, session, refreshed)
       tabs.value = [...tabs.value, file]
     }
+    file.location.value = location
     selected.value = file
   }
   function select(file?: ProjectFile) {
@@ -113,6 +169,10 @@ export function useProjectFiles(
     failures,
     saveAll,
     retryFailed,
+    replacing,
+    stopRequested,
+    replace,
+    lookup,
     open,
     select,
     cycle,

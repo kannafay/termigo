@@ -21,6 +21,7 @@ const props = defineProps<{
   icon?: Component
   description?: string
   wide?: boolean
+  width?: number
   busy?: boolean
   error?: string
 }>()
@@ -81,6 +82,7 @@ function requestClose(open: boolean) {
       <DialogContent
         class="dialog popup popup-surface"
         :class="{ wide }"
+        :style="width ? { '--dialog-width': width + 'px' } : undefined"
         v-bind="description ? {} : { 'aria-describedby': undefined }"
         :aria-busy="busy"
         :inert="!open"
@@ -135,7 +137,7 @@ function requestClose(open: boolean) {
   left: 50%;
   /* Keep normal dialogs centered. Only shift down if the title bar would be covered. */
   translate: -50% max(-50%, calc(var(--titlebar-height) - 47vh));
-  width: min(430px, 94vw);
+  width: min(var(--dialog-width, 430px), 94vw);
   max-height: calc(94vh - var(--titlebar-height));
   display: flex;
   flex-direction: column;

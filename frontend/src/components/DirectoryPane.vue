@@ -36,6 +36,7 @@ import DirectoryList from './DirectoryList.vue'
 import ProjectPath from './ProjectPath.vue'
 import type { ProjectFiles } from '../composables/useProjectFiles'
 import ProjectEditor from './ProjectEditor.vue'
+import ProjectSearch from './ProjectSearch.vue'
 import ProjectTree from './ProjectTree.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 import FileChangeDialog from './FileChangeDialog.vue'
@@ -62,6 +63,10 @@ const emit = defineEmits<{
 }>()
 const projectRoot = project?.root
 const editor = useTemplateRef('editor')
+function revealMatch() {
+  compactTree.value = false
+  void nextTick(() => editor.value?.focus())
+}
 const offline = computed(() => !!files && !remote?.id)
 const selectedFile = computed(() => files?.selected.value)
 const label = computed(() => (projectRoot ? '项目' : remote ? '远程' : '本地'))
@@ -270,6 +275,15 @@ onMounted(() => {
           <span class="truncate">{{ remote?.host.name ?? '本地' }}</span>
         </h2>
       </AppTooltip>
+      <ProjectSearch
+        v-if="files && projectRoot"
+        :active="active"
+        :root="projectRoot"
+        :files="files"
+        :session="remote?.id ?? ''"
+        @reveal="revealMatch"
+        @edit="(id, text) => editor?.replace(id, text)"
+      />
       <slot v-if="offline" name="offline" />
       <template v-else>
         <AppTooltip v-if="projectRoot" :text="treeLabel">
