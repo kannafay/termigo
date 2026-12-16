@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { matchShortcut } from './shortcuts'
+import { matchShortcut, refreshBindings } from './shortcuts'
+import { refreshTerminalPreferences } from './terminal/preferences'
+import type { Backup } from './configuration'
 import {
   computed,
   defineAsyncComponent,
@@ -12,13 +14,14 @@ import {
 } from 'vue'
 import { Application, Events, Window } from '@wailsio/runtime'
 import { FolderInput, FolderPlus, Pencil, Power, RotateCw, Server, Settings2, Trash2 } from 'lucide-vue-next'
-import { activeTheme, themeColor } from './appearance'
+import { activeTheme, refreshTheme, themeColor } from './appearance'
 import TitleBar from './components/TitleBar.vue'
 import HostLibrary from './components/HostLibrary.vue'
 import HomeView from './components/HomeView.vue'
 import HostEditor from './components/HostEditor.vue'
 import GroupEditor from './components/GroupEditor.vue'
 import Preferences from './components/Preferences.vue'
+import ConfigurationTransfer from './components/ConfigurationTransfer.vue'
 import RecentConnections from './components/RecentConnections.vue'
 import AppDialog from './components/ui/AppDialog.vue'
 import ConfirmDialog from './components/ui/ConfirmDialog.vue'
@@ -46,7 +49,7 @@ const {
   duplicate,
   move,
 } = useTabs()
-const { hosts, load, save, remove, groups, createGroup, removeEmptyGroup, busy, error, loadError } =
+const { hosts, load, save, remove, groups, createGroup, removeEmptyGroup, restore, busy, error, loadError } =
   useHosts()
 const home = useTemplateRef('home')
 const recent = useRecentConnections(hosts)
@@ -63,6 +66,18 @@ const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
 const autoReconnect = shallowRef(localStorage.getItem('autoReconnect') === 'true')
 const selected = computed(() => tabs.value.find((t) => t.key === active.value)?.host?.id)
 const mode = computed(() => (profile.value ? (profile.value.portable ? '便携版' : '标准版') : ''))
+
+function imported(items: Host[], prefs?: Backup['preferences']) {
+  restore(items)
+  if (!prefs) return
+  refreshTheme()
+  refreshBindings()
+  refreshTerminalPreferences()
+  sidebar.value = prefs.sidebar !== 'hidden'
+  setWidth(prefs.sidebarWidth)
+  autoReconnect.value = prefs.autoReconnect
+  recent.enabled.value = prefs.rememberConnections
+}
 
 function selectTab(key: number) {
   if (key && key === active.value) panes.value?.find((pane) => pane?.$props.active)?.focus()
@@ -332,12 +347,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
     @quick="focusQuick"
     @close="dismiss"
   />
-  <AppDialog :open="modal === 'settings'" title="设置" :icon="Settings2" :width="500" @close="dismiss">
-    <Preferences
-      v-if="profile"
-      v-model:auto-reconnect="autoReconnect"
-      :profile="profile"
-    />
+  <AppDialog :open="modal === 'settings'" title="设置" :icon="Settings2" :width="500" :busy="busy" @close="dismiss">
+    <Preferences v-if="profile" v-model:auto-reconnect="autoReconnect" :profile="profile">
+      <ConfigurationTransfer v-model:busy="busy" :hosts="hosts" :groups="groups" @imported="imported" />
+    </Preferences>
     <p v-else>{{ initError || '正在读取配置…' }}</p>
   </AppDialog>
   <ConfirmDialog

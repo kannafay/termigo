@@ -32,6 +32,9 @@ function available(name: string) {
 const fonts = candidates.filter(available)
 const missing = computed(() => font.value.trim() && (!parseFont(font.value) || !available(parseFont(font.value))))
 watch(font, (value) => (family.value = value))
+watch(family, (value) => {
+  if (value !== parseFont(font.value)) font.value = value
+})
 const preview = computed(() => ({
   ...terminalFont.value,
   fontSize: terminalFont.value.fontSize + 'px',

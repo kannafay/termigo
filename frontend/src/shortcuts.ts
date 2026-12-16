@@ -147,6 +147,10 @@ function load() {
 }
 const overrides = shallowRef<Bindings>(load())
 
+export function refreshBindings() {
+  overrides.value = load()
+}
+
 export function binding(id: ShortcutId) {
   return overrides.value[id] ?? commands[id].key
 }

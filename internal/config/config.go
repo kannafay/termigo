@@ -40,8 +40,13 @@ func Resolve(executable string, portable bool) (Profile, error) {
 	return Profile{Directory: dir, Portable: portable, Version: version}, nil
 }
 
-type Service struct{ profile Profile }
+type Service struct {
+	profile      Profile
+	chooseBackup func() (string, error)
+}
 
-func New(profile Profile) *Service { return &Service{profile: profile} }
+func New(profile Profile, chooseBackup func() (string, error)) *Service {
+	return &Service{profile: profile, chooseBackup: chooseBackup}
+}
 
 func (s *Service) Current() Profile { return s.profile }

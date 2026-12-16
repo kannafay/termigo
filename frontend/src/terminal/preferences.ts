@@ -51,6 +51,13 @@ const font = shallowRef({ size: initial.size, family: initial.family })
 const overrides = shallowRef<Record<Theme, ColorOverrides>>({ dark: initial.dark, light: initial.light })
 const error = shallowRef('')
 
+export function refreshTerminalPreferences() {
+  const { size, family, dark, light } = load()
+  font.value = { size, family }
+  overrides.value = { dark, light }
+  error.value = ''
+}
+
 function persist() {
   try {
     localStorage.setItem(key, JSON.stringify({ ...font.value, ...overrides.value }))

@@ -43,6 +43,10 @@ func main() {
 		log.Printf("加载应用图标失败: %v", err)
 	}
 	var window *application.WebviewWindow
+	chooseBackup := func() (string, error) {
+		return application.Get().Dialog.SaveFile().AttachToWindow(window).
+			SetFilename("termigo.json").AddFilter("Termigo JSON", "*.json").PromptForSingleSelection()
+	}
 	key := sha256.Sum256([]byte(strings.ToLower(profile.Directory)))
 	app := application.New(application.Options{
 		Name:        "Termigo",
@@ -54,7 +58,7 @@ func main() {
 			Middleware: icons.Middleware,
 		},
 		Services: []application.Service{
-			application.NewService(config.New(profile)),
+			application.NewService(config.New(profile, chooseBackup)),
 			application.NewService(hosts),
 			application.NewService(sessions),
 		},

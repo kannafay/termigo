@@ -1,8 +1,8 @@
 import { computed, shallowRef, watch } from 'vue'
 
-const minWidth = 222
-const defaultWidth = 280
-const maxWidth = 440
+export const minWidth = 222
+export const defaultWidth = 280
+export const maxWidth = 440
 const widthKey = 'sidebarWidth'
 
 export function useSidebar() {

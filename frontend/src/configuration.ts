@@ -1,0 +1,109 @@
+import type { Host } from './desktop.ts'
+import { themeOptions } from './appearance.ts'
+import { parseBindings } from './shortcuts.ts'
+import { parseAppearance } from './terminal/preferences.ts'
+import { minWidth, maxWidth, defaultWidth } from './composables/useSidebar.ts'
+
+export const maxBackupSize = 8 * 1024 * 1024
+const format = 'termigo'
+const version = 1
+
+function preferences(storage: Storage) {
+  const theme = storage.getItem('theme')
+  const width = Number(storage.getItem('sidebarWidth'))
+  return {
+    theme: themeOptions.find((item) => item.value === theme)?.value ?? 'dark',
+    sidebar: storage.getItem('sidebar') === 'hidden' ? 'hidden' : 'visible',
+    sidebarWidth: width >= minWidth && width <= maxWidth ? width : defaultWidth,
+    autoReconnect: storage.getItem('autoReconnect') === 'true',
+    rememberConnections: storage.getItem('rememberConnections') !== 'false',
+    terminalAppearance: parseAppearance(storage.getItem('terminalAppearance'), storage.getItem('fontSize')),
+    shortcuts: parseBindings(storage.getItem('shortcuts')),
+  }
+}
+
+type Preferences = ReturnType<typeof preferences>
+export type Backup = {
+  groups: string[]
+  hosts: Host[]
+  preferences: Preferences
+}
+
+// Use an allowlist at every level. Do not serialize a Host, a credential
+// record or the WebView profile directly, even when the vault is locked.
+function bookmark(host: Host) {
+  const { id, name, address, user, port, favorite, group, auth, jumpId, proxy, forwards } = host
+  return {
+    id, name, address, user, port, favorite, group, auth, jumpId,
+    proxy: proxy && { type: proxy.type, address: proxy.address, port: proxy.port, user: proxy.user },
+    forwards: forwards?.map(({ direction, listenPort, address, port, disabled }) => ({
+      direction, listenPort, address, port, disabled,
+    })),
+  }
+}
+
+export function exportConfig(hosts: Host[], groups: string[], storage: Storage) {
+  return JSON.stringify({ format, version, groups, hosts: hosts.map(bookmark), preferences: preferences(storage) }, null, 2)
+}
+
+function sameRecord(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b))
+    return false
+  const entries = Object.entries(a)
+  return entries.length === Object.keys(b).length && entries.every(([key, value]) =>
+    Object.hasOwn(b, key) && sameRecord(value, (b as Record<string, unknown>)[key]))
+}
+
+export function readConfig(text: string): Backup {
+  let data
+  try {
+    data = JSON.parse(text.replace(/^\uFEFF/, ''))
+  } catch {
+    throw new Error('无法解析 JSON 文件')
+  }
+  if (data?.format !== format || data.version !== version) throw new Error('不支持的 Termigo 配置版本')
+  const { groups, hosts, preferences: prefs } = data
+  if (!Array.isArray(hosts) || !hosts.every((item) => item && typeof item.id === 'string') ||
+      !Array.isArray(groups) || !groups.every((name) => typeof name === 'string' && name && name === name.trim() &&
+        [...name].length <= 40 && !/\p{Cc}/u.test(name))) throw new Error('配置中的主机或分组无效')
+  if (!prefs || !themeOptions.some((item) => item.value === prefs.theme) ||
+      !['hidden', 'visible'].includes(prefs.sidebar) || typeof prefs.sidebarWidth !== 'number' ||
+      prefs.sidebarWidth < minWidth || prefs.sidebarWidth > maxWidth ||
+      typeof prefs.rememberConnections !== 'boolean' || typeof prefs.autoReconnect !== 'boolean' ||
+      !sameRecord(prefs.terminalAppearance, parseAppearance(JSON.stringify(prefs.terminalAppearance), null)) ||
+      !sameRecord(prefs.shortcuts, parseBindings(JSON.stringify(prefs.shortcuts)))) {
+    throw new Error('配置中的偏好设置无效')
+  }
+  // Never spread file-supplied keys into localStorage.
+  const { theme, sidebar, sidebarWidth, autoReconnect, rememberConnections, terminalAppearance, shortcuts } = prefs
+  return { groups, hosts, preferences: { theme, sidebar, sidebarWidth, autoReconnect, rememberConnections, terminalAppearance, shortcuts } }
+}
+
+// Stage the small preference writes first. If a quota check or the atomic
+// host merge fails, restore the old values before publishing reactive state.
+export async function applyConfig<T>(
+  storage: Storage, folders: string[], prefs: Preferences | undefined, merge: () => Promise<T>,
+) {
+  const original = new Map<string, string | null>()
+  function write(key: string, value: string) {
+    const before = storage.getItem(key)
+    if (before === value) return
+    storage.setItem(key, value)
+    original.set(key, before)
+  }
+  try {
+    write('hostFolders', JSON.stringify(folders))
+    if (prefs) {
+      for (const [key, value] of Object.entries(prefs))
+        write(key, typeof value === 'string' ? value : JSON.stringify(value))
+    }
+    return await merge()
+  } catch (e) {
+    for (const [key, value] of [...original].reverse()) {
+      if (value === null) storage.removeItem(key)
+      else storage.setItem(key, value)
+    }
+    throw e
+  }
+}

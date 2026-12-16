@@ -83,6 +83,11 @@ export function useHosts() {
     groups,
     createGroup,
     removeEmptyGroup,
+    restore(items: Host[]) {
+      hosts.value = items
+      emptyFolders.value = readEmptyFolders()
+      loadError.value = ''
+    },
     load: () => change(Hosts.List, loadError),
     save: (host: Host, edit?: CredentialEdit) =>
       change(() => (edit?.action ? Hosts.SaveCredential(host, edit) : Hosts.Save(host))),
