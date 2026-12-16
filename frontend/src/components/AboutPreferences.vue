@@ -17,6 +17,7 @@ const status = computed(() => {
     case 'current': return t('已是最新版本')
     case 'available': return t('发现新版本 v{0}', offered.value)
     case 'downloading': return t('正在下载 v{0} · {1}%', offered.value, percent.value)
+    case 'cancelling': return t('取消中…')
     case 'ready': return t('v{0} 已就绪', offered.value)
     case 'installing': return t('正在重启…')
     default: return t('稳定版')
@@ -34,7 +35,9 @@ const status = computed(() => {
       <button v-if="phase === 'available'" class="button primary" @click="updates.download">
         <ArrowDownToLine :size="15" />{{ t('下载更新') }}
       </button>
-      <button v-else-if="phase === 'downloading'" class="button" @click="updates.cancel">{{ t('取消') }}</button>
+      <button v-else-if="phase === 'downloading' || phase === 'cancelling'" class="button" :disabled="phase === 'cancelling'" @click="updates.cancel">
+        {{ t('取消') }}
+      </button>
       <button v-else-if="phase === 'ready'" class="button primary" :disabled="saving" @click="$emit('install')">
         <RotateCw :size="15" />{{ t('重启并更新') }}
       </button>

@@ -5,9 +5,10 @@ import { t } from '../i18n.ts'
 type API = {
   Check(): Promise<string>
   Download(version: string): Promise<void> & { cancel?: () => unknown }
+  DownloadReady(version: string): Promise<boolean>
   Install(version: string): Promise<void>
 }
-type Phase = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'installing'
+type Phase = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'cancelling' | 'ready' | 'installing'
 const day = 24 * 60 * 60 * 1000
 
 export type Updates = ReturnType<typeof useUpdates>
@@ -22,7 +23,7 @@ export function useUpdates(api: API, storage: Storage, saving: () => boolean) {
   const stable = shallowRef(false)
   const automatic = shallowRef(storage.getItem('autoUpdate') !== 'false')
   const background = shallowRef(storage.getItem('downloadUpdates') === 'true')
-  const disabled = computed(() => !stable.value || ['checking', 'downloading', 'installing'].includes(phase.value))
+  const disabled = computed(() => !stable.value || ['checking', 'downloading', 'cancelling', 'installing'].includes(phase.value))
   let timer: ReturnType<typeof setTimeout> | undefined
   let downloadTask: ReturnType<API['Download']> | undefined
   let disposed = false
@@ -82,27 +83,45 @@ export function useUpdates(api: API, storage: Storage, saving: () => boolean) {
     }
   }
 
+  async function recoverDownload(version: string, error: unknown) {
+    if (disposed) return false
+    if (phase.value === 'cancelling') {
+      // A locally cancelled promise says nothing about the staged binary.
+      try {
+        return await api.DownloadReady(version)
+      } catch (e) {
+        error = e
+      }
+    }
+    if (!disposed) failure.value = message(error)
+    return false
+  }
+
   async function download() {
     if (phase.value !== 'available') return
+    const version = offered.value
     failure.value = ''
     phase.value = 'downloading'
     percent.value = 0
+    let ready = false
     try {
-      downloadTask = api.Download(offered.value)
+      downloadTask = api.Download(version)
       await downloadTask
-      phase.value = 'ready'
+      ready = true
     } catch (e) {
-      if (downloadTask) failure.value = message(e)
-      phase.value = 'available'
+      ready = await recoverDownload(version, e)
     } finally {
       downloadTask = undefined
     }
+    if (disposed) return
+    percent.value = ready ? 100 : 0
+    phase.value = ready ? 'ready' : 'available'
   }
 
   function cancel() {
-    const task = downloadTask
-    downloadTask = undefined
-    void task?.cancel?.()
+    if (phase.value !== 'downloading' || !downloadTask?.cancel) return
+    phase.value = 'cancelling'
+    void downloadTask.cancel()
   }
 
   async function install() {

@@ -98,16 +98,37 @@ func TestDownload(t *testing.T) {
 	}
 }
 
-type testHost struct{ updater.Host }
+type testHost struct {
+	updater.Host
+	onStaged func()
+}
 
-func (testHost) Emit(string, ...any) bool { return true }
-func (testHost) Quit()                    { panic("unexpected quit") }
+func (h testHost) Emit(event string, _ ...any) bool {
+	if event == updater.EventUpdateReady && h.onStaged != nil {
+		h.onStaged()
+	}
+	return true
+}
+
+func (testHost) Quit() { panic("unexpected quit") }
+
+func testService(t *testing.T, h testHost, request transport) *Service {
+	t.Helper()
+	engine := updater.New(h)
+	p := newProvider()
+	p.client.Transport = request
+	if err := engine.Init(updater.Config{CurrentVersion: "0.1.0", Providers: []updater.Provider{p}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	s := &Service{engine: engine, restarting: &atomic.Bool{}, ctx: ctx, cancel: cancel}
+	t.Cleanup(func() { _ = s.ServiceShutdown() })
+	return s
+}
 
 func TestRefuseUnverifiedOrUnrequestedInstall(t *testing.T) {
-	engine := updater.New(testHost{})
-	p := newProvider()
 	fail := false
-	p.client.Transport = transport(func(req *http.Request) (*http.Response, error) {
+	s := testService(t, testHost{}, func(req *http.Request) (*http.Response, error) {
 		if fail {
 			return nil, errors.New("offline")
 		}
@@ -116,12 +137,7 @@ func TestRefuseUnverifiedOrUnrequestedInstall(t *testing.T) {
 		}
 		return response("xyz"), nil
 	})
-	if err := engine.Init(updater.Config{CurrentVersion: "0.1.0", Providers: []updater.Provider{p}}); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	s := &Service{engine: engine, restarting: &atomic.Bool{}, ctx: ctx, cancel: cancel}
-	defer s.ServiceShutdown()
+	ctx := t.Context()
 	if err := s.Install(ctx, "0.10.0"); err == nil {
 		t.Fatal("installed without download")
 	}
@@ -131,7 +147,7 @@ func TestRefuseUnverifiedOrUnrequestedInstall(t *testing.T) {
 	if err := s.Download(ctx, "0.11.0"); err == nil {
 		t.Fatal("accepted unexpected offer")
 	}
-	if err := s.Download(ctx, "0.10.0"); err == nil || engine.DownloadedPath() != "" {
+	if err := s.Download(ctx, "0.10.0"); err == nil || s.engine.DownloadedPath() != "" {
 		t.Fatal("staged corrupt artifact")
 	}
 	if err := s.Install(ctx, "0.10.0"); err == nil {

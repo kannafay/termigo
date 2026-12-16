@@ -90,8 +90,15 @@ func (s *Service) Download(ctx context.Context, expected string) error {
 		return errBusy
 	}
 	defer s.mu.Unlock()
-	if s.pending == nil || s.pending.Version != expected || s.ready {
+	if s.pending == nil || s.pending.Version != expected {
 		return errBusy
+	}
+	// A lost RPC response must not make a retry of the same release fail.
+	if s.ready {
+		if validBinary(s.engine.DownloadedPath(), s.pending) {
+			return nil
+		}
+		s.discard()
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -104,8 +111,21 @@ func (s *Service) Download(ctx context.Context, expected string) error {
 		s.discard()
 		return errors.New("更新包校验失败，已保留当前版本")
 	}
+	// Wails can finish staging after its last context-aware network read.
+	if err := ctx.Err(); err != nil {
+		s.discard()
+		return err
+	}
 	s.ready = true
 	return nil
+}
+
+// DownloadReady waits for the in-flight download to publish its result or
+// finish cleanup. Cancelling a binding can hide a successful return from Vue.
+func (s *Service) DownloadReady(expected string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.closed && !s.applying && s.ready && s.pending.Version == expected
 }
 
 // Recheck the file on disk after a potentially long wait for confirmation.
