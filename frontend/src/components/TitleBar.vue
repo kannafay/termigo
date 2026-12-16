@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ariaShortcuts, matchShortcut, shortcutHint } from '../shortcuts'
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { Events, System, Window } from '@wailsio/runtime'
 import {
@@ -59,7 +60,11 @@ const { dragging, start, update, release, afterDrag } = useTabDrag(
   () => props.tabs,
   (key, index) => emit('move', key, index),
 )
-function moveByKey(event: KeyboardEvent, key: number, to: number) {
+function moveByKey(event: KeyboardEvent, key: number, index: number) {
+  const command = matchShortcut(event, 'tabLeft', 'tabRight')
+  if (!command) return
+  event.preventDefault()
+  const to = index + (command === 'tabLeft' ? -1 : 1)
   if (dragging.value || to < 0 || to >= props.tabs.length) return
   const button = event.currentTarget as HTMLElement
   emit('move', key, to)
@@ -176,7 +181,7 @@ watch(labels, measureSessions, { flush: 'post' })
         </picture>
         <strong :aria-hidden="!sidebar">Termigo</strong>
       </div>
-      <AppTooltip text="切换主机栏 (Ctrl+B)">
+      <AppTooltip :text="shortcutHint('sidebar')">
         <button
           type="button"
           class="icon-btn"
@@ -239,9 +244,8 @@ watch(labels, measureSessions, { flush: 'post' })
                       class="tab-name"
                       :aria-label="tab.detail"
                       @click="$emit('select', tab.key)"
-                      aria-keyshortcuts="Control+Shift+ArrowLeft Control+Shift+ArrowRight"
-                      @keydown.ctrl.shift.left.exact.prevent="moveByKey($event, tab.key, index - 1)"
-                      @keydown.ctrl.shift.right.exact.prevent="moveByKey($event, tab.key, index + 1)"
+                      :aria-keyshortcuts="ariaShortcuts('tabLeft', 'tabRight')"
+                      @keydown="moveByKey($event, tab.key, index)"
                     >
                       <component :is="tab.icon" />
                       <span class="truncate">
@@ -269,7 +273,7 @@ watch(labels, measureSessions, { flush: 'post' })
         </TransitionGroup>
       </div>
     </nav>
-    <AppTooltip text="打开本地终端 (Ctrl+T)">
+    <AppTooltip :text="shortcutHint('local')">
       <button class="icon-btn new-tab" aria-label="打开本地终端" @click="$emit('local')">
         <Plus :size="18" />
       </button>

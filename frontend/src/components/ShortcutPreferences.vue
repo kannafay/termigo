@@ -1,0 +1,230 @@
+<script setup lang="ts">
+import { computed, shallowRef } from 'vue'
+import { RotateCcw, Search, X } from 'lucide-vue-next'
+import {
+  binding,
+  commandIds,
+  commands,
+  eventChord,
+  resetBindings,
+  setBinding,
+  shortcutLabel,
+  type ShortcutId,
+} from '../shortcuts'
+import AppTooltip from './ui/AppTooltip.vue'
+import ConfirmDialog from './ui/ConfirmDialog.vue'
+import ScrollArea from './ui/ScrollArea.vue'
+
+const query = shallowRef('')
+const recording = shallowRef<ShortcutId>()
+const issue = shallowRef<{ id?: ShortcutId; text: string }>()
+const confirm = shallowRef(false)
+const modified = computed(() => commandIds.filter((id) => binding(id) !== commands[id].key))
+const scopes = [...new Set(commandIds.map((id) => commands[id].scope))]
+const sections = computed(() => {
+  const needle = query.value.toLowerCase().replace(/[+\s]/g, '')
+  return scopes.map((scope) => ({
+    scope,
+    ids: commandIds.filter((id) => {
+      const item = commands[id]
+      if (item.scope !== scope) return false
+      const text = [scope, item.label, binding(id), shortcutLabel(id)].join(' ')
+      return text.toLowerCase().replace(/[+\s]/g, '').includes(needle)
+    }),
+  })).filter((section) => section.ids.length)
+})
+
+function listen(id?: ShortcutId) {
+  recording.value = id
+  issue.value = undefined
+}
+function record(id: ShortcutId, e: KeyboardEvent) {
+  if (recording.value !== id || e.isComposing || e.key === 'Tab') return
+  e.stopPropagation()
+  e.preventDefault()
+  if (e.repeat || ['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return
+  if (e.key === 'Escape') return listen()
+  if (e.key === 'Backspace') return change(id, '')
+  const chord = eventChord(e)
+  if (chord) change(id, chord)
+  else issue.value = { id, text: '不支持这个按键' }
+}
+function change(id: ShortcutId, chord: string) {
+  const error = setBinding(id, chord)
+  if (!error) return listen()
+  issue.value = { id, text: error }
+}
+function resetAll() {
+  confirm.value = false
+  const error = resetBindings()
+  issue.value = error ? { text: error } : undefined
+}
+</script>
+
+<template>
+  <div class="shortcut-settings">
+    <div class="toolbar">
+      <div class="field input-group">
+        <label>
+          <Search :size="15" />
+          <input
+            v-model="query"
+            aria-label="搜索操作或按键"
+            placeholder="搜索操作或按键"
+            spellcheck="false"
+            @keydown.esc="query && ($event.preventDefault(), query = '')"
+          />
+        </label>
+        <AppTooltip v-if="query" text="清除搜索">
+          <button class="icon-btn" aria-label="清除快捷键搜索" @click="query = ''"><X :size="14" /></button>
+        </AppTooltip>
+      </div>
+      <button class="text-action" :disabled="!modified.length" @click="confirm = true">
+        <RotateCcw :size="14" />全部重置
+      </button>
+    </div>
+    <p v-if="issue && !issue.id" class="warning" role="alert">{{ issue.text }}</p>
+    <ScrollArea class="commands" fade padding="var(--field-gap) var(--scrollbar-space) var(--field-gap) 2px">
+      <p v-if="!sections.length" class="empty" role="status">未找到匹配的快捷键</p>
+      <section v-for="{ scope, ids } in sections" :key="scope">
+        <h3>{{ scope }}</h3>
+        <div v-for="id in ids" :key="id" class="command">
+          <span>{{ commands[id].label }}</span>
+          <span class="help" role="status">
+            <span v-if="issue?.id === id" class="warning">{{ issue.text }}</span>
+            <span v-else-if="recording === id">Esc 取消 · Backspace 清除</span>
+          </span>
+          <AppTooltip v-if="modified.includes(id)" :text="'恢复默认' + (commands[id].key ? ' · ' + commands[id].key : '')">
+            <button
+              class="icon-btn"
+              :aria-label="'重置' + commands[id].label + '快捷键'"
+              @click="change(id, commands[id].key)"
+              @blur="issue?.id === id && listen()"
+            ><RotateCcw :size="14" /></button>
+          </AppTooltip>
+          <button
+            class="binding"
+            :class="{ listening: recording === id }"
+            :aria-label="'修改' + commands[id].label + '快捷键'"
+            :aria-pressed="recording === id"
+            @click="listen(recording === id ? undefined : id)"
+            @keydown="record(id, $event)"
+            @blur="recording === id && listen()"
+          >
+            <span v-if="recording === id">按下组合键</span>
+            <kbd v-else-if="binding(id)">{{ shortcutLabel(id) }}</kbd>
+            <span v-else>未设置</span>
+          </button>
+        </div>
+      </section>
+    </ScrollArea>
+    <ConfirmDialog
+      :open="confirm"
+      title="重置全部快捷键？"
+      :icon="RotateCcw"
+      :description="'将恢复 ' + modified.length + ' 项自定义快捷键的默认设置。'"
+      primary
+      confirm-label="重置"
+      @confirm="resetAll"
+      @close="confirm = false"
+    />
+  </div>
+</template>
+
+<style scoped>
+.shortcut-settings {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.toolbar {
+  margin: var(--field-gap) var(--scrollbar-space) 0 2px;
+}
+.commands {
+  flex: 1;
+}
+.toolbar,
+.field,
+.command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.field {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-height);
+  padding: 0 4px 0 11px;
+  background: var(--field-surface);
+  border: 1px solid var(--input-border);
+  border-radius: var(--control-radius);
+  color: var(--muted);
+}
+.field:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+.field input {
+  color: var(--ink);
+  font-size: 13px;
+}
+.toolbar .text-action {
+  height: var(--control-height);
+  padding-inline: 8px;
+  border-radius: var(--control-radius);
+  font-size: 13px;
+  color: var(--label);
+}
+.toolbar .text-action:enabled:hover,
+.binding:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+section + section {
+  margin-top: var(--field-gap);
+}
+h3 {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--separator);
+  padding-bottom: 6px;
+  margin-bottom: 4px;
+}
+.command {
+  min-height: 38px;
+  font-size: 13px;
+}
+.binding {
+  flex-shrink: 0;
+  color: var(--muted);
+  padding: 4px 7px;
+  min-height: 30px;
+  min-width: 66px;
+  border-radius: 6px;
+  text-align: right;
+}
+.binding:hover kbd,
+.binding:focus-visible kbd {
+  color: var(--ink);
+}
+.binding.listening {
+  color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.help,
+.empty {
+  color: var(--muted);
+  font-size: 12px;
+}
+.help {
+  flex: 1;
+  text-align: right;
+  line-height: 16px;
+}
+.empty {
+  padding: 32px 0;
+  text-align: center;
+}
+</style>

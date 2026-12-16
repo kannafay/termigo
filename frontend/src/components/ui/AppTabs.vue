@@ -6,7 +6,7 @@ import ScrollArea from './ScrollArea.vue'
 const props = defineProps<{
   label: string
   variant?: 'form'
-  items: readonly { value: T; label: string; icon?: Component; activeIconColor?: string }[]
+  items: readonly { value: T; label: string; icon?: Component; activeIconColor?: string; scroll?: boolean }[]
 }>()
 const active = defineModel<T>({ required: true })
 const activeIndex = computed(() => props.items.findIndex((item) => item.value === active.value))
@@ -58,11 +58,11 @@ defineExpose({ focus, focusInvalid })
         <TabsContent
           v-for="(item, index) in items"
           :key="item.value"
-          :as="ScrollArea"
+          :as="item.scroll === false ? 'div' : ScrollArea"
           :padding="
-            variant === 'form' ? 'var(--field-gap) var(--scrollbar-space) var(--field-gap) 2px' : undefined
+            variant === 'form' && item.scroll !== false ? 'var(--field-gap) var(--scrollbar-space) var(--field-gap) 2px' : undefined
           "
-          fade
+          :fade="item.scroll === false ? undefined : true"
           :value="item.value"
           :style="{ gridColumn: index + 1 }"
           :inert="item.value !== active"
@@ -193,6 +193,7 @@ defineExpose({ focus, focusInvalid })
 .panel {
   grid-row: 1;
   min-width: 0;
+  min-height: 0;
   outline: none;
 }
 @media (prefers-reduced-motion: no-preference) {

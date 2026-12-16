@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchShortcut } from '../shortcuts'
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import {
@@ -120,10 +121,19 @@ function activate(row: TreeRow) {
 }
 
 function onKey(event: KeyboardEvent) {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
   const i = index.value
-  const row = rows.value[i]!
+  const row = rows.value[i]
+  if (!row || event.isComposing) return
   const folder = row.kind === 'directory'
+  if (matchShortcut(event, 'refresh')) {
+    const path = folder ? row.path : row.parent
+    if (path === current.path) return
+    event.stopPropagation()
+    event.preventDefault()
+    if (!event.repeat) void load(path)
+    return
+  }
+  if (event.altKey || event.ctrlKey || event.metaKey) return
   switch (event.key) {
     case 'ArrowUp':
       focus(i - 1)
@@ -151,13 +161,6 @@ function onKey(event: KeyboardEvent) {
     case 'Enter':
       if (!event.repeat) activate(row)
       break
-    case 'F5': {
-      const path = folder ? row.path : row.parent
-      if (path === current.path) return
-      if (!event.repeat) void load(path)
-      event.stopPropagation()
-      break
-    }
     default:
       return
   }

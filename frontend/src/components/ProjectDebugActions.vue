@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchShortcut, shortcutHint } from '../shortcuts'
 import { computed, shallowRef, watch } from 'vue'
 import {
   ArrowDownToLine,
@@ -23,9 +24,9 @@ const saving = shallowRef(false)
 const error = shallowRef('')
 const paused = computed(() => phase.value === 'paused')
 const steps = [
-  { command: 'next', key: 'F10', label: '单步跳过', icon: CornerRightDown },
-  { command: 'stepIn', key: 'F11', label: '单步进入', icon: ArrowDownToLine },
-  { command: 'stepOut', key: 'Shift+F11', label: '单步跳出', icon: ArrowUpFromLine },
+  { command: 'next', key: 'stepOver', label: '单步跳过', icon: CornerRightDown },
+  { command: 'stepIn', key: 'stepIn', label: '单步进入', icon: ArrowDownToLine },
+  { command: 'stepOut', key: 'stepOut', label: '单步跳出', icon: ArrowUpFromLine },
 ] as const
 const description = computed(() => {
   const target = requested.value
@@ -76,28 +77,22 @@ async function start() {
 }
 
 function shortcut(e: KeyboardEvent) {
-  if (
-    e.ctrlKey ||
-    e.metaKey ||
-    e.altKey ||
-    !(e.target instanceof Element) ||
-    !e.target.closest('.project-editor')
-  )
-    return
-  const key = (e.shiftKey ? 'Shift+' : '') + e.code
+  if (!(e.target instanceof Element) || !e.target.closest('.project-editor')) return
+  const key = matchShortcut(e, 'debug', 'stopDebug', 'breakpoint', 'stepOver', 'stepIn', 'stepOut')
+  if (!key) return
   const step = steps.find((item) => item.key === key)
   if (
-    !(key === 'F5' && (running.value || candidate.value)) &&
-    !(key === 'Shift+F5' && running.value) &&
-    !(key === 'F9' && candidate.value) &&
+    !(key === 'debug' && (running.value || candidate.value)) &&
+    !(key === 'stopDebug' && running.value) &&
+    !(key === 'breakpoint' && candidate.value) &&
     !(step && running.value)
   )
     return
   e.preventDefault()
   e.stopPropagation()
   if (e.repeat) return
-  if (key === 'F9') emit('breakpoint')
-  else if (key === 'Shift+F5') void debug.stop()
+  if (key === 'breakpoint') emit('breakpoint')
+  else if (key === 'stopDebug') void debug.stop()
   else if (step) void debug.control(step.command)
   else if (paused.value) void debug.control('continue')
   else if (!running.value) ask()
@@ -107,7 +102,7 @@ defineExpose({ shortcut })
 <template>
   <div class="tools" v-if="running || candidate">
     <template v-if="running">
-      <AppTooltip :text="paused ? '继续 (F5)' : '暂停'" side="bottom">
+      <AppTooltip :text="paused ? shortcutHint('debug', '继续') : '暂停'" side="bottom">
         <button
           class="icon-btn run"
           :aria-label="paused ? '继续' : '暂停'"
@@ -117,7 +112,7 @@ defineExpose({ shortcut })
           <component :is="paused ? Play : Pause" :size="15" />
         </button>
       </AppTooltip>
-      <AppTooltip v-for="step in steps" :key="step.command" :text="step.label + ' (' + step.key + ')'">
+      <AppTooltip v-for="step in steps" :key="step.command" :text="shortcutHint(step.key, step.label)">
         <button
           class="icon-btn"
           :aria-label="step.label"
@@ -127,7 +122,7 @@ defineExpose({ shortcut })
           <component :is="step.icon" :size="15" />
         </button>
       </AppTooltip>
-      <AppTooltip text="停止调试 (Shift+F5)">
+      <AppTooltip :text="shortcutHint('stopDebug')">
         <button
           class="icon-btn stop"
           aria-label="停止调试"
@@ -141,7 +136,8 @@ defineExpose({ shortcut })
     <AppTooltip
       v-else
       :text="
-        '启动远程调试 (F5)\n' + (candidate?.adapter === 'dlv' ? 'Delve' : 'debugpy') + ' · 切换断点 (F9)'
+        shortcutHint('debug', '启动远程调试') + '\n' +
+        (candidate?.adapter === 'dlv' ? 'Delve' : 'debugpy') + ' · ' + shortcutHint('breakpoint')
       "
     >
       <button class="icon-btn run" aria-label="启动远程调试" :disabled="!canStart" @click="ask">

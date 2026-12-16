@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchShortcut, shortcutHint } from '../shortcuts'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { Clipboard } from '@wailsio/runtime'
 import { Check, CodeXml, Copy, LoaderCircle, RefreshCw, Save } from 'lucide-vue-next'
@@ -96,23 +97,16 @@ watch(
 function shortcut(event: KeyboardEvent) {
   if (!active || covered.value || event.isComposing) return
   tools.value?.shortcut(event)
-  if (
-    event.defaultPrevented ||
-    !event.ctrlKey ||
-    event.altKey ||
-    event.metaKey ||
-    (event.shiftKey && event.code !== 'KeyS')
-  )
-    return
+  const command = matchShortcut(event, 'save', 'saveAll', 'closeFile', 'previousFile', 'nextFile')
   const target = file.value
-  if (event.code === 'KeyS' && event.shiftKey) {
+  if (command === 'saveAll') {
     if (!event.repeat) void files.saveAll()
-  } else if (event.code === 'KeyS' && target) {
+  } else if (command === 'save' && target) {
     if (!event.repeat) void target.save()
-  } else if (event.code === 'KeyW' && target) {
+  } else if (command === 'closeFile' && target) {
     if (!event.repeat) request(target)
-  } else if (event.code === 'PageDown' || event.code === 'PageUp') {
-    files.cycle(event.code === 'PageDown' ? 1 : -1)
+  } else if (command === 'nextFile' || command === 'previousFile') {
+    files.cycle(command === 'nextFile' ? 1 : -1)
     if (!target) void nextTick(focus)
   } else return
   event.preventDefault()
@@ -178,7 +172,7 @@ defineExpose({ shortcut, focus, replace })
         >
         <AppTooltip
           v-if="ready && server"
-          :text="label + ' · ' + server + (enabled ? '\n转到定义 (F12)' : '')"
+          :text="label + ' · ' + server + (enabled ? '\n' + shortcutHint('definition') : '')"
           side="top"
         >
           <button
@@ -206,7 +200,7 @@ defineExpose({ shortcut, focus, replace })
             <RefreshCw :size="15" />
           </button>
         </AppTooltip>
-        <AppTooltip v-if="ready && !ready.source.value?.readOnly" text="保存 (Ctrl+S)" side="top">
+        <AppTooltip v-if="ready && !ready.source.value?.readOnly" :text="shortcutHint('save', '保存')" side="top">
           <button
             class="icon-btn save"
             aria-label="保存"

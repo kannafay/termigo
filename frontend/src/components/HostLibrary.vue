@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ariaShortcuts, shortcutHint, shortcutLabel } from '../shortcuts'
 import { computed, nextTick, reactive, shallowRef, useTemplateRef, watch } from 'vue'
 import {
   ChevronDown,
@@ -123,7 +124,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
           spellcheck="false"
           @keydown.esc="clearSearch"
         />
-        <kbd v-if="!query">Ctrl F</kbd>
+        <kbd v-if="!query && shortcutLabel('findHost')">{{ shortcutLabel('findHost', ' ') }}</kbd>
       </label>
       <AppTooltip v-if="query" text="清除搜索" side="right">
         <button class="icon-btn" aria-label="清除搜索" @click="clearSearch">
@@ -140,7 +141,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
             </button>
           </AppTooltip>
         </div>
-        <AppTooltip text="新建主机 (Ctrl+N)" side="right">
+        <AppTooltip :text="shortcutHint('newHost')" side="right">
           <button class="icon-btn" aria-label="新建主机" @click="create()">
             <Plus :size="18" />
           </button>
@@ -219,7 +220,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
         </div>
       </template>
     </AppTabs>
-    <button class="settings" @click="emit('settings')">
+    <button class="settings" :aria-keyshortcuts="ariaShortcuts('settings')" @click="emit('settings')">
       <Settings2 />
       设置
       <span>{{ mode }}</span>
@@ -271,6 +272,9 @@ aside[inert] {
   color: var(--ink);
 }
 .search kbd {
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   border: none;
   background: none;
   padding: 0;

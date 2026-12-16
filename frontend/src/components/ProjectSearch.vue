@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ariaShortcuts, matchShortcut, shortcutHint } from '../shortcuts'
 import { computed, shallowRef, watch, nextTick, useTemplateRef } from 'vue'
 import { CaseSensitive, Replace, Search, Square, WholeWord } from 'lucide-vue-next'
 import { Sessions } from '../desktop'
@@ -108,10 +109,16 @@ function focusField(replace: boolean) {
   replacing.value = replace
   void nextTick(() => (replace ? replaceField : queryField).value?.focus())
 }
+function focusByKey(event: KeyboardEvent) {
+  const command = matchShortcut(event, 'findProject', 'replaceProject')
+  if (!command) return
+  event.preventDefault()
+  focusField(command === 'replaceProject')
+}
 useProjectShortcut(
   () => !!active && !!session,
-  ['KeyF', 'KeyH'],
-  (code) => show(code === 'KeyH'),
+  ['findProject', 'replaceProject'],
+  (command) => show(command === 'replaceProject'),
 )
 watch(
   () => session,
@@ -123,8 +130,8 @@ watch(
 </script>
 
 <template>
-  <AppTooltip v-if="session" text="搜索项目 (Ctrl+Shift+F)">
-    <button class="icon-btn" aria-label="搜索项目" aria-keyshortcuts="Control+Shift+F" @click="show()">
+  <AppTooltip v-if="session" :text="shortcutHint('findProject')">
+    <button class="icon-btn" aria-label="搜索项目" :aria-keyshortcuts="ariaShortcuts('findProject')" @click="show()">
       <Search />
     </button>
   </AppTooltip>
@@ -140,8 +147,7 @@ watch(
     <form
       class="form queries"
       @submit.prevent="search"
-      @keydown.ctrl.shift.f.exact.prevent="focusField(false)"
-      @keydown.ctrl.shift.h.exact.prevent="focusField(true)"
+      @keydown="focusByKey"
     >
       <div class="query">
         <input
@@ -180,7 +186,7 @@ watch(
               <WholeWord />
             </button>
           </AppTooltip>
-          <AppTooltip text="替换 (Ctrl+Shift+H)">
+          <AppTooltip :text="shortcutHint('replaceProject', '替换')">
             <button
               type="button"
               class="icon-btn"

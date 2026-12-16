@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchShortcut, shortcutHint } from '../shortcuts'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { Clipboard } from '@wailsio/runtime'
 import { Check, Copy, FilePenLine, RefreshCw } from 'lucide-vue-next'
@@ -37,6 +38,12 @@ function discard() {
   if (action === 'reload') void reload()
   else emit('close')
 }
+function saveByKey(event: KeyboardEvent) {
+  if (!matchShortcut(event, 'save')) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (!event.repeat) void save()
+}
 async function copy() {
   try {
     await Clipboard.SetText(draft.value)
@@ -65,10 +72,7 @@ watch(loading, async (pending) => {
     :busy="saving"
     @close="request('close')"
   >
-    <div
-      class="text-editor"
-      @keydown.ctrl.s.exact.capture.prevent.stop="!$event.repeat && !$event.isComposing && save()"
-    >
+    <div class="text-editor" @keydown.capture="saveByKey">
       <div class="tools">
         <AppTooltip :text="path"
           ><bdi class="truncate">{{ path }}</bdi></AppTooltip
@@ -105,7 +109,7 @@ watch(loading, async (pending) => {
           <span v-if="dirty" class="dirty">未保存</span>
         </span>
         <button class="button" :disabled="saving" @click="request('close')">关闭</button>
-        <AppTooltip v-if="source && !source.readOnly" text="保存 (Ctrl+S)" side="top">
+        <AppTooltip v-if="source && !source.readOnly" :text="shortcutHint('save', '保存')" side="top">
           <button class="button primary" :disabled="!canSave" @click="save">
             {{ saving ? '保存中…' : '保存' }}
           </button>

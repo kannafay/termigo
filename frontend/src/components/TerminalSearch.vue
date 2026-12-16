@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchShortcut } from '../shortcuts'
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { CaseSensitive, ChevronDown, ChevronUp, Search, X } from 'lucide-vue-next'
 import { SearchAddon } from '@xterm/addon-search'
@@ -57,8 +58,8 @@ function revealMatch() {
 function navigate(event: KeyboardEvent) {
   if (event.isComposing) return
   if (event.key === 'Escape') emit('close')
+  else if (matchShortcut(event, 'findOutput')) focus()
   else if (event.key === 'Enter' && event.target === input.value) find(event.shiftKey)
-  else if (event.ctrlKey && event.shiftKey && event.code === 'KeyF') focus()
   else return
   event.preventDefault()
   event.stopPropagation()

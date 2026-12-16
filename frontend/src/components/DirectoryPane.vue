@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchShortcut, shortcutHint } from '../shortcuts'
 import {
   computed,
   inject,
@@ -145,9 +146,9 @@ onBeforeUnmount(() => {
 })
 
 const controls = computed(() => [
-  { icon: ArrowLeft, text: '后退', run: back, disabled: !canBack.value },
-  { icon: ArrowRight, text: '前进', run: forward, disabled: !canForward.value },
-  { icon: ArrowUp, text: '上一级', run: up, disabled: !current.value?.parent },
+  { icon: ArrowLeft, text: '后退', command: 'back' as const, run: back, disabled: !canBack.value },
+  { icon: ArrowRight, text: '前进', command: 'forward' as const, run: forward, disabled: !canForward.value },
+  { icon: ArrowUp, text: '上一级', command: 'up' as const, run: up, disabled: !current.value?.parent },
   ...(!remote
     ? [
         {
@@ -159,8 +160,18 @@ const controls = computed(() => [
       ]
     : []),
   ...(projectRoot ? [] : [{ icon: House, text: '主目录', run: () => navigate('') }]),
-  { icon: RefreshCw, text: '刷新', run: refresh, disabled: loading.value },
+  { icon: RefreshCw, text: '刷新', command: 'refresh' as const, run: refresh, disabled: loading.value },
 ])
+
+function navigateByKey(event: KeyboardEvent) {
+  const command = matchShortcut(event, 'back', 'forward', 'up', 'refresh', 'address')
+  if (!command) return
+  event.preventDefault()
+  if (event.repeat || offline.value) return
+  if (command === 'address') return void focusAddress()
+  const control = controls.value.find((item) => 'command' in item && item.command === command)
+  if (control && !control.disabled) void control.run()
+}
 
 const canOpenProject = computed(
   () =>
@@ -260,11 +271,7 @@ onMounted(() => {
     :aria-label="label + '目录'"
     :aria-busy="loading"
     @keydown.capture="editor?.shortcut($event)"
-    @keydown.alt.left.exact.prevent="!offline && back()"
-    @keydown.alt.right.exact.prevent="!offline && forward()"
-    @keydown.alt.up.exact.prevent="!offline && up()"
-    @keydown.f5.prevent="!offline && !loading && refresh()"
-    @keydown.ctrl.l.exact.prevent="!offline && focusAddress()"
+    @keydown="navigateByKey"
   >
     <div class="toolbar">
       <AppTooltip
@@ -310,7 +317,11 @@ onMounted(() => {
             <FolderCode />
           </button>
         </AppTooltip>
-        <AppTooltip v-for="control in controls" :key="control.text" :text="control.text">
+        <AppTooltip
+          v-for="control in controls"
+          :key="control.text"
+          :text="'command' in control && control.command ? shortcutHint(control.command, control.text) : control.text"
+        >
           <button
             class="icon-btn"
             :aria-label="label + control.text"

@@ -6,6 +6,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { message, Sessions, type Host, type Login, type OpenResult } from '../desktop'
+import { shortcutLabel, type ShortcutId } from '../shortcuts'
 import { terminalFont, terminalColors } from '../terminal/preferences'
 import { useReconnect } from '../composables/useReconnect'
 import { bindTerminalInput, selectText } from '../terminal/input'
@@ -22,7 +23,7 @@ const props = defineProps<{
   active: boolean
   focused: boolean
   skipForwards: boolean
-  paneActions: () => Action[]
+  paneActions: () => (Action & { command?: ShortcutId })[]
   autoReconnect: boolean
 }>()
 const emit = defineEmits<{ close: []; connected: [host: Host] }>()
@@ -162,11 +163,11 @@ async function insertSnippet(text: string) {
 
 function actions(): Action[] {
   return [
-    { label: '复制', icon: Copy, shortcut: 'Ctrl+C', disabled: !hasSelection.value, run: input.copy },
-    { label: '粘贴', icon: ClipboardPaste, shortcut: 'Ctrl+V', disabled: !id.value, run: input.paste },
-    { label: '全选', icon: SquareDashed, shortcut: 'Ctrl+Shift+A', run: input.selectAll },
-    { label: '搜索终端', icon: Search, shortcut: 'Ctrl+Shift+F', separatorBefore: true, run: search },
-    { label: '命令片段', icon: SquareTerminal, disabled: !id.value, run: openSnippets },
+    { label: '复制', icon: Copy, shortcut: shortcutLabel('copy'), disabled: !hasSelection.value, run: input.copy },
+    { label: '粘贴', icon: ClipboardPaste, shortcut: shortcutLabel('paste'), disabled: !id.value, run: input.paste },
+    { label: '全选', icon: SquareDashed, shortcut: shortcutLabel('selectOutput'), run: input.selectAll },
+    { label: '搜索终端', icon: Search, shortcut: shortcutLabel('findOutput'), separatorBefore: true, run: search },
+    { label: '命令片段', icon: SquareTerminal, shortcut: shortcutLabel('snippets'), disabled: !id.value, run: openSnippets },
     ...props.paneActions().map((action, index) => ({ ...action, separatorBefore: index === 0 })),
   ]
 }
@@ -308,7 +309,20 @@ onMounted(() => {
   terminal.loadAddon(fit)
   terminal.open(surface.value!)
   terminal.loadAddon(new ScrollbarAddon())
-  input = bindTerminalInput(terminal, { session: () => id.value, send, warn, search, clipboard: Clipboard })
+  input = bindTerminalInput(terminal, {
+    session: () => id.value,
+    send,
+    warn,
+    search,
+    clipboard: Clipboard,
+    snippets: () => {
+      if (id.value) openSnippets()
+    },
+    split: (direction) => {
+      const action = props.paneActions().find((item) => item.command === direction)
+      if (action && !action.disabled) action.run()
+    },
+  })
   terminal.onSelectionChange(() => (hasSelection.value = terminal.hasSelection()))
   observer = new ResizeObserver(scheduleResize)
   observer.observe(surface.value!)

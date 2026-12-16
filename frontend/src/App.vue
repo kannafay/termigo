@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchShortcut } from './shortcuts'
 import {
   computed,
   defineAsyncComponent,
@@ -123,40 +124,40 @@ async function deleteHost() {
   library.value?.focus()
 }
 function shortcuts(e: KeyboardEvent) {
-  if (modal.value || confirmExit.value || e.isComposing || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey)
-    return
+  if (modal.value || confirmExit.value) return
   if (
     e.target instanceof Element &&
     e.target.closest('.pane, .project-editor, [role="menu"], [role="dialog"]')
   )
     return
-  switch (e.code) {
-    case 'KeyT':
-      if (!e.repeat) open(null)
+  const command = matchShortcut(e, 'local', 'newHost', 'sidebar', 'findHost', 'quick', 'settings')
+  if (!command) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (e.repeat) return
+  switch (command) {
+    case 'local':
+      open(null)
       break
-    case 'KeyN':
+    case 'newHost':
       if (active.value) show('editor')
       else home.value?.create()
       break
-    case 'KeyB':
-      if (!e.repeat) sidebar.value = !sidebar.value
+    case 'sidebar':
+      sidebar.value = !sidebar.value
       break
-    case 'KeyF':
+    case 'findHost':
       sidebar.value = true
       void nextTick(() => library.value?.focus())
       break
-    case 'KeyK':
+    case 'quick':
       active.value = 0
       void nextTick(() => home.value?.focus())
       break
-    case 'Comma':
+    case 'settings':
       show('settings')
       break
-    default:
-      return
   }
-  e.preventDefault()
-  e.stopPropagation()
 }
 
 function finish(action = confirmExit.value) {

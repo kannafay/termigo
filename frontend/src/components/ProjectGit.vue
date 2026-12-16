@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ariaShortcuts, shortcutHint } from '../shortcuts'
 import { computed, shallowRef, watch } from 'vue'
 import {
   ArrowDown,
@@ -58,7 +59,7 @@ const {
 
 useProjectShortcut(
   () => !!active && !!session,
-  ['KeyG'],
+  ['git'],
   () => void show(),
 )
 
@@ -93,11 +94,11 @@ function openFile(row: GitRow) {
 </script>
 
 <template>
-  <AppTooltip v-if="session" text="源代码管理 (Ctrl+Shift+G)">
+  <AppTooltip v-if="session" :text="shortcutHint('git')">
     <button
       class="icon-btn"
       aria-label="源代码管理"
-      aria-keyshortcuts="Control+Shift+G"
+      :aria-keyshortcuts="ariaShortcuts('git')"
       :disabled="files.saving.value"
       @click="show"
     >

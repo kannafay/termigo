@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ariaShortcuts, shortcutHint } from '../shortcuts'
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { Check, ChevronRight, CircleAlert, SaveAll } from 'lucide-vue-next'
 import type { ProjectFile, ProjectFiles } from '../composables/useProjectFiles'
@@ -44,11 +45,11 @@ function inspect(file: ProjectFile) {
         <CircleAlert :size="15" />{{ failures.length }}
       </button>
     </AppTooltip>
-    <AppTooltip :text="progress ? status : '全部保存 (Ctrl+Shift+S)'">
+    <AppTooltip :text="progress ? status : shortcutHint('saveAll')">
       <button
         class="icon-btn save-all"
         aria-label="全部保存"
-        aria-keyshortcuts="Control+Shift+S"
+        :aria-keyshortcuts="ariaShortcuts('saveAll')"
         :aria-busy="!!progress"
         :disabled="!canSaveAll"
         @click="save()"

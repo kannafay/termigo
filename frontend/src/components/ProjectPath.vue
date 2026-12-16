@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { shortcutHint } from '../shortcuts'
 import { computed } from 'vue'
 import { ChevronRight, FolderCode, Pencil } from 'lucide-vue-next'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -37,7 +38,7 @@ const crumbs = computed(() => {
         </button>
       </AppTooltip>
     </template>
-    <AppTooltip text="编辑路径 (Ctrl+L)">
+    <AppTooltip :text="shortcutHint('address')">
       <button class="icon-btn" aria-label="编辑项目路径" @click="$emit('edit')"><Pencil :size="14" /></button>
     </AppTooltip>
   </nav>

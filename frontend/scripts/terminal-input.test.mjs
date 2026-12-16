@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { bindTerminalInput, selectText } from '../src/terminal/input.ts'
+import { resetBindings, setBinding } from '../src/shortcuts.ts'
 
 function pane(output = []) {
-  const state = { id: 'first', selection: '', searches: 0, writes: [], copies: [] }
+  const state = { id: 'first', selection: '', searches: 0, writes: [], copies: [], commands: [] }
   const read = Promise.withResolvers()
   const textarea = { ownerDocument: {} }
   textarea.ownerDocument.activeElement = textarea
@@ -40,6 +41,8 @@ function pane(output = []) {
     session: () => state.id,
     send: (key, text) => state.writes.push([key, text]),
     search: () => state.searches++,
+    snippets: () => state.commands.push('snippets'),
+    split: (action) => state.commands.push(action),
     warn: assert.fail,
     clipboard: { Text: () => read.promise, SetText: async (text) => state.copies.push(text) },
   })
@@ -104,6 +107,31 @@ test('terminal shortcuts preserve Ctrl+F and Ctrl+C without a selection', async 
   await setImmediate()
   assert.deepEqual(state.copies, ['one', 'two'])
   assert.deepEqual(state.writes, [])
+})
+
+test('an open terminal picks up rebindings, ignores repeats and preserves the interrupt key', async (t) => {
+  const { state, press } = pane()
+  globalThis.localStorage = { setItem() {} }
+  t.after(() => {
+    resetBindings()
+    delete globalThis.localStorage
+  })
+  assert.equal(setBinding('findOutput', 'Alt+R'), '')
+  assert.equal(setBinding('copy', 'Ctrl+Shift+C'), '')
+  assert.equal(press('KeyC'), true)
+  state.selection = 'selected'
+  assert.equal(press('KeyC', { shiftKey: true }), false)
+  assert.equal(press('KeyF', { shiftKey: true }), true)
+  assert.equal(press('KeyR', { ctrlKey: false, altKey: true }), false)
+  for (const [id, code] of [['snippets', 'F1'], ['splitRight', 'F2'], ['splitDown', 'F3']]) {
+    assert.equal(setBinding(id, code), '')
+    assert.equal(press(code, { ctrlKey: false }), false)
+    assert.equal(press(code, { ctrlKey: false, repeat: true }), false)
+  }
+  await setImmediate()
+  assert.deepEqual(state.copies, ['selected'])
+  assert.deepEqual(state.commands, ['snippets', 'splitRight', 'splitDown'])
+  assert.equal(state.searches, 1)
 })
 
 test('a pending menu paste precedes the next keystroke', async () => {

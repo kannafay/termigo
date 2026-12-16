@@ -1,5 +1,6 @@
 import type { Clipboard } from '@wailsio/runtime'
 import type { IBufferRange, Terminal } from '@xterm/xterm'
+import { matchShortcut } from '../shortcuts.ts'
 
 // xterm's buffer includes the unused cells below the prompt. Retain indentation
 // and internal blank lines, but never select a range made of padding alone.
@@ -37,11 +38,13 @@ type InputHandlers = {
   send: (key: string, text: string) => void
   warn: (message: string) => void
   search: () => void
+  snippets: () => void
+  split: (direction: 'splitRight' | 'splitDown') => void
 }
 
 export function bindTerminalInput(
   terminal: Terminal,
-  { session, send, warn, search, clipboard }: InputHandlers,
+  { session, send, warn, search, snippets, split, clipboard }: InputHandlers,
 ) {
   let queue = Promise.resolve()
   let pasting = false
@@ -84,28 +87,23 @@ export function bindTerminalInput(
   }
 
   terminal.attachCustomKeyEventHandler((event) => {
-    if (event.type !== 'keydown' || event.isComposing || event.altKey || event.metaKey) return true
+    if (event.type !== 'keydown' || event.isComposing || event.metaKey) return true
     const { ctrlKey: ctrl, shiftKey: shift, code } = event
     // Let the WebView dispatch a contextmenu event on the focused textarea.
-    if (!ctrl && shift && code === 'F10') return false
-    let action: () => void
-    if (ctrl && code === 'KeyC') {
-      // Without a selection, Ctrl+C belongs to the foreground process.
-      if (!shift && !terminal.getSelection().trim()) return true
-      action = copy
-    } else if (ctrl && !shift && code === 'Insert') {
-      action = copy
-    } else if ((ctrl && code === 'KeyV') || (!ctrl && shift && code === 'Insert')) {
-      action = paste
-    } else if (ctrl && shift && code === 'KeyA') {
-      action = selectAll
-    } else if (ctrl && shift && code === 'KeyF') {
-      action = search
-    } else {
+    if (!ctrl && !event.altKey && shift && code === 'F10') return false
+    const action = matchShortcut(event, 'copy', 'paste', 'selectOutput', 'findOutput', 'snippets', 'splitRight', 'splitDown')
+    if (!action) return true
+    // Without a selection, Ctrl+C belongs to the foreground process.
+    if (action === 'copy' && ctrl && !shift && !event.altKey && code === 'KeyC' && !terminal.getSelection().trim())
       return true
-    }
     event.preventDefault()
-    if (!event.repeat) action()
+    if (event.repeat) return false
+    if (action === 'copy') copy()
+    else if (action === 'paste') paste()
+    else if (action === 'selectOutput') selectAll()
+    else if (action === 'findOutput') search()
+    else if (action === 'snippets') snippets()
+    else split(action)
     return false
   })
   return { copy, paste, selectAll }

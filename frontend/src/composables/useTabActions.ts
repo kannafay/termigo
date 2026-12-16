@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import type { Host } from '../desktop'
+import { shortcutLabel } from '../shortcuts'
 import type { Tab } from './useTabs'
 import type { Axis, PaneLayout } from '../terminal/layout'
 
@@ -23,8 +24,22 @@ export function splitActions(layout: PaneLayout, key = layout.current, select?: 
     layout.split(axis, key)
   }
   return [
-    { label: '向右分屏', icon: Columns2, disabled: !layout.canSplit('x', key), run: () => split('x') },
-    { label: '向下分屏', icon: Rows2, disabled: !layout.canSplit('y', key), run: () => split('y') },
+    {
+      label: '向右分屏',
+      icon: Columns2,
+      command: 'splitRight' as const,
+      shortcut: shortcutLabel('splitRight'),
+      disabled: !layout.canSplit('x', key),
+      run: () => split('x'),
+    },
+    {
+      label: '向下分屏',
+      icon: Rows2,
+      command: 'splitDown' as const,
+      shortcut: shortcutLabel('splitDown'),
+      disabled: !layout.canSplit('y', key),
+      run: () => split('y'),
+    },
     ...(layout.geometry.panes.length > 1
       ? [{ label: '关闭当前分屏', icon: X, run: () => layout.close(key) }]
       : []),

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchShortcut, shortcutLabel } from '../shortcuts'
 import { computed, inject, shallowRef, useTemplateRef, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import {
@@ -116,12 +117,12 @@ const actions = computed(() => {
         ]
       : []),
     { label: '新建文件', icon: FilePlus2, ...action('file') },
-    { label: '新建文件夹', icon: FolderPlus, shortcut: 'Ctrl+Shift+N', ...action('directory') },
-    { label: '重命名', icon: Pencil, shortcut: 'F2', separatorBefore: true, ...action('rename') },
+    { label: '新建文件夹', icon: FolderPlus, shortcut: shortcutLabel('newFolder'), ...action('directory') },
+    { label: '重命名', icon: Pencil, shortcut: shortcutLabel('rename'), separatorBefore: true, ...action('rename') },
     ...(props.remote
-      ? [{ label: '文件权限', icon: LockKeyhole, shortcut: 'Alt+Enter', ...action('permissions') }]
+      ? [{ label: '文件权限', icon: LockKeyhole, shortcut: shortcutLabel('permissions'), ...action('permissions') }]
       : []),
-    { label: '删除', icon: Trash2, shortcut: 'Delete', danger: true, ...action('delete') },
+    { label: '删除', icon: Trash2, shortcut: shortcutLabel('deleteFiles'), danger: true, ...action('delete') },
   ]
 })
 
@@ -137,14 +138,31 @@ function context(event: MouseEvent) {
 }
 
 function shortcut(event: KeyboardEvent) {
-  if (event.repeat || event.isComposing || event.altKey || event.metaKey) return
-  if (event.ctrlKey && event.shiftKey && event.code === 'KeyN') {
-    event.preventDefault()
-    edit('directory')
-  } else if (!event.ctrlKey && !event.shiftKey && (event.key === 'Delete' || event.key === 'F2')) {
-    event.preventDefault()
-    edit(event.key === 'F2' ? 'rename' : 'delete')
+  if (!event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing) {
+    const target: Record<string, number> = {
+      Home: 0,
+      End: entries.value.length - 1,
+      PageUp: cursor.value - page.value,
+      PageDown: cursor.value + page.value,
+      ArrowUp: cursor.value - 1,
+      ArrowDown: cursor.value + 1,
+    }
+    const index = target[event.key]
+    if (typeof index === 'number') {
+      event.preventDefault()
+      select(index, event.shiftKey)
+      return
+    }
   }
+  const command = matchShortcut(event, 'newFolder', 'rename', 'deleteFiles', 'selectFiles', 'permissions')
+  if (!command) return
+  event.preventDefault()
+  if (event.repeat || choosing.value) return
+  if (command === 'selectFiles') all()
+  else if (command === 'permissions') {
+    if (props.remote) edit('permissions')
+  } else if (command === 'newFolder') edit('directory')
+  else edit(command === 'rename' ? 'rename' : 'delete')
 }
 
 function reveal(name: string, index: number) {
@@ -278,20 +296,8 @@ watch([() => props.directory.path, column, reverse], () => {
           @focus="focusList"
           @contextmenu.capture="context"
           @keydown="shortcut"
-          @keydown.down.exact.prevent="select(cursor + 1)"
-          @keydown.up.exact.prevent="select(cursor - 1)"
-          @keydown.shift.down.exact.prevent="select(cursor + 1, true)"
-          @keydown.shift.up.exact.prevent="select(cursor - 1, true)"
-          @keydown.home.prevent="select(0, $event.shiftKey)"
-          @keydown.end.prevent="select(entries.length - 1, $event.shiftKey)"
-          @keydown.page-down.prevent="select(cursor + page, $event.shiftKey)"
-          @keydown.page-up.prevent="select(cursor - page, $event.shiftKey)"
-          @keydown.ctrl.a.exact.prevent="!choosing && all()"
           @keydown.esc.prevent="clear"
           @keydown.enter.exact.prevent="!$event.repeat && open(entries[Math.max(0, cursor)])"
-          @keydown.alt.enter.exact.prevent="
-            remote && !$event.repeat && !$event.isComposing && edit('permissions')
-          "
           @click.self="clear"
         >
           <div v-if="!entries.length" class="empty" role="status">

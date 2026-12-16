@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { shortcutLabel } from '../shortcuts'
 import { shallowRef, useId, useTemplateRef } from 'vue'
 import { ArrowRight, FolderOpen, History, Plus, SquareTerminal, Terminal } from 'lucide-vue-next'
 import { message, type Host } from '../desktop'
@@ -85,7 +86,7 @@ defineExpose({ focus: () => quick.value?.focus(), create })
             placeholder="用户名@主机地址:端口"
             @input="error = ''"
           />
-          <kbd v-if="!target">Ctrl K</kbd>
+          <kbd v-if="!target && shortcutLabel('quick')">{{ shortcutLabel('quick', ' ') }}</kbd>
         </label>
         <AppTooltip text="最近连接">
           <button class="icon-btn recent" aria-label="最近连接" type="button" @click="emit('recent')">
@@ -103,12 +104,12 @@ defineExpose({ focus: () => quick.value?.focus(), create })
         <button class="text-action" @click="create">
           <Plus />
           新建主机
-          <kbd>Ctrl N</kbd>
+          <kbd v-if="shortcutLabel('newHost')">{{ shortcutLabel('newHost', ' ') }}</kbd>
         </button>
         <button class="text-action" @click="$emit('local')">
           <SquareTerminal />
           本地终端
-          <kbd>Ctrl T</kbd>
+          <kbd v-if="shortcutLabel('local')">{{ shortcutLabel('local', ' ') }}</kbd>
         </button>
         <button class="text-action" @click="connect(true)">
           <FolderOpen />
@@ -253,6 +254,9 @@ h1 {
 }
 .shortcuts kbd {
   font-size: 11px;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 @container (max-width: 550px) {
   .shortcuts kbd {

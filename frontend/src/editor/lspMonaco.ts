@@ -1,13 +1,13 @@
 import {
   editor,
   languages,
-  KeyCode,
   MarkerSeverity,
   Range,
   type CancellationToken,
   type IPosition,
 } from 'monaco-editor/editor'
 import 'monaco-editor/features/hover/register'
+import { matchShortcut } from '../shortcuts'
 import { validSpan, type Span, type EditorLanguage } from './lsp'
 
 // Monaco providers are global. Use exact model identity, never a file name
@@ -164,8 +164,7 @@ export function bindLanguage(view: editor.IStandaloneCodeEditor) {
   view.onDidChangeModel(clear)
   view.onDidDispose(clear)
   view.onKeyDown((event) => {
-    if (event.keyCode !== KeyCode.F12 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
-      return
+    if (!matchShortcut(event.browserEvent, 'definition')) return
     const at = view.getPosition()
     const service = previous && services.get(previous)
     if (!service || !at) return
