@@ -9,6 +9,7 @@ import {
   DialogPortal,
   DialogRoot,
   DialogTitle,
+  type PointerDownOutsideEvent,
 } from 'reka-ui'
 import AppTooltip from './AppTooltip.vue'
 import ScrollArea from './ScrollArea.vue'
@@ -62,6 +63,12 @@ watch(
   { flush: 'post' },
 )
 
+// Using the window caption must not dismiss the active dialog or discard its draft.
+function preserveOnTitleBar(event: PointerDownOutsideEvent) {
+  const target = event.detail.originalEvent.target
+  if (target instanceof Element && target.closest('.titlebar')) event.preventDefault()
+}
+
 function requestClose(open: boolean) {
   if (!open && !props.busy) emit('close')
 }
@@ -77,6 +84,7 @@ function requestClose(open: boolean) {
         v-bind="description ? {} : { 'aria-describedby': undefined }"
         :aria-busy="busy"
         :inert="!open"
+        @pointer-down-outside="preserveOnTitleBar"
         @open-auto-focus.prevent="focusInitial"
       >
         <div class="heading">
@@ -109,7 +117,7 @@ function requestClose(open: boolean) {
 <style scoped>
 .veil {
   position: fixed;
-  inset: 0;
+  inset: var(--titlebar-height) 0 0;
   background: var(--overlay);
   z-index: 10;
 }
@@ -118,9 +126,10 @@ function requestClose(open: boolean) {
   z-index: 11;
   top: 50%;
   left: 50%;
-  translate: -50% -50%;
+  /* Keep normal dialogs centered. Only shift down if the title bar would be covered. */
+  translate: -50% max(-50%, calc(var(--titlebar-height) - 47vh));
   width: min(430px, 94vw);
-  max-height: 94vh;
+  max-height: calc(94vh - var(--titlebar-height));
   display: flex;
   flex-direction: column;
   overflow: clip;

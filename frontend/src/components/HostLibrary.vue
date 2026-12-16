@@ -233,7 +233,7 @@ aside {
   width: var(--rail);
   margin-inline-start: calc(-1 * var(--rail) * var(--rail-fold));
   background: var(--sidebar);
-  padding: var(--rail-inset);
+  padding: 12px;
   min-height: 0;
 }
 aside[inert] {

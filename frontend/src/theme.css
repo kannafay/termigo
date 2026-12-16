@@ -11,9 +11,9 @@
   color-scheme: dark;
   --font: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   --mono: 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', monospace;
+  --titlebar-height: 48px;
   --control-height: 36px;
   --icon-button-size: 28px;
-  --rail-inset: 12px;
   --scrollbar-space: 12px;
   --scrollbar-edge: 2px;
   --control-radius: 8px;

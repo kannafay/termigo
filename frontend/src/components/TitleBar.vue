@@ -10,6 +10,7 @@ import { useTabScroll } from '../composables/useTabScroll'
 import { formatTarget } from '../composables/useHosts'
 import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
+import { useCoveredByDialog } from './ui/dialogLayer'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 
 const props = defineProps<{ tabs: Tab[]; active: number; sidebar: boolean }>()
@@ -29,6 +30,7 @@ const { actions, confirming, request, confirmClose } = useTabActions(
   (key) => emit('duplicate', key),
   (host) => emit('files', host),
 )
+const dialogOpen = useCoveredByDialog()
 const brand = useTemplateRef('brand')
 const folding = shallowRef(false)
 const list = useTemplateRef('list')
@@ -129,7 +131,7 @@ watch(labels, measureSessions, { flush: 'post' })
 </script>
 
 <template>
-  <header class="titlebar" :class="{ folding }" @dblclick.left="onTitleDoubleClick">
+  <header class="titlebar" :class="{ folding, 'dialog-open': dialogOpen }" @dblclick.left="onTitleDoubleClick">
     <div
       ref="brand"
       class="brand"
@@ -296,9 +298,20 @@ nav,
   --tab-height: 41px;
   --tab-radius: 9px;
   --tab-content-bottom: 2px;
-  height: 48px;
+  height: var(--titlebar-height);
   background: var(--bar);
   --wails-draggable: drag;
+}
+/* Keep window operations outside the modal, without activating background tabs. */
+.titlebar.dialog-open {
+  pointer-events: auto;
+  app-region: drag;
+}
+.titlebar.dialog-open > :not(.window-buttons) {
+  pointer-events: none;
+}
+.titlebar.dialog-open > .window-buttons {
+  app-region: no-drag;
 }
 .titlebar:not(.folding) :is(.brand-caption, .drag-space) {
   /* Register two solid caption rectangles. Cutting moving buttons out of one large
@@ -312,30 +325,35 @@ nav,
   min-width: clamp(0px, var(--available) - 390px, 35px);
 }
 .brand {
-  --folded-width: calc(2 * var(--rail-inset) + var(--icon-button-size));
   width: var(--rail);
-  margin-inline-start: calc((var(--folded-width) - var(--rail)) * var(--rail-fold));
+  margin-inline-start: calc((56px - var(--rail)) * var(--rail-fold));
   flex: none;
   align-self: stretch;
-  padding-inline-end: var(--rail-inset);
+  padding-inline-end: 14px;
+}
+/* At 125% the Windows frame covers the first physical row of the title bar. */
+@media (resolution: 1.25dppx) {
+  .brand .icon-btn {
+    translate: 0 0.4px;
+  }
 }
 .brand-caption {
   flex: 1;
   align-self: stretch;
   gap: 10px;
-  padding-inline: var(--rail-inset) 10px;
+  padding-inline: 19px 10px;
 }
 /* Catch repeat clicks at the old button position while the tabs slide underneath. */
 .toggle-guard {
   position: absolute;
   z-index: 1;
-  inset-inline-start: var(--rail-inset);
+  inset-inline-start: 14px;
   width: var(--icon-button-size);
   height: var(--icon-button-size);
   --wails-draggable: no-drag;
 }
 .brand.compact .toggle-guard {
-  inset-inline-start: calc(var(--rail) - var(--rail-inset) - var(--icon-button-size));
+  inset-inline-start: calc(var(--rail) - 14px - var(--icon-button-size));
 }
 .brand.compact {
   --rail-fold: 1;
@@ -346,7 +364,7 @@ nav,
 .brand strong {
   font-size: 17px;
   letter-spacing: -0.45px;
-  line-height: var(--icon-button-size);
+  line-height: 1;
   flex: 1;
 }
 .logo {
