@@ -68,7 +68,7 @@ test('a project without a local pane opens the actual downloaded name, reusing i
   assert.equal(current.value, undefined)
   assert.deepEqual(downloads, [{
     session: 'first', remote: '/srv/work', local: 'C:\\Downloads', name: item.name, kind: 'file',
-    upload: false, conflict: 'keep', task: '1',
+    upload: false, conflict: 'keep', task: queue.history.value[0].id,
   }])
   assert.deepEqual(launches, [['C:\\Downloads', 'demo (1).txt', 'file', 'notepad']])
 })
@@ -97,8 +97,8 @@ test('a late completed transfer cannot launch after cancellation, tab disposal o
     else queue.remote.value = { id: 'replacement', path: '/srv/work' }
     work.resolve({ name: item.name, bytes: 16 })
     await opening
-    if (action === 'cancel') assert.deepEqual(cancellations, [['first', '1']])
     assert.equal(downloads.length, 1)
+    if (action !== 'reconnect') assert.deepEqual(cancellations, [['first', downloads[0].task]])
     assert.deepEqual(launches, [])
   }
 })

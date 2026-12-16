@@ -108,7 +108,7 @@ func (s *Service) withGit(
 	}
 	f, ok := s.get(id).(*fileSession)
 	if !ok {
-		return errors.New("SFTP 会话已关闭")
+		return errFileClosed
 	}
 	return s.withFileOperation(
 		ctx,

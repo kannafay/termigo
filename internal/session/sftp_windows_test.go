@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -188,6 +189,23 @@ func TestSFTP(t *testing.T) {
 	if _, _, count := read(req.Remote); count != 2 {
 		t.Fatal("new file missing from the active session")
 	}
+	var readers sync.WaitGroup
+	start := make(chan struct{})
+	for i := range 12 {
+		readers.Go(func() {
+			<-start
+			path, name, want := home.Path, ".示例", "test"
+			if i%2 != 0 {
+				path, name, want = change.Path, change.Name, ""
+			}
+			next, err := s.ReadRemoteText(t.Context(), result.ID, path, name)
+			if err != nil || next.Text != want || next.Revision == "" {
+				t.Errorf("concurrent read of %s: %+v %v", name, next, err)
+			}
+		})
+	}
+	close(start)
+	readers.Wait()
 	_ = peer.Close()
 	if err := s.WaitSFTP(t.Context(), result.ID); err != nil {
 		t.Fatal(err)

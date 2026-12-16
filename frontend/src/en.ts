@@ -744,6 +744,7 @@ export const english = {
   '连接超时或已取消': 'Connection timed out or canceled.',
   '无法启动 SFTP，请确认服务器已启用 SFTP 子系统': 'Cannot start SFTP. Check that the SFTP subsystem is enabled.',
   'SFTP 会话正忙或已关闭': 'SFTP session busy or closed.',
+  'SFTP 读取超时，请重试': 'SFTP read timed out. Try again.',
   '请输入有效的代理地址': 'Enter a valid proxy address.',
   '代理端口须在 1 到 65535 之间': 'Proxy port must be between 1 and 65535.',
   '代理用户名无效': 'Invalid proxy username.',

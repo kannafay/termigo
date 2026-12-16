@@ -107,6 +107,15 @@ test('conflicts only retry after a decision, skip never overwrites', async (t) =
   assert.match(w.status.value.text, /已上传 2 项，已跳过 1 项/)
 })
 
+test('workspaces sharing one connection never reuse progress and cancellation IDs', async (t) => {
+  const first = workspace(t)
+  const second = workspace(t)
+  await first.run(false, ['a'])
+  await second.run(false, ['b'])
+  assert.equal(first.calls[0].id, second.calls[0].id)
+  assert.notEqual(first.calls[0].task, second.calls[0].task)
+})
+
 test('cancel stops subsequent transfers and waits for cleanup; disconnect cancels pending decisions', async (t) => {
   const current = Promise.withResolvers()
   const w = workspace(t, () => current.promise)

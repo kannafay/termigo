@@ -12,7 +12,13 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-var errFileLogin = errors.New("请输入 SFTP 登录凭据")
+var (
+	errFileLogin   = errors.New("请输入 SFTP 登录凭据")
+	errFileClosed  = errors.New("SFTP 会话已关闭")
+	errReadTimeout = errors.New("SFTP 读取超时，请重试")
+)
+
+const maxConcurrentReads = 4
 
 // A browser owns its SSH transport. It requires neither a shell nor a PTY
 // and must never bind the port forwards configured for a terminal.
@@ -20,6 +26,7 @@ type fileSession struct {
 	transport *ssh.Client
 	client    *sftp.Client
 	done      chan struct{}
+	reads     chan struct{}
 
 	mu      sync.Mutex
 	cancel  context.CancelFunc
@@ -29,10 +36,24 @@ type fileSession struct {
 	tools   map[string]*toolPipe
 }
 
+func newFileSession(transport *ssh.Client, client *sftp.Client) *fileSession {
+	return &fileSession{
+		transport: transport,
+		client:    client,
+		done:      make(chan struct{}),
+		reads:     make(chan struct{}, maxConcurrentReads),
+	}
+}
+
 // Let a cancelled transfer discard its staging files before closing SSH.
 func (f *fileSession) stop() {
 	f.mu.Lock()
+	if f.closing {
+		f.mu.Unlock()
+		return
+	}
 	f.closing = true
+	close(f.done)
 	for _, pipe := range f.tools {
 		pipe.cancel()
 	}
@@ -74,11 +95,10 @@ func (s *Service) connectSFTP(ctx context.Context, h, jump *host.Host, login Log
 		_ = client.Close()
 		return nil, errors.New("无法启动 SFTP，请确认服务器已启用 SFTP 子系统")
 	}
-	f := &fileSession{transport: client, client: browser, done: make(chan struct{})}
+	f := newFileSession(client, browser)
 	go keepAlive(client, f.done, aliveInterval)
 	go func() {
 		_ = browser.Wait()
-		close(f.done)
 		f.stop()
 	}()
 	return f, nil
@@ -103,15 +123,9 @@ func (s *Service) LocalDirectory(ctx context.Context, name string) (files.Direct
 }
 
 func (s *Service) RemoteDirectory(ctx context.Context, id, name string) (files.Directory, error) {
-	f, ok := s.get(id).(*fileSession)
-	if !ok {
-		return files.Directory{}, errors.New("SFTP 会话已关闭")
-	}
-	// REALPATH and closing a directory handle can block beyond ReadDirContext.
-	// Bound those calls too, without affecting other tabs or the SSH terminal.
-	expiry := time.AfterFunc(30*time.Second, f.disconnect)
-	defer expiry.Stop()
-	return files.Remote(ctx, f.client, name)
+	return readRemote(ctx, s, id, 30*time.Second, func(ctx context.Context, client *sftp.Client) (files.Directory, error) {
+		return files.Remote(ctx, client, name)
+	})
 }
 
 func (s *Service) Transfer(ctx context.Context, id string, req files.TransferRequest) (files.TransferResult, error) {
@@ -136,13 +150,9 @@ func (s *Service) ChangeRemote(ctx context.Context, id string, change files.Chan
 }
 
 func (s *Service) ReadRemoteText(ctx context.Context, id, dir, name string) (files.TextDocument, error) {
-	var result files.TextDocument
-	err := s.withFileOperation(ctx, id, "", nil, func(ctx context.Context, client *sftp.Client, activity func()) error {
-		var err error
-		result, err = files.ReadText(ctx, client, dir, name, activity)
-		return err
+	return readRemote(ctx, s, id, 60*time.Second, func(ctx context.Context, client *sftp.Client) (files.TextDocument, error) {
+		return files.ReadText(ctx, client, dir, name, func() {})
 	})
-	return result, err
 }
 
 func (s *Service) SaveRemoteText(ctx context.Context, id string, edit files.TextEdit) (string, error) {
@@ -159,7 +169,7 @@ func (s *Service) SaveRemoteText(ctx context.Context, id string, edit files.Text
 func (s *Service) withFileOperation(ctx context.Context, id, task string, meter *files.Meter, run func(context.Context, *sftp.Client, func()) error) error {
 	f, ok := s.get(id).(*fileSession)
 	if !ok {
-		return errors.New("SFTP 会话已关闭")
+		return errFileClosed
 	}
 	f.mu.Lock()
 	if f.closing || f.cancel != nil {

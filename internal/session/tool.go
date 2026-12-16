@@ -223,7 +223,7 @@ func (s *Service) StartTool(ctx context.Context, id, root, name string) (string,
 	}
 	f, ok := s.get(id).(*fileSession)
 	if !ok {
-		return "", errors.New("SFTP 会话已关闭")
+		return "", errFileClosed
 	}
 
 	token := rand.Text()
@@ -233,7 +233,7 @@ func (s *Service) StartTool(ctx context.Context, id, root, name string) (string,
 	if f.closing {
 		f.mu.Unlock()
 		cancel()
-		return "", errors.New("SFTP 会话已关闭")
+		return "", errFileClosed
 	}
 	if f.tools == nil {
 		f.tools = make(map[string]*toolPipe)

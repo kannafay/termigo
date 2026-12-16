@@ -104,7 +104,7 @@ func TestToolChannel(t *testing.T) {
 	defer cancel()
 	s := New(nil, t.TempDir())
 	defer s.Shutdown()
-	f := &fileSession{transport: transport}
+	f := newFileSession(transport, nil)
 	s.tabs["project"] = f
 	start := func(root, name string) (string, error) {
 		return s.StartTool(

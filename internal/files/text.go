@@ -74,6 +74,9 @@ func (d remoteFolder) readText(ctx context.Context, name string) (textSource, er
 	if err := d.checkPath(ctx); err != nil {
 		return textSource{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return textSource{}, err
+	}
 	info, err := d.stat(name)
 	if err != nil {
 		return textSource{}, changeError(err)
@@ -88,12 +91,21 @@ func (d remoteFolder) readText(ctx context.Context, name string) (textSource, er
 	if !ok {
 		return textSource{}, errChanged
 	}
+	if err := ctx.Err(); err != nil {
+		return textSource{}, err
+	}
 	file, err := d.client.Open(path.Join(d.path, name))
 	if err != nil {
 		return textSource{}, changeError(err)
 	}
 	defer func() { _ = file.Close() }()
-	data, err := io.ReadAll(io.LimitReader(file, maxTextSize+1))
+	reader := readerFunc(func(p []byte) (int, error) {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		return file.Read(p)
+	})
+	data, err := io.ReadAll(io.LimitReader(reader, maxTextSize+1))
 	if err != nil {
 		return textSource{}, changeError(err)
 	}

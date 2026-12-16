@@ -65,7 +65,6 @@ export function useTransfers(api: Transport, active: () => boolean) {
     () => remoteReady.value && !!local.value && !local.value.blocked && local.value.path !== '此电脑',
   )
   const keys = new Set<string>()
-  let sequence = 0
   let resolve: ((choice: Decision) => void) | undefined
   let decision: Promise<Decision> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -208,7 +207,8 @@ export function useTransfers(api: Transport, active: () => boolean) {
       batch.remaining++
       jobs.push(
         shallowReactive<TransferJob>({
-          id: String(++sequence),
+          // Different workspaces can send progress and cancel calls to the same session.
+          id: crypto.randomUUID(),
           session,
           request,
           batch,

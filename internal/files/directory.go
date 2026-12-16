@@ -55,6 +55,11 @@ func Remote(ctx context.Context, client *sftp.Client, name string) (Directory, e
 	if err != nil {
 		return Directory{}, readError(err)
 	}
+	// REALPATH can return after the caller has left. Do not open a directory
+	// handle that the cancelled request could no longer collect and close.
+	if err := ctx.Err(); err != nil {
+		return Directory{}, err
+	}
 	if !path.IsAbs(current) {
 		return Directory{}, errors.New("服务器返回的目录路径无效")
 	}
