@@ -105,6 +105,7 @@ func main() {
 		DefaultContextMenuDisabled: true,
 		EnableFileDrop:             true,
 	})
+	app.RegisterService(application.NewService(newOpener(window)))
 	window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
 		target := event.Context().DropTargetDetails()
 		if target != nil && strings.HasPrefix(target.ElementID, "sftp-drop-") {

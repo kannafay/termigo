@@ -23,6 +23,9 @@ type TransferRequest struct {
 	Name     string `json:"name"`
 	Upload   bool   `json:"upload"`
 	Conflict string `json:"conflict,omitempty"`
+	// Opening an external copy must not accidentally download a directory
+	// if the selected file has since been replaced (or vice versa).
+	Kind string `json:"kind,omitempty"`
 }
 
 type TransferResult struct {
@@ -66,6 +69,16 @@ func Transfer(ctx context.Context, client *sftp.Client, req TransferRequest, met
 	source, err := t.source(req.Name, remote)
 	if err != nil {
 		return TransferResult{}, err
+	}
+	if req.Kind != "" {
+		if req.Upload || req.Conflict != "keep" || entry(source).Kind != req.Kind {
+			return TransferResult{}, errChanged
+		}
+		// A project tree may have cached a parent which is now a symlink.
+		resolved, err := client.RealPath(remote)
+		if err != nil || path.Clean(resolved) != remote {
+			return TransferResult{}, errChanged
+		}
 	}
 	result, replace, err := t.destination(ctx, req, source.IsDir())
 	if err != nil || result.Conflict {

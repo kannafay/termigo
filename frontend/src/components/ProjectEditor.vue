@@ -17,9 +17,11 @@ import AppTooltip from './ui/AppTooltip.vue'
 import AppDialog from './ui/AppDialog.vue'
 import { useCoveredByDialog } from './ui/dialogLayer'
 
-const { files, active, session, root } = defineProps<{
+const emit = defineEmits<{ openWith: [path: string, item: { name: string; kind: 'file' }] }>()
+const { files, active, session, root, blocked } = defineProps<{
   files: ProjectFiles
   active: boolean
+  blocked: boolean
   session: string
   root: string
 }>()
@@ -127,7 +129,14 @@ defineExpose({ shortcut, focus, replace })
 
 <template>
   <div class="project-editor" :class="{ editing: file }">
-    <ProjectFileTabs :files="files" :offline="offline" @close="request" @focus="focus">
+    <ProjectFileTabs
+      :files="files"
+      :blocked="blocked || offline"
+      :offline="offline"
+      @open-with="emit('openWith', $event.path, { name: $event.name, kind: 'file' })"
+      @close="request"
+      @focus="focus"
+    >
       <ProjectDebugActions
         ref="tools"
         :debug="debug"

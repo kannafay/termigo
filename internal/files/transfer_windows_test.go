@@ -246,3 +246,44 @@ func TestTransferDoesNotReplaceLateArrival(t *testing.T) {
 		t.Fatalf("late arrival: %q %v", body, err)
 	}
 }
+
+func TestDownloadForExternalProgram(t *testing.T) {
+	client := transferClient(t)
+	source, dest := t.TempDir(), t.TempDir()
+	const name = "文件 & demo.bin"
+	raw := []byte{0, 255, 0, 1}
+	if err := os.WriteFile(filepath.Join(source, name), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dest, name), []byte("local"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	send(t, client, TransferRequest{Local: source, Remote: "/", Name: name, Upload: true})
+	req := TransferRequest{Remote: "/", Name: name, Kind: "file", Local: dest, Conflict: "keep"}
+	result := send(t, client, req)
+	if result.Name != "文件 & demo (1).bin" {
+		t.Fatalf("saved as %q", result.Name)
+	}
+	for filename, expected := range map[string][]byte{name: []byte("local"), result.Name: raw} {
+		data, err := os.ReadFile(filepath.Join(dest, filename))
+		if err != nil || !bytes.Equal(data, expected) {
+			t.Fatalf("%s %q %v", filename, data, err)
+		}
+	}
+	if err := client.Mkdir("/project"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Mkdir("/project/nested"); err != nil {
+		t.Fatal(err)
+	}
+	req.Name = "project"
+	_, err := Transfer(t.Context(), client, req, &Meter{}, func() {})
+	if !errors.Is(err, errChanged) {
+		t.Fatalf("file replaced with directory: %v", err)
+	}
+	req.Kind = "directory"
+	folder := send(t, client, req)
+	if info, err := os.Stat(filepath.Join(dest, folder.Name, "nested")); err != nil || !info.IsDir() {
+		t.Fatal(err)
+	}
+}

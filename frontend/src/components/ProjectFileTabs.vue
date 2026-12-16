@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, nextTick, useTemplateRef } from 'vue'
-import { CircleAlert, FolderOpen, LoaderCircle, X } from 'lucide-vue-next'
+import { computed, nextTick, shallowRef, useTemplateRef } from 'vue'
+import { CircleAlert, ExternalLink, FolderOpen, LoaderCircle, X } from 'lucide-vue-next'
 import type { ProjectFile, ProjectFiles } from '../composables/useProjectFiles'
 import { useTabScroll } from '../composables/useTabScroll'
 import { projectFileIcon } from './projectFileIcon'
+import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ProjectSaveActions from './ProjectSaveActions.vue'
 
-const { files, offline } = defineProps<{ files: ProjectFiles; offline: boolean }>()
-const emit = defineEmits<{ close: [file: ProjectFile]; focus: [] }>()
+const { files, offline, blocked } = defineProps<{ files: ProjectFiles; offline: boolean; blocked: boolean }>()
+const emit = defineEmits<{ close: [file: ProjectFile]; focus: []; openWith: [file: ProjectFile] }>()
 const { tabs, selected, select } = files
 const list = useTemplateRef('list')
 const track = useTemplateRef('track')
@@ -64,6 +65,26 @@ function keydown(event: KeyboardEvent, index: number) {
     track.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true }),
   )
 }
+const menu = shallowRef(false)
+const contextFile = shallowRef<ProjectFile>()
+function context(event: MouseEvent) {
+  const element = (event.target as Element).closest<HTMLElement>('[data-file-id]')
+  contextFile.value = tabs.value.find(file => file.id === Number(element?.dataset.fileId))
+}
+const actions = computed(() => {
+  const file = contextFile.value
+  if (!file || !tabs.value.includes(file)) return []
+  return [
+    {
+      label: t('打开方式'),
+      icon: ExternalLink,
+      disabled: blocked || file.loading.value,
+      run: () => emit('openWith', file),
+    },
+    { label: t('关闭文件'), icon: X, disabled: file.saving.value, run: () => emit('close', file) },
+  ]
+})
+
 function retire(el: Element) {
   el.setAttribute('inert', '')
   el.removeAttribute('aria-current')
@@ -93,51 +114,54 @@ function retire(el: Element) {
       @scroll.passive="updateEdges"
       @pointerdown="stop"
     >
-      <div ref="track" class="track">
-        <TransitionGroup name="file" @before-leave="retire">
-          <div
-            v-for="(file, i) in tabs"
-            :key="file.id"
-            class="tab"
-            :aria-current="selected === file ? 'page' : undefined"
-            @mousedown.middle.prevent
-            @auxclick.middle="emit('close', file)"
-          >
-            <AppTooltip :text="file.fullPath">
-              <button
-                class="name"
-                role="tab"
-                :aria-selected="selected === file"
-                :aria-label="file.fullPath"
-                :aria-description="file.dirty.value ? t('未保存') : undefined"
-                :tabindex="(selected ?? tabs[0]) === file ? 0 : -1"
-                @keydown="keydown($event, i)"
-                @click="activate(file)"
-              >
-                <LoaderCircle v-if="file.loading.value || file.saving.value" class="spinner" :size="14" />
-                <CircleAlert v-else-if="file.error.value" class="failed" :size="14" />
-                <component :is="projectFileIcon(file.name)" v-else :size="14" />
-                <bdi class="truncate">{{ file.name }}</bdi>
-                <span v-if="parents.has(file.id)" class="parent truncate" dir="rtl"
-                  ><bdi dir="ltr">{{ parents.get(file.id) }}</bdi></span
+      <ActionMenu v-model:open="menu" context :label="t('文件操作')" :items="actions">
+        <div ref="track" class="track" @contextmenu.capture="context">
+          <TransitionGroup name="file" @before-leave="retire">
+            <div
+              v-for="(file, i) in tabs"
+              :key="file.id"
+              :data-file-id="file.id"
+              class="tab"
+              :aria-current="selected === file ? 'page' : undefined"
+              @mousedown.middle.prevent
+              @auxclick.middle="emit('close', file)"
+            >
+              <AppTooltip :text="file.fullPath" :disabled="menu">
+                <button
+                  class="name"
+                  role="tab"
+                  :aria-selected="selected === file"
+                  :aria-label="file.fullPath"
+                  :aria-description="file.dirty.value ? t('未保存') : undefined"
+                  :tabindex="(selected ?? tabs[0]) === file ? 0 : -1"
+                  @keydown="keydown($event, i)"
+                  @click="activate(file)"
                 >
-              </button>
-            </AppTooltip>
-            <AppTooltip :text="file.dirty.value ? t('未保存，关闭文件') : t('关闭文件')">
-              <button
-                class="icon-btn close"
-                :aria-label="t('关闭文件 {0}', file.fullPath)"
-                :class="{ dirty: file.dirty.value }"
-                :disabled="file.saving.value"
-                @mousedown.left.prevent
-                @click="emit('close', file)"
-              >
-                <X :size="13" />
-              </button>
-            </AppTooltip>
-          </div>
-        </TransitionGroup>
-      </div>
+                  <LoaderCircle v-if="file.loading.value || file.saving.value" class="spinner" :size="14" />
+                  <CircleAlert v-else-if="file.error.value" class="failed" :size="14" />
+                  <component :is="projectFileIcon(file.name)" v-else :size="14" />
+                  <bdi class="truncate">{{ file.name }}</bdi>
+                  <span v-if="parents.has(file.id)" class="parent truncate" dir="rtl"
+                    ><bdi dir="ltr">{{ parents.get(file.id) }}</bdi></span
+                  >
+                </button>
+              </AppTooltip>
+              <AppTooltip :disabled="menu" :text="file.dirty.value ? t('未保存，关闭文件') : t('关闭文件')">
+                <button
+                  class="icon-btn close"
+                  :aria-label="t('关闭文件 {0}', file.fullPath)"
+                  :class="{ dirty: file.dirty.value }"
+                  :disabled="file.saving.value"
+                  @mousedown.left.prevent
+                  @click="emit('close', file)"
+                >
+                  <X :size="13" />
+                </button>
+              </AppTooltip>
+            </div>
+          </TransitionGroup>
+        </div>
+      </ActionMenu>
     </div>
     <ProjectSaveActions :files="files" @focus="emit('focus')" />
     <slot />

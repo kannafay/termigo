@@ -1,6 +1,7 @@
 export { Service as Crashes, type Entry as CrashEntry } from '../bindings/github.com/kannafay/termigo/internal/crash'
 export { Service as Updates } from '../bindings/github.com/kannafay/termigo/internal/update'
 export { Service as Config, type Profile } from '../bindings/github.com/kannafay/termigo/internal/config'
+export { Opener, type Program } from '../bindings/github.com/kannafay/termigo/internal/files'
 export type {
   Directory,
   Entry,

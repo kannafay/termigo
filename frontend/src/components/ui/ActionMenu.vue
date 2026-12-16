@@ -51,7 +51,7 @@ function rememberTrigger(event: MouseEvent) {
   const root = event.currentTarget as HTMLElement
   const target = event.target as Element
   trigger.value =
-    target.closest<HTMLElement>('button, [role="listbox"]') ??
+    target.closest<HTMLElement>('button, [role="listbox"], [role="tree"]') ??
     root.querySelector<HTMLElement>('button, textarea')
 }
 

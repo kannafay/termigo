@@ -1,6 +1,16 @@
 import { t } from '../i18n.ts'
 import type { Entry } from '../desktop'
 
+export type OpenItem = Pick<Entry, 'name' | 'kind'>
+export type OpenTarget = OpenItem & { path: string; session?: string }
+
+export function openTarget(path: string, item: OpenItem, session?: string): OpenTarget | undefined {
+  if (item.kind !== 'file' && item.kind !== 'directory') return
+  if (!path || path === '此电脑' || session === '' || !item.name || item.name === '.' || item.name === '..') return
+  if (/[\\/]/.test(item.name)) return
+  return { path, name: item.name, kind: item.kind, session }
+}
+
 export type FileAction = 'file' | 'directory' | 'rename' | 'permissions' | 'delete'
 export type FileEdit = {
   action: FileAction

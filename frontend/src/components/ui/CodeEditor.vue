@@ -40,7 +40,9 @@ function replace(id: number, value: string) {
 }
 
 function focus() {
-  if (props.active && props.documentId !== null) editor?.focus()
+  // A lazy Monaco import can finish after a file's context menu has opened.
+  if (!props.active || props.documentId === null || document.querySelector('[role="menu"][data-state="open"]')) return
+  editor?.focus()
 }
 
 async function open() {

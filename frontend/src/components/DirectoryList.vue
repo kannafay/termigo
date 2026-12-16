@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
+  ExternalLink,
   File,
   FilePenLine,
   FilePlus2,
@@ -44,6 +45,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   open: [entry: Entry]
+  openWith: [entry: Entry]
   project: [entry?: Entry]
   edit: [action: FileAction, items: Entry[], index: number]
 }>()
@@ -117,7 +119,13 @@ const actions = computed(() => {
           },
         ]
       : []),
-    { label: t('新建文件'), icon: FilePlus2, ...action('file') },
+    {
+      label: t('打开方式'),
+      icon: ExternalLink,
+      disabled: locked.value || selected.value.length !== 1 || !transferable(selected.value[0]!),
+      run: () => selected.value[0] && emit('openWith', selected.value[0]),
+    },
+    { label: t('新建文件'), separatorBefore: true, icon: FilePlus2, ...action('file') },
     { label: t('新建文件夹'), icon: FolderPlus, shortcut: shortcutLabel('newFolder'), ...action('directory') },
     { label: t('重命名'), icon: Pencil, shortcut: shortcutLabel('rename'), separatorBefore: true, ...action('rename') },
     ...(props.remote

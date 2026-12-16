@@ -136,7 +136,7 @@ export function useTransfers(api: Transport, active: () => boolean) {
         reading = false
       }
     }, 180)
-    let conflict: 'keep' | 'replace' | undefined
+    let conflict: 'keep' | 'replace' | undefined = job.request.conflict === 'keep' ? 'keep' : undefined
     const req = job.request
     try {
       while (connected(job) && !stopping.value) {
@@ -197,7 +197,7 @@ export function useTransfers(api: Transport, active: () => boolean) {
     return worker
   }
 
-  function enqueue(session: string, requests: TransferRequest[]) {
+  async function enqueue(session: string, requests: TransferRequest[]) {
     const batch = newBatch()
     const jobs: TransferJob[] = []
     for (const request of requests) {
@@ -218,7 +218,21 @@ export function useTransfers(api: Transport, active: () => boolean) {
     }
     if (!jobs.length) return
     waiting.value = [...waiting.value, ...jobs]
-    return drain()
+    await drain()
+    return jobs[0]
+  }
+
+  // External editors need the actual published name, including any "(2)"
+  // suffix. This also works in a project tab, which has no local pane.
+  async function downloadCopy(id: string, remotePath: string, item: { name: string; kind: string }, local: string) {
+    if (disposed || !id || remote.value?.id !== id) throw new Error(t('SFTP 连接已断开'))
+    if (busy.value || prompt.value || paused.value) throw new Error(t('SFTP 会话正忙或已关闭'))
+    const job = await enqueue(id, [{
+      local, remote: remotePath, name: item.name, kind: item.kind, upload: false, conflict: 'keep',
+    }])
+    if (!job || !connected(job)) throw new Error(t('SFTP 连接已断开'))
+    if (job.error) throw new Error(job.error)
+    return job.state === 'done' ? job.savedName : undefined
   }
 
   async function run(upload: boolean, names: string[], folder = '', external = false) {
@@ -317,6 +331,7 @@ export function useTransfers(api: Transport, active: () => boolean) {
     answer,
     busy,
     stopping,
+    downloadCopy,
     run,
     cancel,
     status,

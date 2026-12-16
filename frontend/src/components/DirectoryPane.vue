@@ -29,7 +29,7 @@ import {
 import { Sessions, type Directory, type Entry, type Host } from '../desktop'
 import type { Project } from '../composables/sftpConnection'
 import { childPath, useDirectory } from '../composables/useDirectory'
-import type { FileAction, FileEdit } from '../composables/fileActions'
+import { openTarget, type FileAction, type FileEdit, type OpenItem, type OpenTarget } from '../composables/fileActions'
 import type { TextTarget } from '../composables/useRemoteText'
 import { transferKey } from '../composables/useTransfers'
 import { formatTarget } from '../composables/useHosts'
@@ -43,6 +43,7 @@ import ProjectSearch from './ProjectSearch.vue'
 import ProjectTree from './ProjectTree.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 import FileChangeDialog from './FileChangeDialog.vue'
+import OpenWithDialog from './OpenWithDialog.vue'
 
 const {
   remote,
@@ -120,6 +121,11 @@ function toggleTree() {
 const transfers = inject(transferKey)!
 const list = useTemplateRef('list')
 const edit = shallowRef<FileEdit>()
+const external = shallowRef<OpenTarget>()
+function openWith(path: string | undefined, item: OpenItem) {
+  if (!path || loading.value || edit.value || external.value || transfers.busy.value || files?.saving.value) return
+  external.value = openTarget(path, item, remote?.id)
+}
 
 function beginEdit(action: FileAction, items: Entry[], index: number) {
   if (!current.value || loading.value || error.value || transfers.busy.value || edit.value) return
@@ -246,6 +252,7 @@ watch(selectedFile, (file, previous) => {
 watch(
   () => remote?.id,
   (id) => {
+    if (external.value?.session !== id) external.value = undefined
     if (!files) return
     if (!id) {
       suspend()
@@ -381,7 +388,9 @@ onMounted(() => {
         :visible="showTree"
         :style="{ width: compact ? '100%' : treeWidth + 'px' }"
         @navigate="browse"
+        :blocked="loading || transfers.busy.value || !!files?.saving.value"
         @edit="editText"
+        @open-with="openWith"
       />
       <ResizeHandle
         v-if="showTree && !compact"
@@ -400,6 +409,8 @@ onMounted(() => {
           :session="remote?.id ?? ''"
           :files="files"
           :active="active && (!compact || !showTree)"
+          :blocked="loading || transfers.busy.value || files.saving.value"
+          @open-with="openWith"
         />
         <DirectoryList
           v-show="!selectedFile && !offline"
@@ -408,7 +419,8 @@ onMounted(() => {
           :label="label"
           :loading="loading"
           :remote="!!remote"
-          :blocked="!!error || !!edit"
+          :blocked="!!error || !!edit || !!files?.saving.value"
+          @open-with="openWith(current?.path, $event)"
           :project-root="projectRoot"
           :can-open-project="!!canOpenProject"
           @project="openProject"
@@ -418,6 +430,7 @@ onMounted(() => {
       </div>
     </div>
     <p v-else-if="loading" class="loading" role="status">{{ t('正在读取…') }}</p>
+    <OpenWithDialog :target="external" @close="external = undefined" />
     <FileChangeDialog :edit="edit" @close="edit = undefined" @changed="changed" @refresh="refresh" />
   </section>
 </template>

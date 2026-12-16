@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ChevronsDownUp,
   CircleAlert,
+  ExternalLink,
   Folder,
   FolderOpen,
   Link2,
@@ -17,17 +18,23 @@ import { projectFileIcon } from './projectFileIcon'
 import { Sessions, type Directory } from '../desktop'
 import { childPath, sortedEntries } from '../composables/useDirectory'
 import { useProjectTree, type TreeRow } from '../composables/useProjectTree'
+import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
-const { root, session, current, visible, selectedFile } = defineProps<{
+const { root, session, current, visible, selectedFile, blocked } = defineProps<{
   root: string
   session: string
   current: Directory
   visible: boolean
+  blocked: boolean
   selectedFile?: string
 }>()
-const emit = defineEmits<{ navigate: [path: string]; edit: [parent: string, name: string] }>()
+const emit = defineEmits<{
+  navigate: [path: string]
+  edit: [parent: string, name: string]
+  openWith: [parent: string, row: TreeRow]
+}>()
 const { rows, expanded, loading, failures, empty, update, expand, collapse, reveal, load } = useProjectTree(
   root,
   (path) => Sessions.RemoteDirectory(session, path),
@@ -168,6 +175,36 @@ function onKey(event: KeyboardEvent) {
   event.preventDefault()
 }
 
+const menu = shallowRef(false)
+const target = shallowRef<TreeRow>()
+function context(event: MouseEvent) {
+  const node = (event.target as Element).closest<HTMLElement>('[role="treeitem"]')
+  const row = rows.value[node ? Number(node.dataset.index) : index.value]
+  if (row) cursor.value = row.path
+  target.value = row
+}
+
+const actions = computed(() => {
+  const row = target.value
+  if (!row) return []
+  const parent = row.parent || row.path.slice(0, row.path.lastIndexOf('/')) || '/'
+  return [
+    {
+      label: t('打开'),
+      icon: FolderOpen,
+      shortcut: 'Enter',
+      disabled: blocked || !['file', 'directory', 'link'].includes(row.kind),
+      run: () => activate(row),
+    },
+    {
+      label: t('打开方式'),
+      icon: ExternalLink,
+      disabled: blocked || !['file', 'directory'].includes(row.kind) || row.path === '/',
+      run: () => emit('openWith', parent, row),
+    },
+  ]
+})
+
 function icon(row: TreeRow) {
   if (row.kind === 'directory') return expanded.has(row.path) ? FolderOpen : Folder
   if (row.kind === 'link') return Link2
@@ -189,55 +226,60 @@ function icon(row: TreeRow) {
       </AppTooltip>
     </header>
     <ScrollArea ref="area" fade padding="4px 12px">
-      <div
-        ref="tree"
-        class="tree"
-        role="tree"
-        tabindex="0"
-        :aria-label="t('项目文件树')"
-        :aria-activedescendant="activeId"
-        :style="{ height: virtual.getTotalSize() + 'px' }"
-        @keydown="onKey"
-      >
-        <AppTooltip
-          v-for="{ row, index: i, start } in items"
-          :key="row.path"
-          :text="failures.get(row.path) ? t('{0}\n点击箭头重试', failures.get(row.path)) : row.path"
-          side="right"
+      <ActionMenu v-model:open="menu" context :label="t('文件操作')" :items="actions">
+        <div
+          ref="tree"
+          class="tree"
+          role="tree"
+          tabindex="0"
+          :aria-label="t('项目文件树')"
+          :aria-activedescendant="activeId"
+          :style="{ height: virtual.getTotalSize() + 'px' }"
+          @keydown="onKey"
+          @contextmenu.capture="context"
         >
-          <div
-            :id="uid + '-' + i"
-            role="treeitem"
-            :aria-label="row.name"
-            :aria-description="failures.get(row.path) ?? (empty(row.path) ? t('空文件夹') : undefined)"
-            :aria-level="row.depth + 1"
-            :aria-posinset="row.position"
-            :aria-setsize="row.count"
-            :aria-expanded="row.kind === 'directory' ? expanded.has(row.path) : undefined"
-            :aria-current="row.path === (selectedFile ?? current.path) ? 'location' : undefined"
-            :aria-busy="loading.has(row.path) || undefined"
-            :class="['node', { cursor: index === i, folder: row.kind === 'directory' }]"
-            :style="{ top: start + 'px', height: height + 'px', '--depth': row.depth }"
-            @click="activate(row)"
+          <AppTooltip
+            v-for="{ row, index: i, start } in items"
+            :key="row.path"
+            :text="failures.get(row.path) ? t('{0}\n点击箭头重试', failures.get(row.path)) : row.path"
+            side="right"
+            :disabled="menu"
           >
-            <span
-              v-if="row.kind === 'directory'"
-              class="disclosure"
-              aria-hidden="true"
-              @click.stop="toggle(row)"
+            <div
+              :id="uid + '-' + i"
+              role="treeitem"
+              :data-index="i"
+              :aria-label="row.name"
+              :aria-description="failures.get(row.path) ?? (empty(row.path) ? t('空文件夹') : undefined)"
+              :aria-level="row.depth + 1"
+              :aria-posinset="row.position"
+              :aria-setsize="row.count"
+              :aria-expanded="row.kind === 'directory' ? expanded.has(row.path) : undefined"
+              :aria-current="row.path === (selectedFile ?? current.path) ? 'location' : undefined"
+              :aria-busy="loading.has(row.path) || undefined"
+              :class="['node', { cursor: index === i, folder: row.kind === 'directory' }]"
+              :style="{ top: start + 'px', height: height + 'px', '--depth': row.depth }"
+              @click="activate(row)"
             >
-              <LoaderCircle v-if="loading.has(row.path)" :size="13" class="spinner" />
-              <CircleAlert v-else-if="failures.has(row.path)" :size="14" class="failed" />
-              <ChevronRight v-else :size="14" class="arrow" />
-            </span>
-            <component :is="icon(row)" class="node-icon" :size="15" />
-            <bdi class="truncate">{{ row.name }}</bdi>
-            <span v-if="empty(row.path) && !loading.has(row.path) && !failures.has(row.path)" class="empty"
-              >{{ t('空') }}</span
-            >
-          </div>
-        </AppTooltip>
-      </div>
+              <span
+                v-if="row.kind === 'directory'"
+                class="disclosure"
+                aria-hidden="true"
+                @click.stop="toggle(row)"
+              >
+                <LoaderCircle v-if="loading.has(row.path)" :size="13" class="spinner" />
+                <CircleAlert v-else-if="failures.has(row.path)" :size="14" class="failed" />
+                <ChevronRight v-else :size="14" class="arrow" />
+              </span>
+              <component :is="icon(row)" class="node-icon" :size="15" />
+              <bdi class="truncate">{{ row.name }}</bdi>
+              <span v-if="empty(row.path) && !loading.has(row.path) && !failures.has(row.path)" class="empty"
+                >{{ t('空') }}</span
+              >
+            </div>
+          </AppTooltip>
+        </div>
+      </ActionMenu>
     </ScrollArea>
   </aside>
 </template>
