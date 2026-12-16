@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  inject,
+  onBeforeUnmount,
+  onMounted,
+  shallowRef,
+  useTemplateRef,
+  watch,
+  watchEffect,
+} from 'vue'
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,6 +23,7 @@ import {
 } from 'lucide-vue-next'
 import { Sessions, type Entry, type Host } from '../desktop'
 import { childPath, useDirectory } from '../composables/useDirectory'
+import { transferKey } from '../composables/useTransfers'
 import { formatTarget } from '../composables/useHosts'
 import AppTooltip from './ui/AppTooltip.vue'
 import DirectoryList from './DirectoryList.vue'
@@ -28,6 +38,18 @@ const input = useTemplateRef('input')
 const address = shallowRef(initialPath)
 const { current, loading, error, canBack, canForward, navigate, back, forward, up, refresh, retry } =
   useDirectory((path) => (remote ? Sessions.RemoteDirectory(remote.id, path) : Sessions.LocalDirectory(path)))
+
+const transfers = inject(transferKey)!
+watchEffect(() => {
+  if (!current.value) return
+  const pane = { path: current.value.path, blocked: loading.value || !!error.value, refresh }
+  if (remote) transfers.remote.value = { ...pane, id: remote.id }
+  else transfers.local.value = pane
+})
+onBeforeUnmount(() => {
+  if (remote) transfers.remote.value = undefined
+  else transfers.local.value = undefined
+})
 
 const controls = computed(() => [
   { icon: ArrowLeft, text: '后退', run: back, disabled: !canBack.value },
@@ -126,7 +148,14 @@ onMounted(() => void navigate(initialPath))
         <button class="icon-btn" aria-label="收起提示" @click="reset"><X /></button>
       </AppTooltip>
     </div>
-    <DirectoryList v-if="current" :directory="current" :label="label" :loading="loading" @open="open" />
+    <DirectoryList
+      v-if="current"
+      :directory="current"
+      :label="label"
+      :loading="loading"
+      :remote="!!remote"
+      @open="open"
+    />
     <p v-else-if="loading" class="loading" role="status">正在读取…</p>
   </section>
 </template>

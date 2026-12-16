@@ -1,20 +1,41 @@
 <script setup lang="ts">
-import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { computed, inject, shallowRef, useTemplateRef, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { ChevronDown, ChevronUp, File, Folder, FolderOpen, HardDrive, Link2 } from 'lucide-vue-next'
+import {
+  ChevronDown,
+  ChevronUp,
+  Download,
+  File,
+  Folder,
+  FolderOpen,
+  HardDrive,
+  Link2,
+  Upload,
+  X,
+} from 'lucide-vue-next'
 import type { Directory, Entry } from '../desktop'
 import { sortedEntries, type Column } from '../composables/useDirectory'
+import { transferable, useFileSelection } from '../composables/useFileSelection'
+import { useFileDrop } from '../composables/useFileDrop'
+import { transferKey } from '../composables/useTransfers'
 import AppTooltip from './ui/AppTooltip.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
-const { directory, label, loading } = defineProps<{ directory: Directory; label: string; loading: boolean }>()
+const props = defineProps<{ directory: Directory; label: string; loading: boolean; remote: boolean }>()
 const emit = defineEmits<{ open: [entry: Entry] }>()
 const columns = { name: '名称', size: '大小', modified: '修改时间' }
 const column = shallowRef<Column>('name')
 const reverse = shallowRef(false)
-const entries = computed(() => sortedEntries(directory.entries ?? [], column.value, reverse.value))
-const selected = shallowRef(-1)
-const id = useId()
+const entries = computed(() => sortedEntries(props.directory.entries ?? [], column.value, reverse.value))
+const { cursor, selection, names, clear, choose, all, canSend } = useFileSelection(entries)
+const { ready, run, busy, cancel, stopping, status, dismiss } = inject(transferKey)!
+const { id, external, dragging, over, start, dragOver, leave, drop } = useFileDrop(props.remote)
+const verb = computed(() => (props.remote ? '下载' : '上传'))
+const notice = computed(() => (status.value?.upload === !props.remote ? status.value : undefined))
+const summary = computed(() => {
+  if (props.loading) return '正在读取…'
+  return selection.value.size ? '已选 ' + selection.value.size + ' 项' : entries.value.length + ' 项'
+})
 const area = useTemplateRef('area')
 const rowHeight = 36
 const rows = useVirtualizer(
@@ -34,7 +55,7 @@ const visible = computed(() =>
   })),
 )
 const active = computed(() => {
-  const index = selected.value
+  const index = cursor.value
   if (visible.value.some((row) => row.index === index)) return id + '-' + index
 })
 const dateFormat = new Intl.DateTimeFormat('zh-CN', {
@@ -77,29 +98,40 @@ function open(entry?: Entry) {
   if (entry && ['directory', 'drive', 'link'].includes(entry.kind)) emit('open', entry)
 }
 
-function select(index: number) {
+function select(index: number, extend = false) {
   if (!entries.value.length) return
-  selected.value = Math.max(0, Math.min(entries.value.length - 1, index))
-  rows.value.scrollToIndex(selected.value)
+  choose(Math.max(0, Math.min(entries.value.length - 1, index)), extend)
+  rows.value.scrollToIndex(cursor.value)
+}
+
+function drag(event: DragEvent, index: number) {
+  if (!selection.value.has(entries.value[index]!.name)) choose(index)
+  start(event, canSend.value ? names.value : [])
 }
 
 function focusList(event: FocusEvent) {
-  if (selected.value < 0 && (event.target as HTMLElement).matches(':focus-visible')) {
+  if (cursor.value < 0 && (event.target as HTMLElement).matches(':focus-visible')) {
     select(Math.ceil((area.value?.viewport?.scrollTop ?? 0) / rowHeight))
   }
 }
-watch([() => directory.path, column, reverse], () => {
-  selected.value = -1
+watch([() => props.directory.path, column, reverse], () => {
+  clear()
+  dragging.value = undefined
   rows.value.scrollToOffset(0)
-})
-watch(entries, (items, previous) => {
-  const name = previous[selected.value]?.name
-  selected.value = name === undefined ? -1 : items.findIndex((entry) => entry.name === name)
 })
 </script>
 
 <template>
-  <div class="directory-list">
+  <div
+    :id="id"
+    class="directory-list"
+    :class="{ receiving: over === '' }"
+    :data-file-drop-target="external ? '' : undefined"
+    @dragover="dragOver"
+    @dragleave="leave"
+    @drop="drop"
+    @dragend="dragging = undefined"
+  >
     <div class="columns line">
       <button
         v-for="(text, key) in columns"
@@ -117,33 +149,48 @@ watch(entries, (items, previous) => {
         class="rows"
         role="listbox"
         tabindex="0"
+        aria-multiselectable="true"
         :aria-label="label + '文件列表'"
         :aria-activedescendant="active"
         :style="{ height: entries.length ? rows.getTotalSize() + 'px' : '100%' }"
         @focus="focusList"
-        @keydown.down.exact.prevent="select(selected + 1)"
-        @keydown.up.exact.prevent="select(selected - 1)"
-        @keydown.home.prevent="select(0)"
-        @keydown.end.prevent="select(entries.length - 1)"
-        @keydown.page-down.prevent="select(selected + page)"
-        @keydown.page-up.prevent="select(selected - page)"
-        @keydown.enter.prevent="!$event.repeat && open(entries[Math.max(0, selected)])"
+        @keydown.down.exact.prevent="select(cursor + 1)"
+        @keydown.up.exact.prevent="select(cursor - 1)"
+        @keydown.shift.down.exact.prevent="select(cursor + 1, true)"
+        @keydown.shift.up.exact.prevent="select(cursor - 1, true)"
+        @keydown.home.prevent="select(0, $event.shiftKey)"
+        @keydown.end.prevent="select(entries.length - 1, $event.shiftKey)"
+        @keydown.page-down.prevent="select(cursor + page, $event.shiftKey)"
+        @keydown.page-up.prevent="select(cursor - page, $event.shiftKey)"
+        @keydown.ctrl.a.exact.prevent="all"
+        @keydown.esc.prevent="clear"
+        @keydown.enter.prevent="!$event.repeat && open(entries[Math.max(0, cursor)])"
+        @click.self="clear"
       >
         <div v-if="!entries.length" class="empty" role="status">
           <FolderOpen :size="26" />
           此目录为空
         </div>
-        <AppTooltip v-for="{ entry, index, start } in visible" :key="entry.name" :text="tooltip(entry)">
+        <AppTooltip
+          v-for="{ entry, index, start: top } in visible"
+          :key="entry.name"
+          :text="tooltip(entry)"
+          :disabled="!!dragging || over !== undefined"
+        >
           <div
             :id="id + '-' + index"
             role="option"
             class="line file-row"
-            :class="entry.kind"
-            :style="{ top: start + 'px', height: rowHeight + 'px' }"
-            :aria-selected="selected === index"
+            :class="[entry.kind, { cursor: cursor === index, receiving: over === entry.name }]"
+            :style="{ top: top + 'px', height: rowHeight + 'px' }"
+            :aria-selected="selection.has(entry.name)"
             :aria-posinset="index + 1"
             :aria-setsize="entries.length"
-            @click="selected = index"
+            :draggable="ready && transferable(entry)"
+            :data-folder="entry.kind === 'directory' ? entry.name : undefined"
+            :data-file-drop-target="external && entry.kind === 'directory' ? '' : undefined"
+            @dragstart="drag($event, index)"
+            @click="choose(index, $event.shiftKey, $event.ctrlKey)"
             @dblclick="open(entry)"
           >
             <span class="name">
@@ -156,7 +203,24 @@ watch(entries, (items, previous) => {
         </AppTooltip>
       </div>
     </ScrollArea>
-    <footer role="status">{{ loading ? '正在读取…' : entries.length + ' 项' }}</footer>
+    <footer>
+      <AppTooltip :text="notice?.text ?? ''" :disabled="!notice" side="top">
+        <span role="status" class="truncate" :class="{ failed: notice?.error }">{{
+          notice?.text ?? summary
+        }}</span>
+      </AppTooltip>
+      <button v-if="notice && busy" class="transfer" :disabled="stopping" @click="cancel">
+        <X :size="14" />{{ stopping ? '取消中' : '取消' }}
+      </button>
+      <template v-else>
+        <AppTooltip v-if="notice?.error" text="收起提示">
+          <button class="icon-btn" aria-label="收起传输提示" @click="dismiss"><X /></button>
+        </AppTooltip>
+        <button class="transfer" :disabled="!ready || !canSend" @click="run(!remote, names)">
+          <component :is="remote ? Download : Upload" :size="14" />{{ verb }}
+        </button>
+      </template>
+    </footer>
   </div>
 </template>
 
@@ -165,7 +229,7 @@ watch(entries, (items, previous) => {
   container-type: inline-size;
   min-height: 0;
   display: grid;
-  grid-template-rows: 32px minmax(0, 1fr) 32px;
+  grid-template-rows: 32px minmax(0, 1fr) 40px;
   flex: 1;
   font-size: 12px;
   color: var(--muted);
@@ -210,7 +274,7 @@ watch(entries, (items, previous) => {
   outline: none;
   align-self: start;
 }
-.rows:focus-visible .file-row[aria-selected='true'],
+.rows:focus-visible .file-row.cursor,
 .rows:focus-visible:not(:has([aria-selected='true'])) .file-row:first-child {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
@@ -225,6 +289,12 @@ watch(entries, (items, previous) => {
 }
 .file-row[aria-selected='true'] {
   background: var(--accent-soft);
+}
+.receiving {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  background: var(--accent-soft);
+  border-radius: var(--control-radius);
 }
 .file-row:is(.directory, .drive, .link) {
   cursor: pointer;
@@ -252,8 +322,34 @@ watch(entries, (items, previous) => {
   padding: 12px;
 }
 footer {
-  padding: 6px 20px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px 0 20px;
   border-top: 1px solid var(--search-border);
+}
+footer span {
+  margin-right: auto;
+}
+.failed {
+  color: var(--error);
+}
+.transfer {
+  flex: none;
+  height: 28px;
+  padding-inline: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-size: 13px;
+  border-radius: 6px;
+}
+.transfer:enabled:hover {
+  background: var(--accent-soft);
+}
+.transfer:disabled {
+  color: var(--muted);
 }
 @container (max-width: 399px) {
   .line {
@@ -265,10 +361,7 @@ footer {
 }
 @container (height < 300px) {
   .directory-list {
-    grid-template-rows: 26px minmax(0, 1fr) 24px;
-  }
-  footer {
-    padding-block: 2px;
+    grid-template-rows: 26px minmax(0, 1fr) 30px;
   }
 }
 @container (max-width: 280px) {

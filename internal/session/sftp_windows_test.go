@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kannafay/termigo/internal/files"
 	"github.com/kannafay/termigo/internal/host"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -141,11 +142,28 @@ func TestSFTP(t *testing.T) {
 	if path, parent, _ := read("/"); path != "/" || parent != "" {
 		t.Fatal("root navigation")
 	}
+	req := files.TransferRequest{Remote: home.Path, Local: t.TempDir(), Name: ".示例"}
+	if _, err := s.Transfer(t.Context(), result.ID, req); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(req.Local, req.Name)); err != nil || string(data) != "test" {
+		t.Fatalf("download: %q %v", data, err)
+	}
+	req.Remote, req.Upload = "/用户/空 目录", true
+	if _, err := s.Transfer(t.Context(), result.ID, req); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, count := read(req.Remote); count != 1 {
+		t.Fatal("upload missing")
+	}
 	_ = peer.Close()
 	if err := s.WaitSFTP(t.Context(), result.ID); err != nil {
 		t.Fatal(err)
 	}
 	s.Close(result.ID)
+	if _, err := s.Transfer(t.Context(), result.ID, req); err == nil {
+		t.Fatal("transferred on a closed session")
+	}
 	if _, err := s.RemoteDirectory(t.Context(), result.ID, ""); err == nil {
 		t.Fatal("accepted a closed session")
 	}

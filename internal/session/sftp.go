@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/kannafay/termigo/internal/files"
@@ -19,9 +20,26 @@ type fileSession struct {
 	transport *ssh.Client
 	client    *sftp.Client
 	done      chan struct{}
+
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	closing bool
 }
 
-func (f *fileSession) stop() { _ = f.transport.Close() }
+// Let a cancelled transfer discard its staging files before closing SSH.
+func (f *fileSession) stop() {
+	f.mu.Lock()
+	f.closing = true
+	cancel := f.cancel
+	f.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	} else {
+		f.disconnect()
+	}
+}
+
+func (f *fileSession) disconnect() { _ = f.transport.Close() }
 
 func (s *Service) OpenSFTP(ctx context.Context, target host.Host, login Login) (OpenResult, error) {
 	return s.open(ctx, &target, login, s.connectSFTP)
@@ -84,7 +102,48 @@ func (s *Service) RemoteDirectory(ctx context.Context, id, name string) (files.D
 	}
 	// REALPATH and closing a directory handle can block beyond ReadDirContext.
 	// Bound those calls too, without affecting other tabs or the SSH terminal.
-	expiry := time.AfterFunc(30*time.Second, f.stop)
+	expiry := time.AfterFunc(30*time.Second, f.disconnect)
 	defer expiry.Stop()
 	return files.Remote(ctx, f.client, name)
+}
+
+func (s *Service) Transfer(ctx context.Context, id string, req files.TransferRequest) (files.TransferResult, error) {
+	f, ok := s.get(id).(*fileSession)
+	if !ok {
+		return files.TransferResult{}, errors.New("SFTP 会话已关闭")
+	}
+	f.mu.Lock()
+	if f.closing || f.cancel != nil {
+		f.mu.Unlock()
+		return files.TransferResult{}, errors.New("SFTP 会话正忙或已关闭")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	f.cancel = cancel
+	f.mu.Unlock()
+	defer func() {
+		cancel()
+		f.mu.Lock()
+		f.cancel = nil
+		closing := f.closing
+		f.mu.Unlock()
+		if closing {
+			f.disconnect()
+		}
+	}()
+
+	// Limit stalled requests without imposing a deadline on large files.
+	const idle = 60 * time.Second
+	expiry := time.AfterFunc(idle, f.disconnect)
+	defer expiry.Stop()
+	return files.Transfer(ctx, f.client, req, func() { expiry.Reset(idle) })
+}
+
+func (s *Service) CancelTransfer(id string) {
+	if f, ok := s.get(id).(*fileSession); ok {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.cancel != nil {
+			f.cancel()
+		}
+	}
 }

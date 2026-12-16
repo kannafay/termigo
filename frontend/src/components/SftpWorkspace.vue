@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue'
-import type { Host } from '../desktop'
+import { computed, onBeforeUnmount, onMounted, provide, shallowRef, useTemplateRef } from 'vue'
+import { Files, Upload } from 'lucide-vue-next'
+import { transferKey, useTransfers } from '../composables/useTransfers'
+import { Sessions, type Host } from '../desktop'
 import DirectoryPane from './DirectoryPane.vue'
 import SftpPicker from './SftpPicker.vue'
 import SftpRemote from './SftpRemote.vue'
+import AppDialog from './ui/AppDialog.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 
-defineProps<{ host: Host | null; hosts: Host[]; active: boolean }>()
+const props = defineProps<{ host: Host | null; hosts: Host[]; active: boolean }>()
 defineEmits<{ choose: [host: Host | null] }>()
+const transfers = useTransfers(Sessions, () => props.active)
+provide(transferKey, transfers)
+const { prompt, answer } = transfers
 const surface = useTemplateRef('surface')
 const width = shallowRef(0)
 const height = shallowRef(0)
@@ -65,6 +71,25 @@ onBeforeUnmount(() => observer.disconnect())
     <SftpRemote v-if="host" :active="active" :host="host" @change="$emit('choose', null)" />
     <SftpPicker v-else :hosts="hosts" @choose="$emit('choose', $event)" />
   </div>
+  <AppDialog
+    :open="active && !!prompt"
+    :title="prompt?.title ?? ''"
+    :description="prompt?.description"
+    :icon="prompt?.external ? Upload : Files"
+    @close="answer('cancel')"
+  >
+    <div class="actions">
+      <template v-if="prompt?.external">
+        <button class="button" data-autofocus @click="answer('cancel')">取消</button>
+        <button class="button primary" @click="answer('upload')">上传</button>
+      </template>
+      <template v-else>
+        <button class="button" data-autofocus @click="answer('skip')">跳过</button>
+        <button v-if="prompt?.canReplace" class="button delete" @click="answer('replace')">替换</button>
+        <button class="button primary" @click="answer('keep')">保留两者</button>
+      </template>
+    </div>
+  </AppDialog>
 </template>
 
 <style scoped>

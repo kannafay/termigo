@@ -1,4 +1,4 @@
-// Package files describes read-only local and remote directory listings.
+// Package files browses and transfers local and remote files.
 package files
 
 import (

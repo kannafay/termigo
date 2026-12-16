@@ -1,5 +1,10 @@
 export { Service as Config, type Profile } from '../bindings/github.com/kannafay/termigo/internal/config'
-export type { Directory, Entry } from '../bindings/github.com/kannafay/termigo/internal/files'
+export type {
+  Directory,
+  Entry,
+  TransferRequest,
+  TransferResult,
+} from '../bindings/github.com/kannafay/termigo/internal/files'
 export {
   Service as Hosts,
   type Host,

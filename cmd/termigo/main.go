@@ -16,6 +16,7 @@ import (
 	"github.com/kannafay/termigo/internal/host"
 	"github.com/kannafay/termigo/internal/session"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 func main() {
@@ -74,6 +75,16 @@ func main() {
 		Windows:                    application.WindowsWindow{NonClientRegionSupport: true},
 		BackgroundColour:           application.NewRGB(24, 26, 34),
 		DefaultContextMenuDisabled: true,
+		EnableFileDrop:             true,
+	})
+	window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
+		target := event.Context().DropTargetDetails()
+		if target != nil && strings.HasPrefix(target.ElementID, "sftp-drop-") {
+			window.EmitEvent("sftp:drop", map[string]any{
+				"target": target.ElementID,
+				"files":  event.Context().DroppedFiles(),
+			})
+		}
 	})
 	configureTray(app, window, icons[256])
 	var restarting atomic.Bool

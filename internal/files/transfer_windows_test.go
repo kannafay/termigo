@@ -1,0 +1,243 @@
+//go:build integration
+
+package files
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/pkg/sftp"
+)
+
+func transferClient(t *testing.T) *sftp.Client {
+	t.Helper()
+	a, b := net.Pipe()
+	t.Cleanup(func() { a.Close(); b.Close() })
+	if err := a.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	server := sftp.NewRequestServer(b, sftp.InMemHandler())
+	go func() { defer server.Close(); _ = server.Serve() }()
+	client, err := sftp.NewClientPipe(a, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+	return client
+}
+
+func send(t *testing.T, client *sftp.Client, req TransferRequest) TransferResult {
+	t.Helper()
+	result, err := Transfer(t.Context(), client, req, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestTransferTree(t *testing.T) {
+	t.Parallel()
+	client := transferClient(t)
+	src, dst := t.TempDir(), t.TempDir()
+	req := TransferRequest{Local: src, Remote: "/", Name: "项目 v1.0", Upload: true}
+	if err := os.MkdirAll(filepath.Join(src, req.Name, "子目录", "empty"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	data := bytes.Repeat([]byte{0, 1, 255, 2, 0, 10, 13}, 1200001)
+	files := map[string][]byte{".config": {}, "子目录/binary.bin": data}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(src, req.Name, name), body, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := send(t, client, req); got.Conflict || got.Name != req.Name {
+		t.Fatal(got)
+	}
+	if got := send(t, client, req); !got.Conflict || got.CanReplace {
+		t.Fatal(got)
+	}
+	req.Conflict = "keep"
+	if got := send(t, client, req); got.Name != req.Name+" (1)" {
+		t.Fatal(got)
+	}
+	req.Local, req.Upload, req.Conflict = dst, false, ""
+	send(t, client, req)
+	for name, want := range files {
+		body, err := os.ReadFile(filepath.Join(dst, req.Name, name))
+		if err != nil || !bytes.Equal(body, want) {
+			t.Fatalf("round trip %s: %d bytes, %v", name, len(body), err)
+		}
+	}
+	if items, err := os.ReadDir(filepath.Join(dst, req.Name, "子目录", "empty")); err != nil || len(items) != 0 {
+		t.Fatal(items, err)
+	}
+	if got := send(t, client, req); !got.Conflict || got.CanReplace {
+		t.Fatal(got)
+	}
+}
+
+func TestTransferConflict(t *testing.T) {
+	t.Parallel()
+	client := transferClient(t)
+	dir := t.TempDir()
+	req := TransferRequest{Local: dir, Remote: "/", Name: "note.txt", Upload: true}
+	file := filepath.Join(dir, req.Name)
+	put := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(name, want string) {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(b) != want {
+			t.Fatalf("%s = %q, %v", name, b, err)
+		}
+	}
+	put("first")
+	send(t, client, req)
+	put("second")
+	if got := send(t, client, req); !got.Conflict || !got.CanReplace {
+		t.Fatal(got)
+	}
+	req.Upload = false
+	if got := send(t, client, req); !got.Conflict || !got.CanReplace {
+		t.Fatal(got)
+	}
+	check(req.Name, "second")
+	req.Conflict = "keep"
+	for _, want := range []string{"note (1).txt", "note (2).txt"} {
+		if got := send(t, client, req); got.Name != want {
+			t.Fatal(got)
+		}
+		check(want, "first")
+	}
+	req.Upload, req.Conflict = true, "replace"
+	send(t, client, req)
+	put("third")
+	req.Upload = false
+	send(t, client, req)
+	check(req.Name, "second")
+}
+
+func TestTransferCancelAndDisconnect(t *testing.T) {
+	t.Parallel()
+	client := transferClient(t)
+	dir := t.TempDir()
+	req := TransferRequest{Local: dir, Remote: "/", Name: "file.bin", Upload: true}
+	file := filepath.Join(dir, req.Name)
+	if err := os.WriteFile(file, make([]byte, 4<<20), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cancelMidCopy := func() {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		ticks := 0
+		_, err := Transfer(ctx, client, req, func() {
+			ticks++
+			if ticks == 6 {
+				cancel()
+			}
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel: %v", err)
+		}
+	}
+	cancelMidCopy()
+	if entries, err := client.ReadDir("/"); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+	send(t, client, req)
+	if err := os.WriteFile(file, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	req.Upload, req.Conflict = false, "replace"
+	cancelMidCopy()
+	ticks := 0
+	_, err := Transfer(t.Context(), client, req, func() {
+		ticks++
+		if ticks == 6 {
+			client.Close()
+		}
+	})
+	if err == nil {
+		t.Fatal("disconnect must fail")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "original" {
+		t.Fatal("lost destination", err)
+	}
+}
+
+func TestTransferRejectsInvalidChildren(t *testing.T) {
+	t.Parallel()
+	client := transferClient(t)
+	dir := t.TempDir()
+	req := TransferRequest{Local: dir, Remote: "/", Name: "tree"}
+	for _, name := range []string{"", ".", "..", "/", "../file", `..\file`, "C:system", "NUL.txt", "AUX", "name:stream", "file.", "file ", "a\n", "a*"} {
+		if validName(name) {
+			t.Errorf("accepted name %q", name)
+		}
+	}
+	if err := client.Mkdir("/tree"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Mkdir("/tree/a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Symlink("/tree", "/tree/loop"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Transfer(t.Context(), client, req, func() {}); err == nil {
+		t.Fatal("followed symlink")
+	}
+	if err := client.Remove("/tree/loop"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Mkdir("/tree/bad:stream"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Transfer(t.Context(), client, req, func() {}); err == nil {
+		t.Fatal("accepted a path component")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+}
+
+func TestTransferDoesNotReplaceLateArrival(t *testing.T) {
+	t.Parallel()
+	client := transferClient(t)
+	dir := t.TempDir()
+	req := TransferRequest{Local: dir, Remote: "/", Name: "a.txt", Upload: true}
+	name := filepath.Join(dir, req.Name)
+	if err := os.WriteFile(name, []byte("remote"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	send(t, client, req)
+	req.Local, req.Upload = t.TempDir(), false
+	target := filepath.Join(req.Local, req.Name)
+	_, err := Transfer(t.Context(), client, req, func() {
+		if files, _ := filepath.Glob(filepath.Join(req.Local, "*.part")); len(files) > 0 {
+			if err := os.WriteFile(target, []byte("concurrent"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	if err == nil {
+		t.Fatal("overwrote a file created during the transfer")
+	}
+	if body, err := os.ReadFile(target); err != nil || string(body) != "concurrent" {
+		t.Fatalf("late arrival: %q %v", body, err)
+	}
+}
