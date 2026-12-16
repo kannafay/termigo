@@ -121,7 +121,7 @@ func main() {
 			return
 		}
 		if !devRunner {
-			if err := startReplacement(exe, os.Args[1:]); err != nil {
+			if err := startReplacement(exe, restartArgs(profile.Portable, flag.Args())); err != nil {
 				restarting.Store(false)
 				showWindow(window)
 				app.Dialog.Error().SetTitle("无法重启 Termigo").SetMessage(err.Error()).Show()

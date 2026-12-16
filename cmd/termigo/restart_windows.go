@@ -32,6 +32,20 @@ func syncInstalledVersion(exe, version string) {
 
 const restartParent = "TERMIGO_RESTART_PARENT"
 
+// An update can hand off portable mode without any command-line flags.
+// Rebuild the launch flags from the active profile on every tray restart.
+func restartArgs(portable bool, positional []string) []string {
+	var args []string
+	if portable {
+		args = append(args, "--portable")
+	}
+	if len(positional) > 0 {
+		args = append(args, "--")
+		args = append(args, positional...)
+	}
+	return args
+}
+
 // Start before quitting so a launch failure leaves the current sessions intact.
 func startReplacement(exe string, args []string) error {
 	cmd := exec.Command(exe, args...)
