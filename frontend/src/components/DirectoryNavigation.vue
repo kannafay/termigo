@@ -1,0 +1,235 @@
+<script setup lang="ts">
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
+import { ArrowLeft, ArrowRight, ArrowUp, FolderOpen, HardDrive, House, Monitor, RefreshCw, Server, X } from 'lucide-vue-next'
+import { t } from '../i18n.ts'
+import { matchShortcut, shortcutHint } from '../shortcuts'
+import type { Host } from '../desktop'
+import type { useDirectory } from '../composables/useDirectory'
+import { formatTarget } from '../composables/useHosts'
+import AppTooltip from './ui/AppTooltip.vue'
+import ProjectPath from './ProjectPath.vue'
+
+const { directory, label, host, projectRoot, offline } = defineProps<{
+  directory: ReturnType<typeof useDirectory>
+  label: string
+  host?: Host
+  projectRoot?: string
+  offline: boolean
+}>()
+const address = defineModel<string>('address', { required: true })
+const emit = defineEmits<{ browse: [path: string] }>()
+const { current, loading, error, canBack, canForward, navigate, back, forward, up, refresh, retry } = directory
+const editingPath = shallowRef(false)
+const input = useTemplateRef('input')
+const displayedAddress = computed({
+  get: () => !host && address.value === '此电脑' ? t('此电脑') : address.value,
+  set: (value: string) => (address.value = value),
+})
+
+const controls = computed(() => [
+  { icon: ArrowLeft, text: t('后退'), command: 'back' as const, run: back, disabled: !canBack.value },
+  { icon: ArrowRight, text: t('前进'), command: 'forward' as const, run: forward, disabled: !canForward.value },
+  { icon: ArrowUp, text: t('上一级'), command: 'up' as const, run: up, disabled: !current.value?.parent },
+  ...(!host
+    ? [
+        {
+          icon: HardDrive,
+          text: t('此电脑'),
+          run: () => navigate('此电脑'),
+          disabled: current.value?.path === '此电脑',
+        },
+      ]
+    : []),
+  ...(projectRoot ? [] : [{ icon: House, text: t('主目录'), run: () => navigate('') }]),
+  { icon: RefreshCw, text: t('刷新'), command: 'refresh' as const, run: refresh, disabled: loading.value },
+])
+
+function navigateByKey(event: KeyboardEvent) {
+  const command = matchShortcut(event, 'back', 'forward', 'up', 'refresh', 'address')
+  if (!command) return
+  event.preventDefault()
+  if (event.repeat || offline) return
+  if (command === 'address') return void focusAddress()
+  const control = controls.value.find((item) => 'command' in item && item.command === command)
+  if (control && !control.disabled) void control.run()
+}
+
+function reset() {
+  editingPath.value = false
+  address.value = current.value?.path ?? projectRoot ?? ''
+  if (current.value) error.value = ''
+}
+function submit() {
+  if (!address.value) return reset()
+  emit('browse', address.value)
+}
+async function focusAddress() {
+  editingPath.value = true
+  await nextTick()
+  input.value?.focus()
+  input.value?.select()
+}
+
+watch([current, () => offline], () => {
+  editingPath.value = false
+})
+
+defineExpose({ navigateByKey })
+</script>
+
+<template>
+  <div class="toolbar">
+    <AppTooltip
+      :text="host ? host.name + '\n' + formatTarget(host) : t('本地')"
+      :disabled="!host"
+    >
+      <h2>
+        <component :is="host ? Server : Monitor" />
+        <span class="truncate">{{ host?.name ?? t('本地') }}</span>
+      </h2>
+    </AppTooltip>
+    <slot />
+    <template v-if="!offline">
+      <AppTooltip
+        v-for="control in controls"
+        :key="control.text"
+        :text="'command' in control && control.command ? shortcutHint(control.command, control.text) : control.text"
+      >
+        <button
+          class="icon-btn"
+          :aria-label="label + control.text"
+          :disabled="control.disabled"
+          @click="control.run()"
+        >
+          <component :is="control.icon" :class="{ spinning: loading && control.icon === RefreshCw }" />
+        </button>
+      </AppTooltip>
+    </template>
+  </div>
+  <ProjectPath
+    v-if="projectRoot && !editingPath && !offline"
+    class="path"
+    :root="projectRoot"
+    :path="current?.path ?? address"
+    @navigate="emit('browse', $event)"
+    @edit="focusAddress"
+  />
+  <form v-else-if="!offline" class="form path" @submit.prevent="submit">
+    <FolderOpen />
+    <input
+      ref="input"
+      v-model="displayedAddress"
+      :aria-label="t('{0}路径', label)"
+      autocomplete="off"
+      spellcheck="false"
+      :placeholder="loading ? t('正在读取…') : t('输入目录路径')"
+      @focus="input?.select()"
+      @blur="projectRoot && address === current?.path && (editingPath = false)"
+      @keydown.esc.prevent="reset"
+    />
+    <AppTooltip v-if="address && address !== current?.path" :text="t('前往目录')">
+      <button class="icon-btn" type="submit" :aria-label="t('前往{0}目录', label)"><ArrowRight /></button>
+    </AppTooltip>
+  </form>
+  <div v-if="error && !offline" class="failure" role="alert">
+    <p class="warning">{{ error }}</p>
+    <button class="link" @click="retry">{{ t('重试') }}</button>
+    <AppTooltip v-if="current" :text="t('收起提示')">
+      <button class="icon-btn" :aria-label="t('收起提示')" @click="reset"><X /></button>
+    </AppTooltip>
+  </div>
+</template>
+
+<style scoped>
+.toolbar,
+.toolbar h2,
+.failure {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.toolbar,
+.path,
+.failure {
+  flex: none;
+  margin-inline: 14px;
+}
+.toolbar h2 {
+  margin-right: auto;
+  padding-right: 8px;
+  font-weight: 600;
+  gap: 8px;
+}
+h2 svg {
+  color: var(--accent);
+}
+.path {
+  position: relative;
+  margin-block: 10px;
+}
+.path input {
+  background: var(--quick);
+  border-color: var(--search-border);
+  font-size: 13px;
+  padding-inline: 36px;
+  text-overflow: ellipsis;
+}
+.path input:focus {
+  text-overflow: clip;
+  border-color: var(--accent);
+}
+.path > svg {
+  pointer-events: none;
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  color: var(--muted);
+}
+.path:focus-within > svg,
+.path button {
+  color: var(--accent);
+}
+.path button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.failure {
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.failure p {
+  margin-right: auto;
+}
+.failure button {
+  flex: none;
+}
+@container (width < 284px) {
+  .toolbar {
+    margin-inline: 10px;
+  }
+  .toolbar h2 {
+    gap: 4px;
+    padding-right: 2px;
+  }
+}
+@container (height < 300px) {
+  .path {
+    margin-block: 4px;
+  }
+  .failure {
+    margin-bottom: 2px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spinning {
+    animation: spin 900ms linear infinite;
+  }
+  @keyframes spin {
+    to {
+      rotate: 1turn;
+    }
+  }
+}
+</style>

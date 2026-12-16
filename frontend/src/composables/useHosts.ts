@@ -1,6 +1,9 @@
 import { language, t } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
-import { Hosts, message, type Host, type CredentialEdit } from '../desktop'
+import type { Hosts, Host, CredentialEdit } from '../desktop'
+import { message } from '../errors.ts'
+
+type HostAPI = Pick<typeof Hosts, 'List' | 'Save' | 'SaveCredential' | 'Delete'>
 
 // hosts.json owns group membership. Only empty folders need separate storage.
 const folderKey = 'hostFolders'
@@ -14,7 +17,7 @@ function readEmptyFolders(): string[] {
   return []
 }
 
-export function useHosts() {
+export function useHosts(api: HostAPI) {
   // Undefined until the first successful response. Wails can return null for an empty library.
   const hosts = shallowRef<Host[]>()
   const error = shallowRef('')
@@ -89,10 +92,10 @@ export function useHosts() {
       emptyFolders.value = readEmptyFolders()
       loadError.value = ''
     },
-    load: () => change(Hosts.List, loadError),
+    load: () => change(api.List, loadError),
     save: (host: Host, edit?: CredentialEdit) =>
-      change(() => (edit?.action ? Hosts.SaveCredential(host, edit) : Hosts.Save(host))),
-    remove: (id: string) => change(() => Hosts.Delete(id)),
+      change(() => (edit?.action ? api.SaveCredential(host, edit) : api.Save(host))),
+    remove: (id: string) => change(() => api.Delete(id)),
   }
 }
 

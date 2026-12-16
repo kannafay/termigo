@@ -1,22 +1,13 @@
 <script setup lang="ts">
 import { refreshLanguage, t } from './i18n.ts'
-import { matchShortcut, refreshBindings } from './shortcuts'
+import { refreshBindings } from './shortcuts'
 import { refreshTerminalPreferences } from './terminal/preferences'
 import type { Backup } from './configuration'
-import {
-  computed,
-  defineAsyncComponent,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  shallowRef,
-  useTemplateRef,
-  watch,
-} from 'vue'
-import { Application, Events, Window } from '@wailsio/runtime'
-import { FolderInput, FolderPlus, Pencil, Power, RotateCw, Server, Settings2, Trash2 } from 'lucide-vue-next'
-import { activeTheme, refreshTheme, themeColor } from './appearance'
+import { computed, defineAsyncComponent, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { FolderInput, FolderPlus, Pencil, Server, Settings2, Trash2 } from 'lucide-vue-next'
+import { refreshTheme } from './appearance'
 import TitleBar from './components/TitleBar.vue'
+import ExitDialog from './components/ExitDialog.vue'
 import HostLibrary from './components/HostLibrary.vue'
 import HomeView from './components/HomeView.vue'
 import HostEditor from './components/HostEditor.vue'
@@ -27,15 +18,15 @@ import RecentConnections from './components/RecentConnections.vue'
 import AppDialog from './components/ui/AppDialog.vue'
 import ConfirmDialog from './components/ui/ConfirmDialog.vue'
 import ResizeHandle from './components/ui/ResizeHandle.vue'
-import { emptyHost, useHosts } from './composables/useHosts'
+import { useHosts } from './composables/useHosts'
 import { useSidebar } from './composables/useSidebar'
 import { useRecentConnections } from './composables/useRecentConnections'
 import { useTabs } from './composables/useTabs'
-import { useExitProtection, type ExitAction } from './composables/useExitProtection'
-import { useUpdates } from './composables/useUpdates'
-import { Config, Updates, message, type CredentialEdit, type Host, type Profile } from './desktop'
+import { useAppDialogs } from './composables/useAppDialogs'
+import { useAppLifecycle } from './composables/useAppLifecycle'
+import { useAppShortcuts } from './composables/useAppShortcuts'
+import { Hosts, type Host } from './desktop'
 
-type Modal = 'editor' | 'group' | 'delete' | 'settings' | 'recent'
 const TerminalWorkspace = defineAsyncComponent(() => import('./components/TerminalWorkspace.vue'))
 const SftpWorkspace = defineAsyncComponent(() => import('./components/SftpWorkspace.vue'))
 const {
@@ -51,36 +42,18 @@ const {
   duplicate,
   move,
 } = useTabs()
-const { hosts, load, save, remove, groups, createGroup, removeEmptyGroup, restore, busy, error, loadError } =
-  useHosts()
+const hostStore = useHosts(Hosts)
+const { hosts, load, groups, restore, busy, error, loadError } = hostStore
 const home = useTemplateRef('home')
 const recent = useRecentConnections(hosts)
 const library = useTemplateRef('library')
 const panes = useTemplateRef('panes')
-const profile = shallowRef<Profile>()
-const initError = shallowRef('')
-const modal = shallowRef<Modal>()
-const { pending: confirmExit, impact, description, request, confirm } = useExitProtection(
-  () => tabs.value,
-  () => busy.value,
-  () => !!modal.value,
-  finish,
-)
-const updates = useUpdates(Updates, localStorage, () => impact.value.blocked)
-const exitTitle = computed(() => {
-  if (confirmExit.value === 'update') return t('更新到 v{0}？', updates.offered.value)
-  return confirmExit.value === 'quit' ? t('退出 Termigo') : t('重启 Termigo')
-})
-const exitLabel = computed(() => {
-  if (confirmExit.value === 'update') return t('重启并更新')
-  return confirmExit.value === 'quit' ? t('退出') : t('重启')
-})
-onBeforeUnmount(Events.On('wails:updater:download-progress', ({ data }) => updates.progress(data)))
-const draft = shallowRef<Host>(emptyHost())
 const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
 const autoReconnect = shallowRef(localStorage.getItem('autoReconnect') === 'true')
 const selected = computed(() => tabs.value.find((t) => t.key === active.value)?.host?.id)
-const mode = computed(() => (profile.value ? (profile.value.portable ? t('便携版') : t('标准版')) : ''))
+const { modal, draft, show, dismiss, saveHost, saveGroup, forgetGroup, toggleFavorite, deleteHost } =
+  useAppDialogs(hostStore, library, sidebar)
+const { profile, mode, initError, loadProfile, updates, exit } = useAppLifecycle(tabs, busy, () => !!modal.value)
 
 function imported(items: Host[], prefs?: Backup['preferences']) {
   restore(items)
@@ -100,19 +73,6 @@ function selectTab(key: number) {
   active.value = key
 }
 
-function show(dialog: Modal, item: Host = emptyHost()) {
-  if (busy.value || modal.value) return
-  error.value = ''
-  draft.value = { ...item }
-  modal.value = dialog
-}
-
-function dismiss() {
-  if (busy.value) return
-  error.value = ''
-  modal.value = undefined
-}
-
 function reopen(host: Host) {
   dismiss()
   open(host)
@@ -123,110 +83,31 @@ function focusQuick() {
   void nextTick(() => home.value?.focus())
 }
 
-async function saveHost(item: Host, edit?: CredentialEdit) {
-  if (await save(item, edit)) {
-    sidebar.value = true
-    library.value?.reveal(item.group.trim(), item.favorite)
-    dismiss()
-    await nextTick()
-    if (document.activeElement === document.body) library.value?.focus()
-  }
-}
-function saveGroup(name: string) {
-  if (draft.value.id) return saveHost({ ...draft.value, group: name })
-  if (!createGroup(name)) return
-  library.value?.reveal(name)
-  dismiss()
-}
-function forgetGroup(name: string) {
-  if (removeEmptyGroup(name)) library.value?.focus()
-}
-async function toggleFavorite(item: Host) {
-  if (!(await save({ ...item, favorite: !item.favorite }))) return
-  // Unstarring a host in the favorites view also removes its menu trigger.
-  await nextTick()
-  if (document.activeElement === document.body) library.value?.focus()
-}
-async function deleteHost() {
-  if (!(await remove(draft.value.id))) return
-  dismiss()
-  // The menu trigger was removed along with the host.
-  await nextTick()
-  library.value?.focus()
-}
-function shortcuts(e: KeyboardEvent) {
-  if (modal.value || confirmExit.value) return
-  if (
-    e.target instanceof Element &&
-    e.target.closest('.pane, .project-editor, [role="menu"], [role="dialog"]')
-  )
-    return
-  const command = matchShortcut(e, 'local', 'newHost', 'sidebar', 'findHost', 'quick', 'settings')
-  if (!command) return
-  e.preventDefault()
-  e.stopPropagation()
-  if (e.repeat) return
-  switch (command) {
-    case 'local':
-      open(null)
-      break
-    case 'newHost':
-      if (active.value) show('editor')
-      else home.value?.create()
-      break
-    case 'sidebar':
-      sidebar.value = !sidebar.value
-      break
-    case 'findHost':
-      sidebar.value = true
-      void nextTick(() => library.value?.focus())
-      break
-    case 'quick':
-      active.value = 0
-      void nextTick(() => home.value?.focus())
-      break
-    case 'settings':
-      show('settings')
-      break
-  }
-}
-
-function finish(action: ExitAction) {
-  if (action === 'update') void updates.install()
-  else if (action === 'restart') void Events.Emit('app:restart')
-  else void Application.Quit()
-}
-
-function requestExit(action: 'quit' | 'restart', sender?: string) {
-  if (sender !== 'tray' || updates.phase.value === 'installing') return
-  request(action)
-  if (confirmExit.value) void Events.Emit('tray:show')
-}
-onBeforeUnmount(Events.On('tray:restart', ({ sender }) => requestExit('restart', sender)))
-onBeforeUnmount(Events.On('tray:quit', ({ sender }) => requestExit('quit', sender)))
-
-// Keep the native area exposed during a WebView resize in sync with the canvas.
-watch(
-  activeTheme,
-  () => {
-    const rgb = parseInt(themeColor(getComputedStyle(document.documentElement), 'canvas').slice(1), 16)
-    void Window.SetBackgroundColour(rgb >> 16, (rgb >> 8) & 255, rgb & 255, 255).catch(() => {})
+useAppShortcuts(() => !!modal.value || !!exit.pending.value, {
+  local: () => open(null),
+  newHost() {
+    if (active.value) show('editor')
+    else home.value?.create()
   },
-  { immediate: true },
-)
+  sidebar() {
+    sidebar.value = !sidebar.value
+  },
+  findHost() {
+    sidebar.value = true
+    void nextTick(() => library.value?.focus())
+  },
+  quick() {
+    active.value = 0
+    void nextTick(() => home.value?.focus())
+  },
+  settings: () => show('settings'),
+})
 
 watch(autoReconnect, (value) => localStorage.setItem('autoReconnect', String(value)))
 onMounted(async () => {
-  window.addEventListener('keydown', shortcuts, true)
-  try {
-    profile.value = await Config.Current()
-    updates.start(profile.value.version)
-  } catch (e) {
-    initError.value = message(e)
-  }
+  await loadProfile()
   await load()
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
 </script>
 
 <template>
@@ -366,22 +247,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
       v-model:auto-reconnect="autoReconnect"
       :profile="profile"
       :updates="updates"
-      :saving="impact.blocked"
-      @install="request('update')"
+      :saving="exit.impact.value.blocked"
+      @install="exit.request('update')"
     >
       <ConfigurationTransfer v-model:busy="busy" :hosts="hosts" :groups="groups" @imported="imported" />
     </Preferences>
     <p v-else>{{ initError || t('正在读取配置…') }}</p>
   </AppDialog>
-  <ConfirmDialog
-    :open="!!confirmExit"
-    :title="exitTitle"
-    :icon="confirmExit === 'quit' ? Power : RotateCw"
-    :description="description"
-    :confirm-label="exitLabel"
-    :confirm-disabled="impact.blocked"
-    :primary="confirmExit === 'update' && !impact.needsConfirmation"
-    @confirm="confirm"
-    @close="confirmExit = undefined"
-  />
+  <ExitDialog :exit="exit" :version="updates.offered.value" />
 </template>
