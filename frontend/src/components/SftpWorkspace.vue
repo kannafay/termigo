@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, shallowRef, useTemplateRef } from 'vue'
 import { Files, Upload } from 'lucide-vue-next'
+import type { Project } from '../composables/sftpConnection'
 import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
 import DirectoryPane from './DirectoryPane.vue'
@@ -10,9 +11,9 @@ import TransferQueue from './TransferQueue.vue'
 import AppDialog from './ui/AppDialog.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 
-const props = defineProps<{ host: Host | null; hosts: Host[]; active: boolean }>()
-defineEmits<{ choose: [host: Host | null] }>()
-const transfers = useTransfers(Sessions, () => props.active)
+const props = defineProps<{ host: Host | null; hosts: Host[]; active: boolean; project?: Project }>()
+defineEmits<{ choose: [host: Host | null]; project: [project: Project] }>()
+const transfers = useTransfers(Sessions, () => props.active && !props.project)
 provide(transferKey, transfers)
 const { prompt, answer } = transfers
 const surface = useTemplateRef('surface')
@@ -50,13 +51,13 @@ onBeforeUnmount(() => observer.disconnect())
     <div
       ref="surface"
       class="file-browser"
-      :class="{ stacked }"
+      :class="{ stacked, project }"
       :style="{ '--split': split + 'px' }"
       :inert="!active"
     >
-      <DirectoryPane />
+      <DirectoryPane v-if="!project" />
       <ResizeHandle
-        v-if="available > 0"
+        v-if="!project && available > 0"
         aria-label="调整文件面板大小"
         :split="stacked ? 'y' : 'x'"
         :style="
@@ -70,12 +71,20 @@ onBeforeUnmount(() => observer.disconnect())
         @preview="preview = $event"
         @change="change"
       />
-      <SftpRemote v-if="host" :active="active" :host="host" @change="$emit('choose', null)" />
+      <SftpRemote
+        v-if="host"
+        :active="active"
+        :host="host"
+        :project="project"
+        @project="$emit('project', $event)"
+        @change="$emit('choose', null)"
+      />
       <SftpPicker v-else :hosts="hosts" @choose="$emit('choose', $event)" />
     </div>
-    <TransferQueue />
+    <TransferQueue v-if="!project" />
   </div>
   <AppDialog
+    v-if="!project"
     :open="active && !!prompt"
     :title="prompt?.title ?? ''"
     :description="prompt?.description"
@@ -118,5 +127,8 @@ onBeforeUnmount(() => observer.disconnect())
 }
 .file-browser.stacked {
   grid-template: var(--split) minmax(0, 1fr) / minmax(0, 1fr);
+}
+.file-browser.project {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 </style>

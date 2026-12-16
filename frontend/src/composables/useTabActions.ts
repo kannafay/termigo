@@ -3,6 +3,7 @@ import {
   ArrowRightToLine,
   Columns2,
   CopyPlus,
+  FolderCode,
   FolderOpen,
   FoldHorizontal,
   ListX,
@@ -36,6 +37,7 @@ export function useTabActions(
   select: (key: number) => void,
   duplicate: (key: number) => void,
   files: (host: Host) => void,
+  project: (host: Host) => void,
 ) {
   const confirming = shallowRef(false)
   const request = shallowRef({ title: '', description: '', keys: [] as number[] })
@@ -56,7 +58,7 @@ export function useTabActions(
       if (!keys.length) return
       const total = current.reduce(
         (n, tab) =>
-          n + (keys.includes(tab.key) ? (tab.kind === 'sftp' ? 1 : tab.layout.geometry.panes.length) : 0),
+          n + (keys.includes(tab.key) ? (tab.kind === 'terminal' ? tab.layout.geometry.panes.length : 1) : 0),
         0,
       )
       const descriptions = {
@@ -70,7 +72,10 @@ export function useTabActions(
 
     return [
       { label: '复制会话', icon: CopyPlus, run: () => duplicate(key) },
-      ...(host && layout ? [{ label: '打开 SFTP', icon: FolderOpen, run: () => files(host) }] : []),
+      ...(host && tab.kind !== 'sftp'
+        ? [{ label: '打开 SFTP', icon: FolderOpen, run: () => files(host) }]
+        : []),
+      ...(host && layout ? [{ label: '打开远程项目', icon: FolderCode, run: () => project(host) }] : []),
       ...(layout ? splitActions(layout, layout.current, () => select(key)) : []),
       { label: '关闭', icon: X, separatorBefore: true, run: () => close(key) },
       {

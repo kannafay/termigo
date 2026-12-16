@@ -3,7 +3,15 @@ import type { Directory, Entry } from '../desktop'
 
 type Read = (path: string) => Promise<Directory> & { cancel?: () => unknown }
 
-export function useDirectory(read: Read) {
+// RemoteDirectory returns a cleaned POSIX realpath. Check that result too:
+// following a symlink can take a seemingly valid child outside the project.
+function inProject(root: string, path: string) {
+  return (
+    (path === root || path.startsWith(root === '/' ? '/' : root + '/')) && !path.split('/').includes('..')
+  )
+}
+
+export function useDirectory(read: Read, root = '', initial?: Directory) {
   const current = shallowRef<Directory>()
   const loading = shallowRef(false)
   const error = shallowRef('')
@@ -12,7 +20,7 @@ export function useDirectory(read: Read) {
   const canBack = computed(() => index.value > 0)
   const canForward = computed(() => index.value + 1 < history.value.length)
   let pending: ReturnType<Read> | undefined
-  let failed: { path: string; position?: number } | undefined
+  let retry: (() => Promise<void>) | undefined
 
   function cancel() {
     const request = pending
@@ -21,29 +29,24 @@ export function useDirectory(read: Read) {
   }
   onScopeDispose(cancel)
 
-  // Move the history cursor only after a successful read. A late reply from
-  // a superseded navigation must not replace a newer directory or its error.
-  async function navigate(path: string, position?: number) {
+  // Inspecting a project candidate should not change the SFTP pane's history.
+  // Only the most recent successful request may navigate or open a project.
+  async function inspect(path: string, accept: (dir: Directory) => void) {
     cancel()
     loading.value = true
     error.value = ''
-    failed = undefined
-    const request = read(path)
-    pending = request
+    retry = undefined
+    let request: ReturnType<Read> | undefined
     try {
+      if (root && !inProject(root, path)) throw new Error('路径不在当前项目内')
+      request = pending = read(path)
       const next = await request
       if (pending !== request) return
-      if (position !== undefined) {
-        index.value = position
-        history.value[position] = next.path
-      } else if (next.path !== current.value?.path) {
-        history.value = [...history.value.slice(0, index.value + 1), next.path].slice(-100)
-        index.value = history.value.length - 1
-      }
-      current.value = next
+      if (root && !inProject(root, next.path)) throw new Error('目标目录不在当前项目内')
+      accept(next)
     } catch (e) {
       if (pending !== request) return
-      failed = { path, position }
+      retry = () => inspect(path, accept)
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
       if (pending === request) {
@@ -52,6 +55,23 @@ export function useDirectory(read: Read) {
       }
     }
   }
+
+  function visit(next: Directory, position?: number) {
+    if (position !== undefined) {
+      index.value = position
+      history.value[position] = next.path
+    } else if (next.path !== current.value?.path) {
+      history.value = [...history.value.slice(0, index.value + 1), next.path].slice(-100)
+      index.value = history.value.length - 1
+    }
+    current.value = root && next.path === root ? { ...next, parent: '' } : next
+  }
+
+  function navigate(path: string, position?: number) {
+    return inspect(path, (next) => visit(next, position))
+  }
+
+  if (initial && initial.path === root) visit(initial)
 
   function move(delta: number) {
     const position = index.value + delta
@@ -65,12 +85,13 @@ export function useDirectory(read: Read) {
     error,
     canBack,
     canForward,
+    inspect,
     navigate,
     back: () => move(-1),
     forward: () => move(1),
     up: () => current.value?.parent && navigate(current.value.parent),
-    refresh: () => navigate(current.value?.path ?? ''),
-    retry: () => failed && navigate(failed.path, failed.position),
+    refresh: () => navigate(current.value?.path ?? root),
+    retry: () => retry?.(),
   }
 }
 

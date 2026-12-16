@@ -9,6 +9,7 @@ import {
   FilePenLine,
   FilePlus2,
   Folder,
+  FolderCode,
   FolderOpen,
   FolderPlus,
   HardDrive,
@@ -36,20 +37,30 @@ const props = defineProps<{
   loading: boolean
   remote: boolean
   blocked: boolean
+  projectRoot?: string
+  canOpenProject: boolean
 }>()
 const emit = defineEmits<{
   open: [entry: Entry]
+  project: [entry?: Entry]
   edit: [action: FileAction, items: Entry[], index: number]
 }>()
+const choosing = computed(() => props.projectRoot === '')
 const columns = computed(() => ({
   name: '名称',
-  size: '大小',
-  ...(props.remote ? { permissions: '权限' } : {}),
+  ...(!choosing.value ? { size: '大小' } : {}),
+  ...(props.remote && !choosing.value ? { permissions: '权限' } : {}),
   modified: '修改时间',
 }))
 const column = shallowRef<Column>('name')
 const reverse = shallowRef(false)
-const entries = computed(() => sortedEntries(props.directory.entries ?? [], column.value, reverse.value))
+const entries = computed(() => {
+  const items = props.directory.entries ?? []
+  const shown = choosing.value
+    ? items.filter((item) => item.kind === 'directory' || item.kind === 'link')
+    : items
+  return sortedEntries(shown, column.value, reverse.value)
+})
 const { cursor, selection, names, clear, choose, all, canSend } = useFileSelection(entries)
 const { ready, run, busy, cancel, current, stopping, status, dismiss } = inject(transferKey)!
 const { id, external, dragging, over, start, dragOver, leave, drop } = useFileDrop(props.remote)
@@ -64,12 +75,16 @@ const list = useTemplateRef('list')
 const contextOpen = shallowRef(false)
 const optionsOpen = shallowRef(false)
 const selected = computed(() => entries.value.filter((entry) => selection.value.has(entry.name)))
+const folder = computed(() => {
+  const item = selected.value.length === 1 ? selected.value[0] : undefined
+  return item?.kind === 'directory' ? item : undefined
+})
 const locked = computed(
   () => props.loading || props.blocked || busy.value || props.directory.path === '此电脑',
 )
 
 function edit(action: FileAction) {
-  if (locked.value || !canEdit(action, selected.value)) return
+  if (choosing.value || locked.value || !canEdit(action, selected.value)) return
   const items = action === 'file' || action === 'directory' ? [] : selected.value
   const index = items.length ? entries.value.indexOf(items[0]!) : 0
   emit('edit', action, items, index)
@@ -80,8 +95,16 @@ const actions = computed(() => {
     disabled: locked.value || !canEdit(kind, selected.value),
     run: () => edit(kind),
   })
+  const projectAction = {
+    label: '以工作区打开',
+    icon: FolderCode,
+    disabled: !props.canOpenProject || !folder.value,
+    run: () => folder.value && emit('project', folder.value),
+  }
+  if (choosing.value) return [projectAction]
   return [
-    ...(props.remote
+    ...(props.remote && !props.projectRoot && folder.value ? [projectAction] : []),
+    ...(props.remote && !folder.value
       ? [
           {
             label: '编辑文件',
@@ -197,7 +220,7 @@ function open(entry?: Entry) {
 
 function select(index: number, extend = false) {
   if (!entries.value.length) return
-  choose(Math.max(0, Math.min(entries.value.length - 1, index)), extend)
+  choose(Math.max(0, Math.min(entries.value.length - 1, index)), extend && !choosing.value)
   rows.value.scrollToIndex(cursor.value)
 }
 
@@ -222,7 +245,7 @@ watch([() => props.directory.path, column, reverse], () => {
   <div
     :id="id"
     class="directory-list"
-    :class="{ receiving: over === '', remote }"
+    :class="{ receiving: over === '', remote, choosing }"
     :data-file-drop-target="external ? '' : undefined"
     @dragover="dragOver"
     @dragleave="leave"
@@ -248,7 +271,7 @@ watch([() => props.directory.path, column, reverse], () => {
           class="rows"
           role="listbox"
           tabindex="0"
-          aria-multiselectable="true"
+          :aria-multiselectable="!choosing"
           :aria-label="label + '文件列表'"
           :aria-activedescendant="active"
           :style="{ height: entries.length ? rows.getTotalSize() + 'px' : '100%' }"
@@ -263,7 +286,7 @@ watch([() => props.directory.path, column, reverse], () => {
           @keydown.end.prevent="select(entries.length - 1, $event.shiftKey)"
           @keydown.page-down.prevent="select(cursor + page, $event.shiftKey)"
           @keydown.page-up.prevent="select(cursor - page, $event.shiftKey)"
-          @keydown.ctrl.a.exact.prevent="all"
+          @keydown.ctrl.a.exact.prevent="!choosing && all()"
           @keydown.esc.prevent="clear"
           @keydown.enter.exact.prevent="!$event.repeat && open(entries[Math.max(0, cursor)])"
           @keydown.alt.enter.exact.prevent="
@@ -273,7 +296,7 @@ watch([() => props.directory.path, column, reverse], () => {
         >
           <div v-if="!entries.length" class="empty" role="status">
             <FolderOpen :size="26" />
-            此目录为空
+            {{ choosing ? '没有子目录' : '此目录为空' }}
           </div>
           <AppTooltip
             v-for="{ entry, index, start: top } in visible"
@@ -294,15 +317,15 @@ watch([() => props.directory.path, column, reverse], () => {
               :data-folder="entry.kind === 'directory' ? entry.name : undefined"
               :data-file-drop-target="external && entry.kind === 'directory' ? '' : undefined"
               @dragstart="drag($event, index)"
-              @click="choose(index, $event.shiftKey, $event.ctrlKey)"
+              @click="choose(index, !choosing && $event.shiftKey, !choosing && $event.ctrlKey)"
               @dblclick="open(entry)"
             >
               <span class="name">
                 <component :is="icon(entry)" />
                 <bdi class="truncate">{{ entry.name }}</bdi>
               </span>
-              <span class="size">{{ size(entry) }}</span>
-              <span v-if="remote" class="permissions">{{ entry.permissions ?? '—' }}</span>
+              <span v-if="!choosing" class="size">{{ size(entry) }}</span>
+              <span v-if="remote && !choosing" class="permissions">{{ entry.permissions ?? '—' }}</span>
               <span class="modified">{{ modified(entry) }}</span>
             </div>
           </AppTooltip>
@@ -323,11 +346,24 @@ watch([() => props.directory.path, column, reverse], () => {
       <AppTooltip v-if="notice?.error" text="收起提示">
         <button class="icon-btn" aria-label="收起传输提示" @click="dismiss"><X /></button>
       </AppTooltip>
-      <button class="transfer" :disabled="!ready || !canSend" @click="run(!remote, names)">
+      <button
+        v-if="choosing"
+        class="button primary choose"
+        :disabled="!canOpenProject || (selection.size > 0 && !folder)"
+        @click="emit('project', folder)"
+      >
+        <FolderCode :size="15" />{{ folder ? '打开所选目录' : '打开当前目录' }}
+      </button>
+      <button
+        v-else-if="!projectRoot"
+        class="transfer"
+        :disabled="!ready || !canSend"
+        @click="run(!remote, names)"
+      >
         <component :is="remote ? Download : Upload" :size="14" />{{ verb }}
       </button>
       <ActionMenu
-        v-if="directory.path !== '此电脑'"
+        v-if="!choosing && directory.path !== '此电脑'"
         v-model:open="optionsOpen"
         :label="label + '文件操作'"
         tooltip="文件操作"
@@ -464,6 +500,12 @@ footer span {
 .transfer:enabled:hover {
   background: var(--accent-soft);
 }
+.button.choose {
+  height: 28px;
+  font-size: 13px;
+  border-radius: 6px;
+  padding-inline: 10px;
+}
 .transfer:disabled {
   color: var(--muted);
 }
@@ -503,6 +545,14 @@ footer span {
     grid-template-columns: minmax(0, 1fr) 58px;
     gap: 6px;
     padding-inline: 4px;
+  }
+}
+.remote.choosing .line {
+  grid-template-columns: minmax(0, 1fr) 112px;
+}
+@container (width < 400px) {
+  .remote.choosing .line {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

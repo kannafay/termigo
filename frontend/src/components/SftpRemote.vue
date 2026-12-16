@@ -2,82 +2,38 @@
 import { onBeforeUnmount, onMounted, shallowRef } from 'vue'
 import { LoaderCircle, RefreshCw, ServerOff } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
-import { message, Sessions, type Host, type Login, type OpenResult } from '../desktop'
+import { Sessions, type Directory, type Host } from '../desktop'
+import { createProject, createSftpConnection, type Project } from '../composables/sftpConnection'
 import DirectoryPane from './DirectoryPane.vue'
 import RemoteTextEditor from './RemoteTextEditor.vue'
 import type { TextTarget } from '../composables/useRemoteText'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
-const { host, active } = defineProps<{ host: Host; active: boolean }>()
-defineEmits<{ change: [] }>()
-const id = shallowRef('')
+const { host, active, project } = defineProps<{ host: Host; active: boolean; project?: Project }>()
+const emit = defineEmits<{ change: []; project: [project: Project] }>()
+const connection = project?.connection ?? createSftpConnection(Sessions, host)
+const { id, prompt, failure, cancel, connect } = connection
 const editor = shallowRef<TextTarget>()
-const failure = shallowRef('')
-const prompt = shallowRef<OpenResult>()
-let lastPath = ''
-let login: Login = {}
-let disposed = false
-let opening: ReturnType<typeof Sessions.OpenSFTP> | undefined
+let lastPath = project?.root ?? ''
 
-function cancel() {
-  login = {}
-  prompt.value = undefined
-  failure.value = '已取消连接'
+function openProject(directory: Directory) {
+  if (project) lastPath = directory.path
+  emit('project', createProject(connection, directory))
 }
 
-async function connect(reply: Login = {}) {
-  if (opening || id.value || disposed) return
-  login = { ...login, jump: prompt.value?.jump, ...reply }
-  prompt.value = undefined
-  failure.value = ''
-  try {
-    opening = Sessions.OpenSFTP(host, login)
-    const result = await opening
-    opening = undefined
-    if (disposed) {
-      if (result.id) void Sessions.Close(result.id)
-      return
-    }
-    if (result.step) {
-      prompt.value = result
-      return
-    }
-    login = {}
-    if (!result.id) {
-      failure.value = result.offline || '无法连接 SFTP'
-      return
-    }
-    id.value = result.id
-    try {
-      await Sessions.WaitSFTP(result.id)
-      failure.value = 'SFTP 连接已断开'
-    } finally {
-      if (!disposed) void Sessions.Close(result.id)
-      id.value = ''
-    }
-  } catch (e) {
-    login = {}
-    if (!disposed) failure.value = message(e)
-  } finally {
-    opening = undefined
-  }
-}
-
-onMounted(() => void connect())
-onBeforeUnmount(() => {
-  disposed = true
-  login = {}
-  if (id.value) void Sessions.Close(id.value)
-  else void opening?.cancel()
-})
+onMounted(connection.attach)
+onBeforeUnmount(connection.detach)
 </script>
 
 <template>
   <DirectoryPane
     v-if="id"
+    :key="project?.root"
     :remote="{ id, host }"
     :initial-path="lastPath"
+    :project="project"
+    @project="openProject"
     @navigate="lastPath = $event"
     @edit-text="editor = $event"
   />
@@ -88,7 +44,7 @@ onBeforeUnmount(() => {
       <strong>{{ formatTarget(host) }}</strong>
       <p>{{ failure || (prompt ? '等待验证' : '正在连接…') }}</p>
       <div v-if="failure" class="choices">
-        <button class="button" @click="$emit('change')">更换主机</button>
+        <button v-if="!project" class="button" @click="$emit('change')">更换主机</button>
         <button class="button primary" @click="connect()"><RefreshCw :size="14" />重新连接</button>
       </div>
     </div>

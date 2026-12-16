@@ -35,6 +35,7 @@ const emit = defineEmits<{
   favorite: [host: Host]
   connect: [host: Host]
   files: [host: Host]
+  project: [host: Host]
   settings: []
   reload: []
 }>()
@@ -206,6 +207,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
                   :in-favorites="value === 'favorites'"
                   @connect="emit('connect', host)"
                   @files="emit('files', host)"
+                  @project="emit('project', host)"
                   @edit="emit('edit', host)"
                   @move="emit('move', host)"
                   @favorite="emit('favorite', host)"

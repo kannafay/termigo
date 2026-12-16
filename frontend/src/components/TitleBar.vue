@@ -1,7 +1,19 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { Events, System, Window } from '@wailsio/runtime'
-import { Copy, FolderOpen, House, Minus, PanelLeft, Plus, Square, SquareTerminal, Terminal, X } from 'lucide-vue-next'
+import {
+  Copy,
+  FolderCode,
+  FolderOpen,
+  House,
+  Minus,
+  PanelLeft,
+  Plus,
+  Square,
+  SquareTerminal,
+  Terminal,
+  X,
+} from 'lucide-vue-next'
 import type { Host } from '../desktop'
 import type { Tab } from '../composables/useTabs'
 import { useTabActions } from '../composables/useTabActions'
@@ -20,6 +32,7 @@ const emit = defineEmits<{
   move: [key: number, index: number]
   duplicate: [key: number]
   files: [host: Host]
+  project: [host: Host]
   local: []
   toggle: []
 }>()
@@ -29,6 +42,7 @@ const { actions, confirming, request, confirmClose } = useTabActions(
   (key) => emit('select', key),
   (key) => emit('duplicate', key),
   (host) => emit('files', host),
+  (host) => emit('project', host),
 )
 const dialogOpen = useCoveredByDialog()
 const brand = useTemplateRef('brand')
@@ -61,13 +75,20 @@ const labels = computed(() => {
     if (names.has(title)) duplicates.add(title)
     names.add(title)
   }
-  return props.tabs.map(({ key, host, title, kind }) => {
+  return props.tabs.map((tab) => {
+    const { key, host, title, kind } = tab
     const icon = kind === 'sftp' ? FolderOpen : host ? SquareTerminal : Terminal
     const duplicate = duplicates.has(title)
     if (!host) {
       return { key, host, icon, label: title, duplicate, detail: duplicate ? `${title} ${key}` : title }
     }
     const target = formatTarget(host)
+    if (tab.kind === 'project') {
+      const { root } = tab.project
+      const label = duplicate ? `${key} · ${title}` : title
+      const detail = `${root || title} · ${target}`
+      return { key, host, icon: FolderCode, label, duplicate, detail, tooltip: `${root || title}\n${target}` }
+    }
     const label = duplicate ? `${key} · ${target}` : title
     return { key, host, icon, label, detail: `${title} · ${target}`, tooltip: `${title}\n${target}` }
   })
@@ -131,7 +152,11 @@ watch(labels, measureSessions, { flush: 'post' })
 </script>
 
 <template>
-  <header class="titlebar" :class="{ folding, 'dialog-open': dialogOpen }" @dblclick.left="onTitleDoubleClick">
+  <header
+    class="titlebar"
+    :class="{ folding, 'dialog-open': dialogOpen }"
+    @dblclick.left="onTitleDoubleClick"
+  >
     <div
       ref="brand"
       class="brand"

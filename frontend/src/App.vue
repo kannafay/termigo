@@ -30,7 +30,19 @@ import { Config, message, type CredentialEdit, type Host, type Profile } from '.
 type Modal = 'editor' | 'group' | 'delete' | 'settings' | 'recent'
 const TerminalWorkspace = defineAsyncComponent(() => import('./components/TerminalWorkspace.vue'))
 const SftpWorkspace = defineAsyncComponent(() => import('./components/SftpWorkspace.vue'))
-const { active, tabs, workspaces, open, files, setTarget, close, duplicate, move } = useTabs()
+const {
+  active,
+  tabs,
+  workspaces,
+  open,
+  files,
+  chooseProject,
+  openProject,
+  setTarget,
+  close,
+  duplicate,
+  move,
+} = useTabs()
 const { hosts, load, save, remove, groups, createGroup, removeEmptyGroup, busy, error, loadError } =
   useHosts()
 const home = useTemplateRef('home')
@@ -185,6 +197,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
       @local="open(null)"
       @duplicate="duplicate"
       @files="files"
+      @project="chooseProject"
       @move="move"
       @close="close"
       @toggle="sidebar = !sidebar"
@@ -201,6 +214,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
         :error="loadError || (!modal ? error : '')"
         @connect="open"
         @files="files"
+        @project="chooseProject"
         @create="show('editor', $event)"
         @create-group="show('group')"
         @remove-empty-group="forgetGroup"
@@ -233,11 +247,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
         />
         <template v-for="tab in workspaces" :key="tab.key">
           <SftpWorkspace
-            v-if="tab.kind === 'sftp'"
+            v-if="tab.kind !== 'terminal'"
+            :project="tab.kind === 'project' ? tab.project : undefined"
             :host="tab.host"
             :hosts="hosts ?? []"
             :active="active === tab.key"
             @choose="setTarget(tab.key, $event)"
+            @project="openProject(tab.key, $event)"
           />
           <TerminalWorkspace
             v-else

@@ -14,6 +14,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  FolderCode,
   FolderOpen,
   HardDrive,
   House,
@@ -22,7 +23,8 @@ import {
   Server,
   X,
 } from 'lucide-vue-next'
-import { Sessions, type Entry, type Host } from '../desktop'
+import { Sessions, type Directory, type Entry, type Host } from '../desktop'
+import type { Project } from '../composables/sftpConnection'
 import { childPath, useDirectory } from '../composables/useDirectory'
 import type { FileAction, FileEdit } from '../composables/fileActions'
 import type { TextTarget } from '../composables/useRemoteText'
@@ -30,18 +32,34 @@ import { transferKey } from '../composables/useTransfers'
 import { formatTarget } from '../composables/useHosts'
 import AppTooltip from './ui/AppTooltip.vue'
 import DirectoryList from './DirectoryList.vue'
+import ProjectPath from './ProjectPath.vue'
 import FileChangeDialog from './FileChangeDialog.vue'
 
-const { remote, initialPath = '' } = defineProps<{
+const {
+  remote,
+  initialPath = '',
+  project,
+} = defineProps<{
   remote?: { host: Host; id: string }
   initialPath?: string
+  project?: Project
 }>()
-const emit = defineEmits<{ navigate: [path: string]; editText: [target: TextTarget] }>()
-const label = computed(() => (remote ? '远程' : '本地'))
+const emit = defineEmits<{
+  navigate: [path: string]
+  editText: [target: TextTarget]
+  project: [directory: Directory]
+}>()
+const projectRoot = project?.root
+const label = computed(() => (projectRoot ? '项目' : remote ? '远程' : '本地'))
+const editingPath = shallowRef(false)
 const input = useTemplateRef('input')
 const address = shallowRef(initialPath)
-const { current, loading, error, canBack, canForward, navigate, back, forward, up, refresh, retry } =
-  useDirectory((path) => (remote ? Sessions.RemoteDirectory(remote.id, path) : Sessions.LocalDirectory(path)))
+const { current, loading, error, canBack, canForward, inspect, navigate, back, forward, up, refresh, retry } =
+  useDirectory(
+    (path) => (remote ? Sessions.RemoteDirectory(remote.id, path) : Sessions.LocalDirectory(path)),
+    projectRoot,
+    project?.takeInitial?.(),
+  )
 
 const transfers = inject(transferKey)!
 const list = useTemplateRef('list')
@@ -90,9 +108,26 @@ const controls = computed(() => [
         },
       ]
     : []),
-  { icon: House, text: '主目录', run: () => navigate('') },
+  ...(projectRoot ? [] : [{ icon: House, text: '主目录', run: () => navigate('') }]),
   { icon: RefreshCw, text: '刷新', run: refresh, disabled: loading.value },
 ])
+
+const canOpenProject = computed(
+  () =>
+    remote &&
+    !projectRoot &&
+    !!current.value &&
+    !loading.value &&
+    !error.value &&
+    !edit.value &&
+    address.value === current.value.path,
+)
+
+function openProject(entry?: Entry) {
+  if (!current.value || !canOpenProject.value) return
+  if (!entry) return emit('project', current.value)
+  void inspect(childPath(current.value.path, entry, true), (dir) => emit('project', dir))
+}
 
 function open(entry: Entry) {
   if (remote && current.value && entry.kind === 'file') {
@@ -102,24 +137,30 @@ function open(entry: Entry) {
   if (current.value) void navigate(childPath(current.value.path, entry, !!remote))
 }
 function reset() {
-  address.value = current.value?.path ?? ''
+  editingPath.value = false
+  address.value = current.value?.path ?? projectRoot ?? ''
   if (current.value) error.value = ''
 }
 function submit() {
   if (!address.value) return reset()
   void navigate(address.value)
 }
-function focusAddress() {
+async function focusAddress() {
+  editingPath.value = true
+  await nextTick()
   input.value?.focus()
   input.value?.select()
 }
 
 watch(current, (dir) => {
   if (!dir) return
+  editingPath.value = false
   address.value = dir.path
   emit('navigate', dir.path)
 })
-onMounted(() => void navigate(initialPath))
+onMounted(() => {
+  if (!current.value) void navigate(initialPath)
+})
 </script>
 
 <template>
@@ -143,6 +184,16 @@ onMounted(() => void navigate(initialPath))
           <span class="truncate">{{ remote?.host.name ?? '本地' }}</span>
         </h2>
       </AppTooltip>
+      <AppTooltip v-if="remote && projectRoot === undefined" text="以工作区打开当前目录">
+        <button
+          class="icon-btn"
+          aria-label="以工作区打开当前目录"
+          :disabled="!canOpenProject"
+          @click="openProject()"
+        >
+          <FolderCode />
+        </button>
+      </AppTooltip>
       <AppTooltip v-for="control in controls" :key="control.text" :text="control.text">
         <button
           class="icon-btn"
@@ -154,7 +205,15 @@ onMounted(() => void navigate(initialPath))
         </button>
       </AppTooltip>
     </div>
-    <form class="form path" @submit.prevent="submit">
+    <ProjectPath
+      v-if="projectRoot && !editingPath"
+      class="path"
+      :root="projectRoot"
+      :path="current?.path ?? initialPath"
+      @navigate="navigate"
+      @edit="focusAddress"
+    />
+    <form v-else class="form path" @submit.prevent="submit">
       <FolderOpen />
       <input
         ref="input"
@@ -164,6 +223,7 @@ onMounted(() => void navigate(initialPath))
         spellcheck="false"
         :placeholder="loading ? '正在读取…' : '输入目录路径'"
         @focus="input?.select()"
+        @blur="projectRoot && address === current?.path && (editingPath = false)"
         @keydown.esc.prevent="reset"
       />
       <AppTooltip v-if="address && address !== current?.path" text="前往目录">
@@ -185,6 +245,9 @@ onMounted(() => void navigate(initialPath))
       :loading="loading"
       :remote="!!remote"
       :blocked="!!error || !!edit"
+      :project-root="projectRoot"
+      :can-open-project="!!canOpenProject"
+      @project="openProject"
       @open="open"
       @edit="beginEdit"
     />

@@ -1,15 +1,34 @@
 import { computed, shallowRef } from 'vue'
 import type { Host } from '../desktop'
+import type { Project } from './sftpConnection'
 import { createPaneLayout, type PaneLayout } from '../terminal/layout'
 
 export type Tab = {
   key: number
   host: Host | null
   title: string
-} & ({ kind: 'terminal'; layout: PaneLayout; skipForwards: boolean } | { kind: 'sftp' })
+} & (
+  | { kind: 'terminal'; layout: PaneLayout; skipForwards: boolean }
+  | { kind: 'sftp' }
+  | { kind: 'project'; host: Host; project: Project }
+)
 
 function fileTitle(host: Host | null) {
   return host ? 'SFTP · ' + host.name : 'SFTP'
+}
+
+function sameProjectHost(a: Host, b: Host) {
+  return (
+    a.id === b.id &&
+    a.address === b.address &&
+    a.port === b.port &&
+    a.user === b.user &&
+    a.jumpId === b.jumpId &&
+    a.proxy?.type === b.proxy?.type &&
+    a.proxy?.address === b.proxy?.address &&
+    a.proxy?.port === b.proxy?.port &&
+    a.proxy?.user === b.proxy?.user
+  )
 }
 
 export function useTabs() {
@@ -19,11 +38,11 @@ export function useTabs() {
   // Moving a focused textarea in the DOM blurs it. Only reorder the header.
   const workspaces = computed(() => [...tabs.value].sort((a, b) => a.key - b.key))
 
-  function insert(tab: Tab, index: number) {
+  function insert(tab: Tab, index: number, select = true) {
     const updated = [...tabs.value]
     updated.splice(index, 0, tab)
     tabs.value = updated
-    active.value = tab.key
+    if (select) active.value = tab.key
   }
 
   function open(host: Host | null, index = tabs.value.length, skipForwards = false) {
@@ -44,6 +63,38 @@ export function useTabs() {
     insert({ key: next++, kind: 'sftp', host, title: fileTitle(host) }, index)
   }
 
+  function chooseProject(host: Host) {
+    insert(
+      { key: next++, kind: 'project', host, title: '打开远程项目', project: { root: '' } },
+      tabs.value.length,
+    )
+  }
+
+  function openProject(key: number, project: Project) {
+    const index = tabs.value.findIndex((tab) => tab.key === key)
+    const source = tabs.value[index]
+    if (!source?.host || source.kind === 'terminal' || !project.root) return
+    if (source.kind === 'project' && source.project.root) return
+    // A slow remote read must not steal focus back from another tab.
+    const select = active.value === key
+    const host = source.host
+    const existing = tabs.value.find(
+      (tab) => tab.kind === 'project' && tab.project.root === project.root && sameProjectHost(tab.host, host),
+    )
+    if (existing) {
+      if (source.kind === 'project') close(key)
+      if (select) active.value = existing.key
+      return
+    }
+
+    const title = project.root.split('/').at(-1) || '/'
+    if (source.kind === 'project') {
+      tabs.value = tabs.value.map((tab) => (tab.key === key ? { ...source, title, project } : tab))
+    } else {
+      insert({ key: next++, kind: 'project', host, title, project }, index + 1, select)
+    }
+  }
+
   function setTarget(key: number, host: Host | null) {
     tabs.value = tabs.value.map((tab) =>
       tab.key === key && tab.kind === 'sftp' ? { ...tab, host, title: fileTitle(host) } : tab,
@@ -54,6 +105,7 @@ export function useTabs() {
     const index = tabs.value.findIndex((tab) => tab.key === key)
     const tab = tabs.value[index]
     if (tab?.kind === 'sftp') files(tab.host, index + 1)
+    else if (tab?.kind === 'project') insert({ ...tab, key: next++ }, index + 1)
     else if (tab) open(tab.host, index + 1, true)
   }
 
@@ -79,5 +131,17 @@ export function useTabs() {
     tabs.value = remaining
   }
 
-  return { active, tabs, workspaces, open, files, setTarget, close, duplicate, move }
+  return {
+    active,
+    tabs,
+    workspaces,
+    open,
+    files,
+    chooseProject,
+    openProject,
+    setTarget,
+    close,
+    duplicate,
+    move,
+  }
 }
