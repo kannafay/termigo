@@ -2,7 +2,6 @@
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { Clipboard } from '@wailsio/runtime'
 import { Check, Copy, RefreshCw, Save } from 'lucide-vue-next'
-import { message } from '../desktop'
 import type { ProjectFile, ProjectFiles } from '../composables/useProjectFiles'
 import ProjectFileTabs from './ProjectFileTabs.vue'
 import CodeEditor from './ui/CodeEditor.vue'
@@ -53,7 +52,7 @@ async function copy(target: ProjectFile) {
     await Clipboard.SetText(text)
     if (target === file.value && text === target.draft.value) copied.value = target
   } catch (e) {
-    target.error.value = message(e)
+    target.reportError(e)
   }
 }
 watch([file, () => file.value?.draft.value], () => {
@@ -79,17 +78,20 @@ function shortcut(event: KeyboardEvent) {
     !event.ctrlKey ||
     event.altKey ||
     event.metaKey ||
-    event.shiftKey ||
+    (event.shiftKey && event.code !== 'KeyS') ||
     covered.value
   )
     return
   const target = file.value
-  if (event.code === 'KeyS' && target) {
+  if (event.code === 'KeyS' && event.shiftKey) {
+    if (!event.repeat) void files.saveAll()
+  } else if (event.code === 'KeyS' && target) {
     if (!event.repeat) void target.save()
   } else if (event.code === 'KeyW' && target) {
     if (!event.repeat) request(target)
   } else if (event.code === 'PageDown' || event.code === 'PageUp') {
     files.cycle(event.code === 'PageDown' ? 1 : -1)
+    if (!target) void nextTick(focus)
   } else return
   event.preventDefault()
   event.stopPropagation()
@@ -110,7 +112,12 @@ defineExpose({ shortcut, focus })
         :active="active && !covered"
         :name="ready?.name ?? ''"
         :model-value="ready?.draft.value ?? ''"
-        :read-only="!ready || !!ready.source.value?.readOnly || ready.loading.value || ready.saving.value"
+        :read-only="
+          !ready ||
+          !!ready.source.value?.readOnly ||
+          ready.loading.value ||
+          (ready.saving.value && !files.progress.value)
+        "
         @update:model-value="ready && (ready.draft.value = $event)"
       />
       <p v-if="file && !ready" class="empty" role="status">

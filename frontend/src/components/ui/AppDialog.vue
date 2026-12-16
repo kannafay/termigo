@@ -24,6 +24,7 @@ const props = defineProps<{
   busy?: boolean
   error?: string
 }>()
+defineSlots<{ default?(): unknown; actions?(): unknown }>()
 const emit = defineEmits<{ close: [] }>()
 const body = useTemplateRef('body')
 useDialogLayer(() => props.open)
@@ -49,9 +50,8 @@ watch(
 // Wait until Reka pauses the parent dialog's focus trap before focusing a nested form.
 function focusInitial() {
   if (!props.open) return
-  const target =
-    body.value?.querySelector<HTMLElement>('[data-autofocus]') ??
-    body.value?.closest<HTMLElement>('[role="dialog"]')
+  const dialog = body.value?.closest<HTMLElement>('[role="dialog"]')
+  const target = dialog?.querySelector<HTMLElement>('[data-autofocus]') ?? dialog
   target?.focus({ preventScroll: true })
 }
 
@@ -100,7 +100,11 @@ function requestClose(open: boolean) {
         </div>
         <ScrollArea
           class="dialog-scroll"
-          padding="var(--field-gap) var(--dialog-inset) var(--dialog-inset)"
+          :padding="
+            $slots.actions
+              ? 'var(--field-gap) var(--dialog-inset)'
+              : 'var(--field-gap) var(--dialog-inset) var(--dialog-inset)'
+          "
           fade
         >
           <div ref="body">
@@ -109,6 +113,9 @@ function requestClose(open: boolean) {
             <p v-if="error" class="warning" role="alert" tabindex="-1">{{ error }}</p>
           </div>
         </ScrollArea>
+        <div v-if="$slots.actions" class="actions dialog-actions">
+          <slot name="actions" />
+        </div>
       </DialogContent>
     </DialogPortal>
   </DialogRoot>
@@ -144,6 +151,10 @@ function requestClose(open: boolean) {
 }
 .dialog-scroll {
   --scrollbar-inset: 8px;
+}
+.dialog-actions {
+  flex: none;
+  margin: 0 var(--dialog-inset) var(--dialog-inset);
 }
 .heading {
   display: flex;

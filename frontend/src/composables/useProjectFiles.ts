@@ -39,7 +39,37 @@ export function useProjectFiles(
   const tabs = shallowRef<ProjectFile[]>([])
   const selected = shallowRef<ProjectFile>()
   const dirty = computed(() => tabs.value.filter((file) => file.dirty.value).length)
-  const saving = computed(() => tabs.value.some((file) => file.saving.value))
+  const progress = shallowRef<{ current: number; total: number }>()
+  const saving = computed(() => !!progress.value || tabs.value.some((file) => file.saving.value))
+  const canSaveAll = computed(() => !saving.value && tabs.value.some((file) => file.canSave.value))
+  const failures = computed(() => tabs.value.filter((file) => file.dirty.value && file.saveError.value))
+  let disposed = false
+
+  async function saveFiles(files: ProjectFile[]) {
+    if (disposed || !canSaveAll.value) return
+    const changed = new Map<string, TextTarget>()
+    const queue = files.flatMap((file) => {
+      const write = file.prepareSave((target) => changed.set(target.path, target))
+      return write ? [write] : []
+    })
+    if (!queue.length) return
+    try {
+      for (const [index, write] of queue.entries()) {
+        progress.value = { current: index + 1, total: queue.length }
+        await write()
+      }
+    } finally {
+      progress.value = undefined
+    }
+    // A single directory may contain many edits. Refresh once, after all
+    // replacements, without disturbing navigation or a replacement session.
+    for (const target of changed.values()) {
+      if (!disposed && target.session === session()) refreshed(target)
+    }
+  }
+
+  const saveAll = () => saveFiles(tabs.value)
+  const retryFailed = () => saveFiles(failures.value)
 
   function open({ path, name, session: id }: TextTarget) {
     if (!id || id !== session()) return
@@ -70,7 +100,22 @@ export function useProjectFiles(
     file.dispose()
   }
   onScopeDispose(() => {
+    disposed = true
     for (const file of tabs.value) file.dispose()
   })
-  return { tabs, selected, dirty, saving, open, select, cycle, close }
+  return {
+    tabs,
+    selected,
+    dirty,
+    saving,
+    canSaveAll,
+    progress,
+    failures,
+    saveAll,
+    retryFailed,
+    open,
+    select,
+    cycle,
+    close,
+  }
 }

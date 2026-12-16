@@ -2,7 +2,7 @@
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { Clipboard } from '@wailsio/runtime'
 import { Check, Copy, FilePenLine, RefreshCw } from 'lucide-vue-next'
-import { Sessions, message } from '../desktop'
+import { Sessions } from '../desktop'
 import { useRemoteText, type TextTarget } from '../composables/useRemoteText'
 import CodeEditor from './ui/CodeEditor.vue'
 import AppDialog from './ui/AppDialog.vue'
@@ -17,12 +17,13 @@ const copied = shallowRef(false)
 const path = computed(() =>
   props.target ? props.target.path.replace(/\/$/, '') + '/' + props.target.name : '',
 )
-const { source, draft, error, loading, saving, dirty, connected, canSave, reload, save } = useRemoteText(
-  Sessions,
-  () => props.target,
-  () => props.session,
-  (file) => emit('saved', file),
-)
+const { source, draft, error, reportError, loading, saving, dirty, connected, canSave, reload, save } =
+  useRemoteText(
+    Sessions,
+    () => props.target,
+    () => props.session,
+    (file) => emit('saved', file),
+  )
 const notice = computed(() => (!connected.value ? 'SFTP 连接已断开' : error.value || source.value?.readOnly))
 function request(action: 'close' | 'reload') {
   if (saving.value || confirm.value) return
@@ -41,7 +42,7 @@ async function copy() {
     await Clipboard.SetText(draft.value)
     copied.value = true
   } catch (e) {
-    error.value = message(e)
+    reportError(e)
   }
 }
 

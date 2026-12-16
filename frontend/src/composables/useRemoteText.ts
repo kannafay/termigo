@@ -20,7 +20,9 @@ export function useRemoteText(
 ) {
   const source = shallowRef<TextDocument>()
   const draft = shallowRef('')
-  const error = shallowRef('')
+  const localError = shallowRef('')
+  const saveError = shallowRef('')
+  const error = computed(() => localError.value || saveError.value)
   const loading = shallowRef(false)
   const saving = shallowRef(false)
   const dirty = computed(() => !!source.value && draft.value !== source.value.text)
@@ -30,6 +32,15 @@ export function useRemoteText(
   )
   let request: ReturnType<TextAPI['ReadRemoteText']> | undefined
   let disposed = false
+
+  function reportError(e: unknown) {
+    localError.value = e instanceof Error ? e.message : String(e)
+  }
+
+  function clearErrors() {
+    localError.value = ''
+    saveError.value = ''
+  }
 
   function cancelRead() {
     void request?.cancel?.()
@@ -41,7 +52,7 @@ export function useRemoteText(
     const file = target()
     if (!file || !connected.value || saving.value || loading.value) return
     loading.value = true
-    error.value = ''
+    clearErrors()
     const pending = api.ReadRemoteText(file.session, file.path, file.name)
     request = pending
     try {
@@ -50,7 +61,7 @@ export function useRemoteText(
       source.value = doc
       draft.value = doc.text
     } catch (e) {
-      if (request === pending) error.value = e instanceof Error ? e.message : String(e)
+      if (request === pending) reportError(e)
     } finally {
       if (request === pending) {
         request = undefined
@@ -59,29 +70,52 @@ export function useRemoteText(
     }
   }
 
-  async function save() {
+  // Reserve the file and capture exactly what the user chose to save. A
+  // workspace prepares all drafts together, then writes them one at a time.
+  function prepareSave(onSaved = refreshed) {
     const file = target()
     const doc = source.value
-    if (!file || !doc || !canSave.value) return
-    saving.value = true
-    error.value = ''
+    if (disposed || !file || !doc || !canSave.value) return
     const text = draft.value
-    try {
-      const revision = await api.SaveRemoteText(file.session, {
-        path: file.path,
-        name: file.name,
-        revision: doc.revision,
-        text,
-      })
-      if (disposed || file !== target()) return
-      source.value = { ...doc, text, revision }
-      if (connected.value) refreshed(file)
-    } catch (e) {
-      if (!disposed && file === target()) error.value = e instanceof Error ? e.message : String(e)
-    } finally {
-      saving.value = false
+    saving.value = true
+    clearErrors()
+    return async () => {
+      try {
+        if (disposed || file !== target() || !connected.value) return
+        const revision = await api.SaveRemoteText(file.session, {
+          path: file.path,
+          name: file.name,
+          revision: doc.revision,
+          text,
+        })
+        if (disposed || file !== target() || !connected.value) return
+        source.value = { ...doc, text, revision }
+        onSaved(file)
+      } catch (e) {
+        if (!disposed && file === target()) saveError.value = e instanceof Error ? e.message : String(e)
+      } finally {
+        if (!dirty.value) saveError.value = ''
+        else if (!disposed && keepOnReconnect && (file !== target() || !connected.value)) {
+          saveError.value = '保存时连接已中断，请核对远程版本后重试'
+        }
+        saving.value = false
+      }
     }
   }
+
+  async function save() {
+    await prepareSave()?.()
+  }
+
+  // Undoing an edit also dismisses its failed save. A later clipboard or
+  // read error must never make a draft eligible for "retry failed".
+  watch(
+    dirty,
+    (changed) => {
+      if (!changed) saveError.value = ''
+    },
+    { flush: 'sync' },
+  )
 
   watch(
     target,
@@ -98,7 +132,7 @@ export function useRemoteText(
         file.name === previous.name
       )
         return
-      error.value = ''
+      clearErrors()
       source.value = undefined
       draft.value = ''
       if (file) void reload()
@@ -109,5 +143,19 @@ export function useRemoteText(
     disposed = true
     cancelRead()
   })
-  return { source, draft, error, loading, saving, dirty, connected, canSave, reload, save }
+  return {
+    source,
+    draft,
+    error,
+    saveError,
+    reportError,
+    loading,
+    saving,
+    dirty,
+    connected,
+    canSave,
+    reload,
+    save,
+    prepareSave,
+  }
 }

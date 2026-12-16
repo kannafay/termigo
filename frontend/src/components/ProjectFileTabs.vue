@@ -5,6 +5,7 @@ import type { ProjectFile, ProjectFiles } from '../composables/useProjectFiles'
 import { useTabScroll } from '../composables/useTabScroll'
 import { projectFileIcon } from './projectFileIcon'
 import AppTooltip from './ui/AppTooltip.vue'
+import ProjectSaveActions from './ProjectSaveActions.vue'
 
 const { files, offline } = defineProps<{ files: ProjectFiles; offline: boolean }>()
 const emit = defineEmits<{ close: [file: ProjectFile]; focus: [] }>()
@@ -28,8 +29,9 @@ const parents = computed(() => {
   return labels
 })
 function activate(file: ProjectFile) {
-  if (selected.value === file) emit('focus')
-  else select(file)
+  select(file)
+  // Returning from the directory list reveals the editor after this update.
+  void nextTick(() => emit('focus'))
 }
 
 function keydown(event: KeyboardEvent, index: number) {
@@ -136,6 +138,7 @@ function retire(el: Element) {
         </TransitionGroup>
       </div>
     </div>
+    <ProjectSaveActions :files="files" @focus="emit('focus')" />
   </div>
 </template>
 
