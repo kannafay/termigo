@@ -28,6 +28,9 @@ export default defineConfig({
     wails('./bindings'),
     { name: 'termigo-icons', configureServer: serveIcons, configurePreviewServer: serveIcons },
   ],
+  // Discover the lazy editor imports before the first remote file opens.
+  // Optimizing them on demand would reload the desktop window in dev mode.
+  optimizeDeps: { entries: ['index.html', 'src/editor/monaco.ts'] },
   server: { host: '127.0.0.1', port: 9245, strictPort: true },
   build: { target: 'es2022' },
 })

@@ -86,6 +86,9 @@ defineExpose({ focus })
   border-radius: var(--control-radius);
   overflow: hidden;
 }
+.code-editor:has(:deep(.suggest-widget.visible)) {
+  overflow: visible;
+}
 .code-editor:focus-within {
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
@@ -94,6 +97,10 @@ defineExpose({ focus })
   position: absolute;
   inset: 0 var(--scrollbar-space) var(--scrollbar-space) 8px;
   user-select: text;
+}
+.surface :deep(.monaco-editor .suggest-widget) {
+  border-radius: var(--control-radius);
+  box-shadow: var(--menu-shadow);
 }
 .surface :deep(.monaco-editor .find-widget) {
   border-radius: 0 0 var(--control-radius) var(--control-radius);
