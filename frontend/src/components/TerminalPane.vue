@@ -10,6 +10,7 @@ import { message, Sessions, type Host, type Login, type OpenResult } from '../de
 import { shortcutLabel, type ShortcutId } from '../shortcuts'
 import { terminalFont, terminalColors } from '../terminal/preferences'
 import { useReconnect } from '../composables/useReconnect'
+import { beginSession } from '../composables/sessionAttempt'
 import { bindTerminalInput, selectText } from '../terminal/input'
 import { ScrollbarAddon } from '../terminal/scrollbar'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
@@ -50,14 +51,14 @@ function finishSelection() {
 const ended = shallowRef('')
 const prompt = shallowRef<OpenResult>()
 let login: Login = {}
-let connecting: ReturnType<typeof Sessions.Open> | undefined
+let connecting: ReturnType<typeof beginSession> | undefined
 let lastJump: Login['jump']
 const { seconds, pending, schedule, reset, stop } = useReconnect(
   () => props.autoReconnect && !!props.host?.hasSecret,
   () => void start(true),
   () => {
     ended.value = t('已取消自动重连')
-    void connecting?.cancel()
+    connecting?.cancel()
   },
 )
 const warning = shallowRef('')
@@ -233,8 +234,10 @@ async function start(automatic = false) {
     const request: Login = automatic ? {} : { ...login }
     if (props.skipForwards && props.host) request.skipForwards = true
     if (automatic && lastJump) request.jump = lastJump
-    connecting = Sessions.Open(props.host, terminal.cols, terminal.rows, request)
-    const result = await connecting
+    connecting = beginSession(Sessions, request, (input) =>
+      Sessions.Open(props.host, terminal.cols, terminal.rows, input),
+    )
+    const result = await connecting.result
     connecting = undefined
     if (disposed || (automatic && !pending.value)) {
       if (result.id) await Sessions.Close(result.id)
@@ -355,7 +358,7 @@ onBeforeUnmount(() => {
   disposed = true
   window.removeEventListener('mouseup', finishSelection)
   login = {}
-  void connecting?.cancel()
+  connecting?.cancel()
   window.clearTimeout(resizeTimer)
   window.clearTimeout(warningTimer)
   observer?.disconnect()

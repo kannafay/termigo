@@ -776,6 +776,7 @@ export const english = {
   '代理通道尚未就绪': 'Proxy tunnel is not ready.',
   '应用正在退出': 'Termigo is quitting.',
   '连接已取消': 'Connection canceled.',
+  '连接请求重复': 'Duplicate connection attempt.',
   '启动终端失败: {0}': 'Cannot start terminal: {0}',
   '会话已关闭': 'Session closed.',
   '配置中的主机列表无效': 'Invalid host list in backup.',

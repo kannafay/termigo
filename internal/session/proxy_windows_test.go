@@ -168,8 +168,12 @@ func expectSOCKS(conn net.Conn, h host.Host, password string) error {
 }
 
 func TestCancelPendingProxy(t *testing.T) {
-	for _, protocol := range []string{host.ProxyHTTP, host.ProxySOCKS5} {
-		t.Run(protocol, func(t *testing.T) {
+	for _, tc := range []struct{ protocol, via string }{
+		{host.ProxyHTTP, "context"},
+		{host.ProxySOCKS5, "shutdown"},
+		{host.ProxySOCKS5, "tab"},
+	} {
+		t.Run(tc.protocol+"/"+tc.via, func(t *testing.T) {
 			l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 			if err != nil {
 				t.Fatal(err)
@@ -181,10 +185,10 @@ func TestCancelPendingProxy(t *testing.T) {
 			defer s.Shutdown()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			h := host.Host{Address: "test.invalid", User: "dev", Port: 22, Proxy: host.Proxy{Type: protocol, Address: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port}}
+			h := host.Host{Address: "test.invalid", User: "dev", Port: 22, Proxy: host.Proxy{Type: tc.protocol, Address: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port}}
 			done := make(chan error, 1)
 			go func() {
-				_, err := s.Open(ctx, &h, 80, 24, Login{})
+				_, err := s.Open(ctx, &h, 80, 24, Login{Attempt: "pending"})
 				done <- err
 			}()
 			c, err := l.Accept()
@@ -196,10 +200,13 @@ func TestCancelPendingProxy(t *testing.T) {
 			if _, err := io.ReadFull(c, make([]byte, 1)); err != nil {
 				t.Fatal(err)
 			}
-			if protocol == host.ProxyHTTP {
+			switch tc.via {
+			case "context":
 				cancel()
-			} else {
+			case "shutdown":
 				s.Shutdown()
+			case "tab":
+				s.CancelOpen("pending")
 			}
 			if _, err := io.Copy(io.Discard, c); errors.Is(err, os.ErrDeadlineExceeded) {
 				t.Fatal("proxy connection left open")

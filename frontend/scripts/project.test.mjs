@@ -153,14 +153,20 @@ test('SFTP and projects share one login, reconnect together and close exactly on
 
 test('closing a pending project cancels the login and disposes a late session', async () => {
   const pending = Promise.withResolvers()
-  let cancelled = false
-  pending.promise.cancel = () => {
-    cancelled = true
-  }
+  // Wails discards a successful result once the binding promise is cancelled.
+  pending.promise.cancel = () => pending.reject(Error('result discarded'))
+  const cancelled = []
+  let attempt
   const closed = []
   const connection = createSftpConnection(
     {
-      OpenSFTP: () => pending.promise,
+      OpenSFTP(_, login) {
+        attempt = login.attempt
+        return pending.promise
+      },
+      async CancelOpen(key) {
+        cancelled.push(key)
+      },
       Close(id) {
         closed.push(id)
       },
@@ -168,10 +174,54 @@ test('closing a pending project cancels the login and disposes a late session', 
     {},
   )
   connection.attach()
+  connection.attach()
   connection.detach()
-  assert.equal(cancelled, true)
+  assert.deepEqual(cancelled, [])
+  connection.detach()
   pending.resolve({ id: 'late' })
   await setImmediate()
   assert.deepEqual(closed, ['late'])
+  assert.ok(attempt)
+  assert.deepEqual(cancelled, [attempt])
   assert.equal(connection.id.value, '')
+})
+
+test('reattaching ignores old SFTP open and disconnect callbacks', async () => {
+  const opens = []
+  const waits = []
+  const closed = []
+  const connection = createSftpConnection({
+    OpenSFTP(_, login) {
+      const next = Promise.withResolvers()
+      opens.push({ ...next, login })
+      return next.promise
+    },
+    async CancelOpen() {},
+    WaitSFTP() {
+      const wait = Promise.withResolvers()
+      waits.push(wait)
+      return wait.promise
+    },
+    async Close(id) { closed.push(id) },
+  }, {})
+  connection.attach()
+  connection.detach()
+  connection.attach()
+  assert.notEqual(opens[0].login.attempt, opens[1].login.attempt)
+  opens[1].resolve({ id: 'second' })
+  opens[0].resolve({ id: 'late' })
+  await setImmediate()
+  assert.equal(connection.id.value, 'second')
+  connection.detach()
+  assert.equal(connection.id.value, '')
+  connection.attach()
+  opens[2].resolve({ id: 'third' })
+  waits[0].reject(Error('old disconnect'))
+  await setImmediate()
+  assert.equal(connection.id.value, 'third')
+  assert.equal(connection.failure.value, '')
+  connection.detach()
+  waits[1].resolve()
+  await setImmediate()
+  assert.deepEqual(closed, ['late', 'second', 'third'])
 })

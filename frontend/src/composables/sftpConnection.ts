@@ -2,8 +2,10 @@ import { t } from '../i18n.ts'
 import { message } from '../errors.ts'
 import { shallowRef } from 'vue'
 import type { Directory, Host, Login, OpenResult, Sessions } from '../desktop'
+import { beginSession } from './sessionAttempt.ts'
 
-type Transport = Pick<typeof Sessions, 'OpenSFTP' | 'WaitSFTP' | 'Close'>
+type Transport = Pick<typeof Sessions, 'OpenSFTP' | 'CancelOpen' | 'WaitSFTP' | 'Close'>
+type Attempt = ReturnType<typeof beginSession>
 export type SftpConnection = ReturnType<typeof createSftpConnection>
 export type Project = {
   root: string
@@ -34,12 +36,28 @@ export function createSftpConnection(api: Transport, host: Host) {
   const prompt = shallowRef<OpenResult>()
   let owners = 0
   let login: Login = {}
-  let opening: ReturnType<Transport['OpenSFTP']> | undefined
+  let opening: Attempt | undefined
 
   function cancel() {
+    opening?.cancel()
+    opening = undefined
     login = {}
     prompt.value = undefined
     failure.value = t('已取消连接')
+  }
+
+  async function monitor(key: string) {
+    try {
+      await api.WaitSFTP(key)
+      if (id.value === key) failure.value = t('SFTP 连接已断开')
+    } catch (e) {
+      if (id.value === key) failure.value = message(e)
+    } finally {
+      if (id.value === key) {
+        id.value = ''
+        void api.Close(key)
+      }
+    }
   }
 
   async function connect(reply: Login = {}) {
@@ -47,11 +65,12 @@ export function createSftpConnection(api: Transport, host: Host) {
     login = { ...login, jump: prompt.value?.jump, ...reply }
     prompt.value = undefined
     failure.value = ''
+    let request: Attempt | undefined
     try {
-      opening = api.OpenSFTP(host, login)
-      const result = await opening
-      opening = undefined
-      if (!owners) {
+      request = beginSession(api, login, (input) => api.OpenSFTP(host, input))
+      opening = request
+      const result = await request.result
+      if (opening !== request) {
         if (result.id) void api.Close(result.id)
         return
       }
@@ -65,18 +84,13 @@ export function createSftpConnection(api: Transport, host: Host) {
         return
       }
       id.value = result.id
-      try {
-        await api.WaitSFTP(result.id)
-        failure.value = t('SFTP 连接已断开')
-      } finally {
-        if (owners) void api.Close(result.id)
-        id.value = ''
-      }
+      void monitor(result.id)
     } catch (e) {
+      if (opening !== request) return
       login = {}
-      if (owners) failure.value = message(e)
+      failure.value = message(e)
     } finally {
-      opening = undefined
+      if (opening === request) opening = undefined
     }
   }
 
@@ -86,10 +100,10 @@ export function createSftpConnection(api: Transport, host: Host) {
 
   function detach() {
     if (--owners) return
-    login = {}
-    prompt.value = undefined
-    if (id.value) void api.Close(id.value)
-    else void opening?.cancel()
+    cancel()
+    const old = id.value
+    id.value = ''
+    if (old) void api.Close(old)
   }
 
   return { id, failure, prompt, connect, cancel, attach, detach }

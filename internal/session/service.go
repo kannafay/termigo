@@ -125,6 +125,7 @@ func (s *Service) command(target *host.Host, localPort int) (string, []string, e
 }
 
 type Login struct {
+	Attempt       string     `json:"attempt,omitempty"`
 	Secret        string     `json:"secret,omitempty"`
 	SkipForwards  bool       `json:"skipForwards,omitempty"`
 	Confirmed     string     `json:"confirmed,omitempty"`
@@ -153,6 +154,33 @@ type connectFunc func(context.Context, *host.Host, *host.Host, Login) (connectio
 
 // Both session types share route validation, login challenges and cancellation.
 func (s *Service) open(ctx context.Context, target *host.Host, login Login, connect connectFunc) (OpenResult, error) {
+	// The attempt belongs to this call only. It must not turn an initial
+	// connection into a reply to a jump-host authentication challenge.
+	attempt := login.Attempt
+	login.Attempt = ""
+	id := rand.Text()
+	if attempt == "" {
+		attempt = id
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return OpenResult{}, errors.New("应用正在退出")
+	}
+	if s.pending[attempt] != nil {
+		s.mu.Unlock()
+		return OpenResult{}, errors.New("连接请求重复")
+	}
+	s.pending[attempt] = cancel
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.pending, attempt)
+		s.mu.Unlock()
+	}()
+
 	h, err := s.resolve(target)
 	if err != nil {
 		return OpenResult{}, err
@@ -185,21 +213,9 @@ func (s *Service) open(ctx context.Context, target *host.Host, login Login, conn
 	if first != nil && first.Proxy.User != "" && login.ProxyPassword == "" {
 		return OpenResult{Step: "proxy", Jump: jump}, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	id := rand.Text()
-	s.mu.Lock()
-	if s.stopped {
-		s.mu.Unlock()
-		return OpenResult{}, errors.New("应用正在退出")
+	if err := ctx.Err(); err != nil {
+		return OpenResult{}, err
 	}
-	s.pending[id] = cancel
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(s.pending, id)
-		s.mu.Unlock()
-	}()
 	t, err := connect(ctx, h, jump, login)
 	if err != nil {
 		var challenge *unknownHost
@@ -306,6 +322,17 @@ func (s *Service) Resize(id string, cols, rows int) error {
 		return nil
 	}
 	return t.console.Resize(clamp(cols), clamp(rows))
+}
+
+// CancelOpen interrupts a pending dial without discarding the Open response.
+// If the connection was already published, the caller closes the returned ID.
+func (s *Service) CancelOpen(attempt string) {
+	s.mu.Lock()
+	cancel := s.pending[attempt]
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 func (s *Service) Close(id string) {
