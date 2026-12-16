@@ -171,13 +171,13 @@ kbd {
   color: var(--accent);
 }
 .text-action,
-.button {
+:where(button).button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
 }
-.button {
+:where(button).button {
   height: var(--control-height);
   padding: 0 16px;
   border-radius: var(--control-radius);
@@ -186,25 +186,25 @@ kbd {
   min-width: 72px;
   white-space: nowrap;
 }
-.button:enabled:hover {
+:where(button).button:enabled:hover {
   background: var(--button-hover);
 }
-.button.primary {
+:where(button).button.primary {
   background: var(--accent);
   color: var(--accent-ink);
   font-weight: 550;
 }
-.button.primary:enabled:hover {
+:where(button).button.primary:enabled:hover {
   background: var(--accent-hover);
 }
-.button:focus-visible {
+:where(button).button:focus-visible {
   outline-offset: 2px;
 }
-.button.delete {
+:where(button).button.delete {
   color: white;
   background: var(--danger);
 }
-.button.delete:enabled:hover {
+:where(button).button.delete:enabled:hover {
   background: var(--danger-hover);
 }
 .warning {
