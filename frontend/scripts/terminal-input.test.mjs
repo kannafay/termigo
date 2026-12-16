@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import { bindTerminalInput } from '../src/terminal/input.ts'
+import { bindTerminalInput, selectText } from '../src/terminal/input.ts'
 
 function pane(output = []) {
   const state = { id: 'first', selection: '', searches: 0, writes: [], copies: [] }
@@ -9,47 +9,72 @@ function pane(output = []) {
   const textarea = { ownerDocument: {} }
   textarea.ownerDocument.activeElement = textarea
   let keydown, data
-  const actions = bindTerminalInput(
-    {
-      textarea,
-      cols: 8,
-      buffer: {
-        active: {
-          length: output.length,
-          getLine(index) {
-            const cells = output[index]
-            return {
-              length: cells.length,
-              translateToString: () => cells.join(''),
-              getCell: (col) => ({
-                getChars: () => cells[col],
-                getWidth: () => (cells[col] === '界' ? 2 : 1),
-              }),
-            }
-          },
+  const terminal = {
+    textarea,
+    cols: 8,
+    buffer: {
+      active: {
+        length: output.length,
+        getLine(index) {
+          const cells = output[index]
+          return {
+            length: cells.length,
+            translateToString: (_trim, start, end) => cells.slice(start, end).join(''),
+            getCell: (col) => ({
+              getChars: () => cells[col],
+              getWidth: () => (cells[col] === '界' ? 2 : 1),
+            }),
+          }
         },
       },
-      select: (...range) => (state.range = range),
-      clearSelection: () => (state.range = null),
-      onData: (handler) => (data = handler),
-      attachCustomKeyEventHandler: (handler) => (keydown = handler),
-      getSelection: () => state.selection,
-      hasSelection: () => !!state.selection,
-      paste: (text) => data(text),
     },
-    {
-      session: () => state.id,
-      send: (key, text) => state.writes.push([key, text]),
-      search: () => state.searches++,
-      warn: assert.fail,
-      clipboard: { Text: () => read.promise, SetText: async (text) => state.copies.push(text) },
-    },
-  )
+    select: (...range) => (state.range = range),
+    clearSelection: () => (state.range = null),
+    onData: (handler) => (data = handler),
+    attachCustomKeyEventHandler: (handler) => (keydown = handler),
+    getSelection: () => state.selection,
+    hasSelection: () => !!state.selection,
+    paste: (text) => data(text),
+  }
+  const actions = bindTerminalInput(terminal, {
+    session: () => state.id,
+    send: (key, text) => state.writes.push([key, text]),
+    search: () => state.searches++,
+    warn: assert.fail,
+    clipboard: { Text: () => read.promise, SetText: async (text) => state.copies.push(text) },
+  })
   function press(code, options = {}) {
     return keydown({ type: 'keydown', code, ctrlKey: true, preventDefault() {}, ...options })
   }
-  return { state, press, actions, data, read, textarea }
+  return { state, press, actions, data, read, textarea, terminal }
 }
+
+test('dragging in padding clears the selection and leaves Ctrl+C with the process', () => {
+  const { terminal, state, press, actions } = pane([['p', 's'], [], [' '], []])
+  for (const start of [
+    { x: 3, y: 0 },
+    { x: 0, y: 1 },
+  ]) {
+    state.range = 'unchanged'
+    selectText(terminal, { start, end: { x: 1, y: 3 } })
+    assert.equal(state.range, null)
+  }
+  state.selection = ' \r\n  '
+  assert.equal(press('KeyC'), true)
+  actions.copy()
+  assert.deepEqual(state.copies, [])
+})
+
+test('mouse ranges keep intended indentation, interior blank lines, and complete wide glyphs', () => {
+  const { terminal, state } = pane([['a'], [' ', 'b'], [], ['c', '界', ''], []])
+  selectText(terminal, { start: { x: 4, y: 0 }, end: { x: 2, y: 4 } })
+  assert.deepEqual(state.range, [0, 1, 19])
+  selectText(terminal, { start: { x: 1, y: 1 }, end: { x: 7, y: 1 } })
+  assert.deepEqual(state.range, [1, 1, 1])
+  state.range = undefined
+  selectText(terminal, { start: { x: 0, y: 3 }, end: { x: 1, y: 3 } })
+  assert.equal(state.range, undefined)
+})
 
 test('select all keeps scrollback and inner blank lines, excluding unused rows and trailing cells', () => {
   const { state, press, actions } = pane([[], [' ', 'a'], [], ['é', '界', '', ' '], [' '], []])

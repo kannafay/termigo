@@ -1,5 +1,35 @@
 import type { Clipboard } from '@wailsio/runtime'
-import type { Terminal } from '@xterm/xterm'
+import type { IBufferRange, Terminal } from '@xterm/xterm'
+
+// xterm's buffer includes the unused cells below the prompt. Retain indentation
+// and internal blank lines, but never select a range made of padding alone.
+export function selectText(terminal: Terminal, range?: IBufferRange) {
+  const buffer = terminal.buffer.active
+  const cols = terminal.cols
+  const start = range?.start ?? { x: 0, y: 0 }
+  const end = range?.end ?? { x: cols, y: buffer.length - 1 }
+  let first = start.y
+  let last = end.y
+  const left = (row: number) => (row === start.y ? start.x : 0)
+  const right = (row: number) => (row === end.y ? end.x : cols)
+  const blank = (row: number) => !buffer.getLine(row)?.translateToString(true, left(row), right(row)).trim()
+  while (first <= last && blank(first)) first++
+  while (last > first && blank(last)) last--
+  const line = first <= last && buffer.getLine(last)
+  if (line) {
+    // Count cells rather than JS characters for wide and combining glyphs.
+    for (let col = Math.min(line.length, right(last)) - 1; col >= left(last); col--) {
+      const cell = line.getCell(col)
+      if (!cell?.getChars().trim()) continue
+      const stop = Math.min(cols, col + cell.getWidth())
+      if (!range || first !== start.y || last !== end.y || stop !== end.x) {
+        terminal.select(left(first), first, (last - first) * cols + stop - left(first))
+      }
+      return
+    }
+  }
+  terminal.clearSelection()
+}
 
 type InputHandlers = {
   clipboard: Pick<typeof Clipboard, 'Text' | 'SetText'>
@@ -27,29 +57,12 @@ export function bindTerminalInput(
 
   function copy() {
     const selection = terminal.getSelection()
-    if (!selection) return
+    if (!selection.trim()) return
     queue = queue.then(() => clipboard.SetText(selection)).catch(() => warn('无法复制到剪贴板'))
   }
 
   function selectAll() {
-    const buffer = terminal.buffer.active
-    const cols = terminal.cols
-    let first = 0
-    while (first < buffer.length && !buffer.getLine(first)?.translateToString(true, 0, cols).trim()) first++
-    // xterm.selectAll includes the unused screen. Count terminal cells so a
-    // trailing wide glyph or combining sequence is selected in full.
-    for (let row = buffer.length - 1; row >= first; row--) {
-      const line = buffer.getLine(row)
-      if (!line?.translateToString(true, 0, cols).trim()) continue
-      for (let col = Math.min(line.length, cols) - 1; col >= 0; col--) {
-        const cell = line.getCell(col)
-        if (cell?.getChars().trim()) {
-          terminal.select(0, first, (row - first) * cols + Math.min(cols, col + cell.getWidth()))
-          return
-        }
-      }
-    }
-    terminal.clearSelection()
+    selectText(terminal)
   }
 
   function paste(value?: string) {
@@ -78,7 +91,7 @@ export function bindTerminalInput(
     let action: () => void
     if (ctrl && code === 'KeyC') {
       // Without a selection, Ctrl+C belongs to the foreground process.
-      if (!shift && !terminal.hasSelection()) return true
+      if (!shift && !terminal.getSelection().trim()) return true
       action = copy
     } else if (ctrl && !shift && code === 'Insert') {
       action = copy

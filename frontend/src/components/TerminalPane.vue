@@ -7,7 +7,7 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { message, Sessions, type Host, type Login, type OpenResult } from '../desktop'
 import { useReconnect } from '../composables/useReconnect'
-import { bindTerminalInput } from '../terminal/input'
+import { bindTerminalInput, selectText } from '../terminal/input'
 import { ScrollbarAddon } from '../terminal/scrollbar'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -30,6 +30,21 @@ const surface = useTemplateRef('surface')
 const searchBox = useTemplateRef('searchBox')
 const searching = shallowRef(false)
 const hasSelection = shallowRef(false)
+let rectangular = false
+
+function startSelection(event: MouseEvent) {
+  rectangular = event.altKey
+  // Let xterm finish its native drag (including auto-scroll) before refining it.
+  window.addEventListener('mouseup', finishSelection, { once: true })
+}
+function finishSelection() {
+  const range = terminal.getSelectionPosition()
+  if (range) {
+    if (!rectangular) selectText(terminal, range)
+    else if (!terminal.getSelection().trim()) terminal.clearSelection()
+  }
+  hasSelection.value = terminal.hasSelection()
+}
 const ended = shallowRef('')
 const prompt = shallowRef<OpenResult>()
 let login: Login = {}
@@ -310,6 +325,7 @@ watch(
 )
 onBeforeUnmount(() => {
   disposed = true
+  window.removeEventListener('mouseup', finishSelection)
   login = {}
   void connecting?.cancel()
   window.clearTimeout(resizeTimer)
@@ -324,7 +340,12 @@ onUnmounted(() => terminal?.dispose())
   <div class="pane" @mousedown.left.self.prevent="focusActivePane">
     <div class="screen" @mousedown.left.self.prevent="focusActivePane">
       <ActionMenu context label="终端操作" :items="actions">
-        <div ref="surface" class="surface" @pointerdown.left="searching = false" />
+        <div
+          ref="surface"
+          class="surface"
+          @pointerdown.left="searching = false"
+          @mousedown.capture.left="startSelection"
+        />
       </ActionMenu>
       <TerminalSearch v-if="searching" ref="searchBox" :terminal="terminal" @close="closeSearch" />
     </div>
@@ -376,6 +397,11 @@ onUnmounted(() => terminal?.dispose())
   isolation: isolate;
   overflow: hidden;
   user-select: text;
+}
+/* xterm's DOM renderer already highlights selected text cells. Its separate
+   rectangle fills unused columns and rows even while the mouse is moving. */
+.surface :deep(.xterm-selection) {
+  display: none;
 }
 .pane-warning {
   position: absolute;
