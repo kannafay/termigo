@@ -10,7 +10,12 @@ import type { TextTarget } from '../composables/useRemoteText'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
-const { host, active, project } = defineProps<{ host: Host; active: boolean; project?: Project }>()
+const { host, active, project, projectWidth } = defineProps<{
+  host: Host
+  active: boolean
+  project?: Project
+  projectWidth: number
+}>()
 const emit = defineEmits<{ change: []; project: [project: Project] }>()
 const connection = project?.connection ?? createSftpConnection(Sessions, host)
 const { id, prompt, failure, cancel, connect } = connection
@@ -33,6 +38,7 @@ onBeforeUnmount(connection.detach)
     :remote="{ id, host }"
     :initial-path="lastPath"
     :project="project"
+    :project-width="projectWidth"
     @project="openProject"
     @navigate="lastPath = $event"
     @edit-text="editor = $event"

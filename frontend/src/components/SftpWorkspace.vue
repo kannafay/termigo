@@ -76,6 +76,7 @@ onBeforeUnmount(() => observer.disconnect())
         :active="active"
         :host="host"
         :project="project"
+        :project-width="project?.root ? width : 0"
         @project="$emit('project', $event)"
         @change="$emit('choose', null)"
       />

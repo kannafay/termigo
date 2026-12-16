@@ -18,6 +18,7 @@ import {
   FolderOpen,
   HardDrive,
   House,
+  ListTree,
   Monitor,
   RefreshCw,
   Server,
@@ -33,16 +34,20 @@ import { formatTarget } from '../composables/useHosts'
 import AppTooltip from './ui/AppTooltip.vue'
 import DirectoryList from './DirectoryList.vue'
 import ProjectPath from './ProjectPath.vue'
+import ProjectTree from './ProjectTree.vue'
+import ResizeHandle from './ui/ResizeHandle.vue'
 import FileChangeDialog from './FileChangeDialog.vue'
 
 const {
   remote,
   initialPath = '',
   project,
+  projectWidth = 0,
 } = defineProps<{
   remote?: { host: Host; id: string }
   initialPath?: string
   project?: Project
+  projectWidth?: number
 }>()
 const emit = defineEmits<{
   navigate: [path: string]
@@ -60,6 +65,21 @@ const { current, loading, error, canBack, canForward, inspect, navigate, back, f
     projectRoot,
     project?.takeInitial?.(),
   )
+
+const compact = computed(() => projectWidth < 520)
+const wideTree = shallowRef(true)
+const compactTree = shallowRef(false)
+const showTree = computed(() => !!projectRoot && (compact.value ? compactTree.value : wideTree.value))
+const treeLabel = computed(() => (showTree.value ? '隐藏项目文件树' : '显示项目文件树'))
+const treeSize = shallowRef<number>()
+const preview = shallowRef<number>()
+const maxTreeWidth = computed(() => Math.min(420, projectWidth - 304))
+const treeWidth = computed(() => Math.min(maxTreeWidth.value, preview.value ?? treeSize.value ?? 232))
+
+function toggleTree() {
+  if (compact.value) compactTree.value = !compactTree.value
+  else wideTree.value = !wideTree.value
+}
 
 const transfers = inject(transferKey)!
 const list = useTemplateRef('list')
@@ -129,10 +149,15 @@ function openProject(entry?: Entry) {
   void inspect(childPath(current.value.path, entry, true), (dir) => emit('project', dir))
 }
 
+function editText(path: string, name: string) {
+  if (remote && !loading.value && !error.value && !edit.value && !transfers.busy.value) {
+    emit('editText', { session: remote.id, path, name })
+  }
+}
+
 function open(entry: Entry) {
   if (remote && current.value && entry.kind === 'file') {
-    emit('editText', { session: remote.id, path: current.value.path, name: entry.name })
-    return
+    return editText(current.value.path, entry.name)
   }
   if (current.value) void navigate(childPath(current.value.path, entry, !!remote))
 }
@@ -183,6 +208,11 @@ onMounted(() => {
           <component :is="remote ? Server : Monitor" />
           <span class="truncate">{{ remote?.host.name ?? '本地' }}</span>
         </h2>
+      </AppTooltip>
+      <AppTooltip v-if="projectRoot" :text="treeLabel">
+        <button class="icon-btn" :aria-label="treeLabel" :aria-pressed="showTree" @click="toggleTree">
+          <ListTree />
+        </button>
       </AppTooltip>
       <AppTooltip v-if="remote && projectRoot === undefined" text="以工作区打开当前目录">
         <button
@@ -237,20 +267,42 @@ onMounted(() => {
         <button class="icon-btn" aria-label="收起提示" @click="reset"><X /></button>
       </AppTooltip>
     </div>
-    <DirectoryList
-      v-if="current"
-      ref="list"
-      :directory="current"
-      :label="label"
-      :loading="loading"
-      :remote="!!remote"
-      :blocked="!!error || !!edit"
-      :project-root="projectRoot"
-      :can-open-project="!!canOpenProject"
-      @project="openProject"
-      @open="open"
-      @edit="beginEdit"
-    />
+    <div v-if="current" class="directory-body">
+      <ProjectTree
+        v-if="projectRoot && remote"
+        v-show="showTree"
+        :root="projectRoot"
+        :current="current"
+        :session="remote.id"
+        :visible="showTree"
+        :style="{ width: compact ? '100%' : treeWidth + 'px' }"
+        @navigate="navigate"
+        @edit="editText"
+      />
+      <ResizeHandle
+        v-if="showTree && !compact"
+        aria-label="调整项目文件树宽度"
+        :size="treeWidth"
+        :min="184"
+        :max="maxTreeWidth"
+        @preview="preview = $event"
+        @change="treeSize = $event"
+      />
+      <DirectoryList
+        v-show="!compact || !showTree"
+        ref="list"
+        :directory="current"
+        :label="label"
+        :loading="loading"
+        :remote="!!remote"
+        :blocked="!!error || !!edit"
+        :project-root="projectRoot"
+        :can-open-project="!!canOpenProject"
+        @project="openProject"
+        @open="open"
+        @edit="beginEdit"
+      />
+    </div>
     <p v-else-if="loading" class="loading" role="status">正在读取…</p>
     <FileChangeDialog :edit="edit" @close="edit = undefined" @changed="changed" @refresh="refresh" />
   </section>
@@ -265,6 +317,15 @@ onMounted(() => {
   flex-direction: column;
   padding-top: 14px;
   position: relative;
+}
+.directory-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.toolbar button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 .toolbar,
 .toolbar h2,
