@@ -78,7 +78,7 @@ func TestSharedReadQueueCancellation(t *testing.T) {
 		release := make(chan struct{})
 		results := make(chan error, limit+2)
 		run := func(ctx context.Context) {
-			_, err := readRemote(ctx, s, "shared", time.Minute, func(context.Context, *sftp.Client) (int, error) {
+			_, err := readRemote(ctx, f, time.Minute, func(context.Context, *sftp.Client) (int, error) {
 				entered <- struct{}{}
 				<-release // Simulate an SFTP call that cannot be interrupted.
 				return 1, nil

@@ -1,0 +1,231 @@
+package session
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	pty "github.com/aymanbagabas/go-pty"
+	"github.com/kannafay/termigo/internal/host"
+	"golang.org/x/crypto/ssh/knownhosts"
+)
+
+type terminalService struct {
+	sessions *connections
+}
+
+// Open starts a local shell or SSH session. Pending prompts have no live socket.
+func (s *terminalService) Open(ctx context.Context, target *host.Host, cols, rows int, login Login) (OpenResult, error) {
+	return s.sessions.open(ctx, target, login, func(ctx context.Context, h, jump *host.Host, login Login) (connection, error) {
+		return s.connect(ctx, h, jump, cols, rows, login)
+	})
+}
+
+func (s *terminalService) connect(ctx context.Context, h, jump *host.Host, cols, rows int, login Login) (*terminal, error) {
+	if h == nil || (!h.HasSecret && h.Proxy.Type == "" && jump == nil) {
+		return s.openNative(h, cols, rows, 0)
+	}
+	conn, err := s.sessions.dialRoute(ctx, *h, jump, login)
+	if err != nil {
+		return nil, err
+	}
+	if h.HasSecret {
+		return s.openSecure(ctx, conn, *h, cols, rows, login.Confirmed)
+	}
+	return s.openRelay(conn, h, cols, rows)
+}
+
+func (s *terminalService) openNative(h *host.Host, cols, rows, localPort int) (*terminal, error) {
+	program, args, err := s.command(h, localPort)
+	if err != nil {
+		return nil, err
+	}
+	term, err := start(program, args, cols, rows)
+	if err != nil {
+		return nil, fmt.Errorf("启动终端失败: %w", err)
+	}
+	return term, nil
+}
+
+func (s *terminalService) command(target *host.Host, localPort int) (string, []string, error) {
+	system := filepath.Join(os.Getenv("SystemRoot"), "System32")
+	if !filepath.IsAbs(system) {
+		return "", nil, errors.New("无法定位 Windows 系统目录")
+	}
+	if target == nil {
+		return filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), []string{"-NoLogo", "-NoProfile"}, nil
+	}
+	h := *target
+	if h.HasSecret {
+		return "", nil, errors.New("主机已保存凭据，请从主机库重新打开")
+	}
+	ssh := filepath.Join(system, "OpenSSH", "ssh.exe")
+	if _, err := os.Stat(ssh); err != nil {
+		return "", nil, errors.New("未找到 Windows OpenSSH 客户端，请在系统可选功能中安装")
+	}
+	// Keep host-key decisions per profile, never evaluate an interpolated shell command.
+	known := strings.ReplaceAll(filepath.ToSlash(filepath.Join(s.sessions.directory, "known_hosts")), "%", "%%")
+	args := []string{
+		"-F", "none", "-o", `UserKnownHostsFile="` + known + `"`,
+		"-o", "StrictHostKeyChecking=ask",
+		"-o", "ServerAliveInterval=" + strconv.Itoa(int(aliveInterval/time.Second)),
+		"-o", "ServerAliveCountMax=" + strconv.Itoa(aliveLimit),
+	}
+	switch h.Auth {
+	case host.AuthPassword:
+		args = append(args, "-o", "PreferredAuthentications=password,keyboard-interactive")
+	case host.AuthKey:
+		info, err := os.Stat(h.IdentityFile)
+		if err != nil || !info.Mode().IsRegular() {
+			return "", nil, errors.New("无法读取私钥文件，请在主机设置中重新选择")
+		}
+		args = append(args,
+			"-o", "PreferredAuthentications=publickey",
+			"-o", "IdentitiesOnly=yes", "-i", h.IdentityFile,
+		)
+	}
+	if h.Proxy.Type != "" || h.JumpID != "" {
+		if localPort == 0 {
+			return "", nil, errors.New("代理通道尚未就绪")
+		}
+		// Trust the real SSH destination, never the ephemeral loopback listener.
+		args = append(args, "-o", "HostKeyAlias="+knownhosts.Normalize(destination(h)), "-o", "CheckHostIP=no", "-o", "HostName=127.0.0.1")
+		h.Port = localPort
+	}
+	args = appendForwards(args, h.Forwards)
+	args = append(args, "-p", strconv.Itoa(h.Port), "-l", h.User, "--", h.Address)
+	return ssh, args, nil
+}
+
+type ReadResult struct {
+	Data         string `json:"data"`
+	Disconnected bool   `json:"disconnected,omitempty"`
+}
+
+// An empty chunk is EOF. Only a lost, authenticated SSH transport permits retry.
+func (s *terminalService) Read(ctx context.Context, id string) (ReadResult, error) {
+	t := s.sessions.terminal(id)
+	if t == nil {
+		return ReadResult{}, nil
+	}
+	select {
+	case data, ok := <-t.out:
+		// Closing out publishes the exit reason after all buffered output.
+		return ReadResult{Data: data, Disconnected: !ok && t.disconnected}, nil
+	case <-ctx.Done():
+		return ReadResult{}, ctx.Err()
+	}
+}
+
+func (s *terminalService) Write(id, input string) error {
+	t := s.sessions.terminal(id)
+	if t == nil {
+		return errors.New("会话已关闭")
+	}
+	_, err := t.console.Write([]byte(input))
+	return err
+}
+
+func (s *terminalService) Resize(id string, cols, rows int) error {
+	t := s.sessions.terminal(id)
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.exited {
+		return nil
+	}
+	return t.console.Resize(clamp(cols), clamp(rows))
+}
+
+func clamp(n int) int { return max(2, min(n, 1000)) }
+
+type console interface {
+	io.Writer
+	Resize(cols, rows int) error
+}
+
+type terminal struct {
+	console      console
+	kill         func() error
+	out          chan string
+	cancel       chan struct{}
+	done         chan struct{}
+	mu           sync.Mutex
+	exited       bool
+	disconnected bool
+}
+
+func newTerminal(c console, kill func() error) *terminal {
+	return &terminal{
+		console: c, kill: kill, out: make(chan string, 16),
+		cancel: make(chan struct{}), done: make(chan struct{}),
+	}
+}
+
+func start(program string, args []string, cols, rows int) (*terminal, error) {
+	console, err := pty.New()
+	if err != nil {
+		return nil, err
+	}
+	if err := console.Resize(clamp(cols), clamp(rows)); err != nil {
+		console.Close()
+		return nil, err
+	}
+	process, err := startConsoleProcess(console.Fd(), program, args)
+	if err != nil {
+		console.Close()
+		return nil, err
+	}
+	t := newTerminal(console, process.Kill)
+	go t.pump(console)
+	go func() {
+		if _, err := process.Wait(); err != nil {
+			_ = process.Release()
+		}
+		t.mu.Lock()
+		t.exited = true
+		t.mu.Unlock()
+		_ = console.Close()
+		close(t.done)
+	}()
+	return t, nil
+}
+
+func (t *terminal) pump(r io.Reader) {
+	defer close(t.out)
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			_, _ = t.Write(buf[:n])
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// Write streams PTY output to the renderer, including concurrent SSH stderr.
+func (t *terminal) Write(data []byte) (int, error) {
+	select {
+	case t.out <- base64.StdEncoding.EncodeToString(data):
+	case <-t.cancel: // Drain outstanding output during shutdown.
+	}
+	return len(data), nil
+}
+
+func (t *terminal) stop() {
+	close(t.cancel)
+	_ = t.kill()
+	<-t.done
+}

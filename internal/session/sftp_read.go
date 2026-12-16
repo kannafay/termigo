@@ -10,12 +10,11 @@ import (
 // Directory and editor reads share a bounded queue on the authenticated
 // client. They never take the exclusive transfer / mutation slot.
 func readRemote[T any](
-	ctx context.Context, s *Service, id string, timeout time.Duration,
+	ctx context.Context, f *fileSession, timeout time.Duration,
 	read func(context.Context, *sftp.Client) (T, error),
 ) (T, error) {
 	var zero T
-	f, ok := s.get(id).(*fileSession)
-	if !ok {
+	if f == nil {
 		return zero, errFileClosed
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errReadTimeout)

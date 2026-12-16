@@ -11,7 +11,7 @@ import (
 
 // OpenSSH on Windows expects a TCP endpoint. Give this process one loopback
 // connection to the already established stream, without a shell ProxyCommand.
-func (s *Service) openRelay(upstream net.Conn, h *host.Host, cols, rows int) (*terminal, error) {
+func (s *terminalService) openRelay(upstream net.Conn, h *host.Host, cols, rows int) (*terminal, error) {
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		_ = upstream.Close()

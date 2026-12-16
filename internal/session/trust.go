@@ -24,7 +24,7 @@ var (
 
 // Check the profile again on the confirmation handshake. A key mismatch or
 // revocation can never be overridden by confirming a new fingerprint.
-func (s *Service) verifyHost(confirmed string) ssh.HostKeyCallback {
+func (s *sshConnector) verifyHost(confirmed string) ssh.HostKeyCallback {
 	return func(addr string, remote net.Addr, key ssh.PublicKey) error {
 		s.trustMu.Lock()
 		defer s.trustMu.Unlock()

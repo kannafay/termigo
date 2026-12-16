@@ -14,7 +14,7 @@ import (
 var errPasswordRequired = errors.New("请输入 SSH 密码")
 
 // A response to a prompt is valid only for the same saved jump host.
-func (s *Service) resolveJump(target *host.Host, login Login) (*host.Host, error) {
+func (s *sshConnector) resolveJump(target *host.Host, login Login) (*host.Host, error) {
 	if target == nil || target.JumpID == "" {
 		return nil, nil
 	}
@@ -31,7 +31,7 @@ func (s *Service) resolveJump(target *host.Host, login Login) (*host.Host, error
 	return &jump, nil
 }
 
-func (s *Service) authentication(h host.Host, password string) ssh.AuthMethod {
+func (s *sshConnector) authentication(h host.Host, password string) ssh.AuthMethod {
 	switch {
 	case h.HasSecret:
 		return host.Authentication(s.book, h)
@@ -56,7 +56,7 @@ type jumpConn struct {
 
 func (c *jumpConn) Close() error { return c.close() }
 
-func (s *Service) dialRoute(ctx context.Context, target host.Host, jump *host.Host, login Login) (net.Conn, error) {
+func (s *sshConnector) dialRoute(ctx context.Context, target host.Host, jump *host.Host, login Login) (net.Conn, error) {
 	if jump == nil {
 		return dialTarget(ctx, target, login.ProxyPassword)
 	}

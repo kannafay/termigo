@@ -55,9 +55,9 @@ func keepAlive(client *ssh.Client, done <-chan struct{}, interval time.Duration)
 	}
 }
 
-func (s *Service) openSecure(ctx context.Context, conn net.Conn, h host.Host, cols, rows int, confirmed string) (*terminal, error) {
+func (s *terminalService) openSecure(ctx context.Context, conn net.Conn, h host.Host, cols, rows int, confirmed string) (*terminal, error) {
 	transport := &monitoredConn{Conn: conn}
-	client, err := s.sshClient(ctx, transport, h, confirmed, host.Authentication(s.book, h))
+	client, err := s.sessions.sshClient(ctx, transport, h, confirmed, host.Authentication(s.sessions.book, h))
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +81,7 @@ func (s *Service) openSecure(ctx context.Context, conn net.Conn, h host.Host, co
 	return t, nil
 }
 
-func (s *Service) sshClient(ctx context.Context, conn net.Conn, h host.Host, confirmed string, auth ssh.AuthMethod) (*ssh.Client, error) {
+func (s *sshConnector) sshClient(ctx context.Context, conn net.Conn, h host.Host, confirmed string, auth ssh.AuthMethod) (*ssh.Client, error) {
 	// Prefer the same common host key as Windows OpenSSH.
 	config := &ssh.ClientConfig{
 		User: h.User, Auth: []ssh.AuthMethod{auth},

@@ -3,11 +3,9 @@ package session
 import (
 	"context"
 	"errors"
-	"path"
 	"strings"
 	"time"
 
-	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -93,11 +91,11 @@ func (f *fileSession) runGit(ctx context.Context, script, input string) (string,
 	return stdout.String(), nil
 }
 
-func validProjectRoot(root string) bool {
-	return path.IsAbs(root) && path.Clean(root) == root && !strings.ContainsAny(root, "\x00\r\n")
+type gitService struct {
+	lookup func(string) *fileSession
 }
 
-func (s *Service) withGit(
+func (s *gitService) withGit(
 	ctx context.Context,
 	id string,
 	root string,
@@ -106,16 +104,12 @@ func (s *Service) withGit(
 	if !validProjectRoot(root) {
 		return errors.New("无效的项目路径")
 	}
-	f, ok := s.get(id).(*fileSession)
-	if !ok {
-		return errFileClosed
-	}
-	return s.withFileOperation(
+	f := s.lookup(id)
+	return f.withOperation(
 		ctx,
-		id,
 		"",
 		nil,
-		func(ctx context.Context, _ *sftp.Client, activity func()) error {
+		func(ctx context.Context, activity func()) error {
 			return action(gitRepo{root: root, run: func(script, input string) (string, error) {
 				activity()
 				command, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -127,7 +121,7 @@ func (s *Service) withGit(
 }
 
 // GitStatus inspects the workspace root without opening a new SSH connection.
-func (s *Service) GitStatus(ctx context.Context, id, root string) (GitStatus, error) {
+func (s *gitService) GitStatus(ctx context.Context, id, root string) (GitStatus, error) {
 	var status GitStatus
 	err := s.withGit(
 		ctx,
@@ -143,7 +137,7 @@ func (s *Service) GitStatus(ctx context.Context, id, root string) (GitStatus, er
 }
 
 // GitAction checks the reviewed snapshot before previewing, staging or committing.
-func (s *Service) GitAction(ctx context.Context, id string, req GitRequest) (string, error) {
+func (s *gitService) GitAction(ctx context.Context, id string, req GitRequest) (string, error) {
 	var output string
 	err := s.withGit(
 		ctx,

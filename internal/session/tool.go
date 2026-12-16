@@ -208,9 +208,13 @@ func (p *toolPipe) run(
 	}
 }
 
+type toolService struct {
+	lookup func(string) *fileSession
+}
+
 // StartTool starts a language server or debug adapter on the existing SSH
 // connection, without holding the file operation lock for the editor lifetime.
-func (s *Service) StartTool(ctx context.Context, id, root, name string) (string, error) {
+func (s *toolService) StartTool(ctx context.Context, id, root, name string) (string, error) {
 	command, err := toolCommand(name)
 	if err != nil {
 		return "", err
@@ -221,8 +225,8 @@ func (s *Service) StartTool(ctx context.Context, id, root, name string) (string,
 	if !validProjectRoot(root) {
 		return "", errors.New("无效的项目路径")
 	}
-	f, ok := s.get(id).(*fileSession)
-	if !ok {
+	f := s.lookup(id)
+	if f == nil {
 		return "", errFileClosed
 	}
 
@@ -261,8 +265,8 @@ func (s *Service) StartTool(ctx context.Context, id, root, name string) (string,
 	return "", err
 }
 
-func (s *Service) tool(id, token string) *toolPipe {
-	if f, ok := s.get(id).(*fileSession); ok {
+func (s *toolService) tool(id, token string) *toolPipe {
+	if f := s.lookup(id); f != nil {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return f.tools[token]
@@ -272,7 +276,7 @@ func (s *Service) tool(id, token string) *toolPipe {
 
 var errToolClosed = errors.New("远程开发工具已停止")
 
-func (s *Service) ReadTool(ctx context.Context, id, token string) (string, error) {
+func (s *toolService) ReadTool(ctx context.Context, id, token string) (string, error) {
 	if p := s.tool(id, token); p != nil {
 		select {
 		case <-ctx.Done():
@@ -285,7 +289,7 @@ func (s *Service) ReadTool(ctx context.Context, id, token string) (string, error
 	return "", nil
 }
 
-func (s *Service) WriteTool(ctx context.Context, id, token, message string) error {
+func (s *toolService) WriteTool(ctx context.Context, id, token, message string) error {
 	if len(message) > maxToolFrame || !json.Valid([]byte(message)) {
 		return errors.New("开发工具消息无效或超过 16 MiB")
 	}
@@ -313,8 +317,8 @@ func (s *Service) WriteTool(ctx context.Context, id, token, message string) erro
 	return nil
 }
 
-func (s *Service) CloseTool(id, token string) {
-	if f, ok := s.get(id).(*fileSession); ok {
+func (s *toolService) CloseTool(id, token string) {
+	if f := s.lookup(id); f != nil {
 		f.mu.Lock()
 		p := f.tools[token]
 		delete(f.tools, token)

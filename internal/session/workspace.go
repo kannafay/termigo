@@ -1,0 +1,102 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"path"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/kannafay/termigo/internal/files"
+	"github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
+)
+
+func validProjectRoot(root string) bool {
+	return path.IsAbs(root) && path.Clean(root) == root && !strings.ContainsAny(root, "\x00\r\n")
+}
+
+const maxConcurrentReads = 4
+
+// A browser owns its SSH transport. It requires neither a shell nor a PTY
+// and must never bind the port forwards configured for a terminal.
+type fileSession struct {
+	transport *ssh.Client
+	client    *sftp.Client
+	done      chan struct{}
+	reads     chan struct{}
+
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	closing bool
+	task    string
+	meter   *files.Meter
+	tools   map[string]*toolPipe
+}
+
+func newFileSession(transport *ssh.Client, client *sftp.Client) *fileSession {
+	return &fileSession{
+		transport: transport,
+		client:    client,
+		done:      make(chan struct{}),
+		reads:     make(chan struct{}, maxConcurrentReads),
+	}
+}
+
+// Let a cancelled transfer discard its staging files before closing SSH.
+func (f *fileSession) stop() {
+	f.mu.Lock()
+	if f.closing {
+		f.mu.Unlock()
+		return
+	}
+	f.closing = true
+	close(f.done)
+	for _, pipe := range f.tools {
+		pipe.cancel()
+	}
+	f.tools = nil
+	cancel := f.cancel
+	f.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	} else {
+		f.disconnect()
+	}
+}
+
+func (f *fileSession) disconnect() { _ = f.transport.Close() }
+
+// Git, changes and transfers all use the same exclusive slot on this session.
+func (f *fileSession) withOperation(ctx context.Context, task string, meter *files.Meter, run func(context.Context, func()) error) error {
+	if f == nil {
+		return errFileClosed
+	}
+	f.mu.Lock()
+	if f.closing || f.cancel != nil {
+		f.mu.Unlock()
+		return errors.New("SFTP 会话正忙或已关闭")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	f.cancel = cancel
+	f.task, f.meter = task, meter
+	f.mu.Unlock()
+	defer func() {
+		cancel()
+		f.mu.Lock()
+		f.cancel = nil
+		f.task, f.meter = "", nil
+		closing := f.closing
+		f.mu.Unlock()
+		if closing {
+			f.disconnect()
+		}
+	}()
+
+	// Limit stalled requests without imposing a deadline on large files.
+	const idle = 60 * time.Second
+	expiry := time.AfterFunc(idle, f.disconnect)
+	defer expiry.Stop()
+	return run(ctx, func() { expiry.Reset(idle) })
+}

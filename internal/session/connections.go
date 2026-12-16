@@ -1,0 +1,121 @@
+package session
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/kannafay/termigo/internal/host"
+)
+
+type connection interface{ stop() }
+
+// A pending request and the resulting session share one shutdown boundary.
+// Never dial or wait for a connection to stop under mu.
+type connections struct {
+	sshConnector
+
+	mu      sync.Mutex
+	tabs    map[string]connection
+	pending map[string]context.CancelFunc
+	stopped bool
+}
+
+type connectFunc func(context.Context, *host.Host, *host.Host, Login) (connection, error)
+
+// Both session types share route validation, login challenges and cancellation.
+func (s *connections) open(ctx context.Context, target *host.Host, login Login, connect connectFunc) (OpenResult, error) {
+	// The attempt belongs to this call only. It must not turn an initial
+	// connection into a reply to a jump-host authentication challenge.
+	attempt := login.Attempt
+	login.Attempt = ""
+	id := rand.Text()
+	if attempt == "" {
+		attempt = id
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return OpenResult{}, errors.New("应用正在退出")
+	}
+	if s.pending[attempt] != nil {
+		s.mu.Unlock()
+		return OpenResult{}, errors.New("连接请求重复")
+	}
+	s.pending[attempt] = cancel
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.pending, attempt)
+		s.mu.Unlock()
+	}()
+
+	t, result, err := s.login(ctx, target, login, connect)
+	if err != nil || t == nil {
+		return result, err
+	}
+	s.mu.Lock()
+	if s.stopped || ctx.Err() != nil {
+		s.mu.Unlock()
+		t.stop()
+		return OpenResult{}, errors.New("连接已取消")
+	}
+	s.tabs[id] = t
+	s.mu.Unlock()
+	result.ID = id
+	return result, nil
+}
+
+func (s *connections) terminal(id string) *terminal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, _ := s.tabs[id].(*terminal)
+	return t
+}
+
+func (s *connections) file(id string) *fileSession {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, _ := s.tabs[id].(*fileSession)
+	return f
+}
+
+// CancelOpen interrupts a pending dial without discarding the Open response.
+// If the connection was already published, the caller closes the returned ID.
+func (s *connections) CancelOpen(attempt string) {
+	s.mu.Lock()
+	cancel := s.pending[attempt]
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (s *connections) Close(id string) {
+	s.mu.Lock()
+	t := s.tabs[id]
+	delete(s.tabs, id)
+	s.mu.Unlock()
+	if t != nil {
+		t.stop()
+	}
+}
+
+//wails:ignore
+func (s *connections) Shutdown() {
+	s.mu.Lock()
+	s.stopped = true
+	for _, cancel := range s.pending {
+		cancel()
+	}
+	tabs := s.tabs
+	s.tabs = make(map[string]connection)
+	s.mu.Unlock()
+	for _, t := range tabs {
+		t.stop()
+	}
+}
