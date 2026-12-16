@@ -1,22 +1,25 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { shallowRef } from 'vue'
-import { Archive, Keyboard, SlidersHorizontal, SquareTerminal } from 'lucide-vue-next'
+import { Archive, Info, Keyboard, SlidersHorizontal, SquareTerminal } from 'lucide-vue-next'
 import type { Profile } from '../desktop'
+import type { Updates } from '../composables/useUpdates'
+import AboutPreferences from './AboutPreferences.vue'
 import GeneralPreferences from './GeneralPreferences.vue'
 import TerminalPreferences from './TerminalPreferences.vue'
 import ShortcutPreferences from './ShortcutPreferences.vue'
 import AppTabs from './ui/AppTabs.vue'
 
-defineProps<{ profile: Profile }>()
+const props = defineProps<{ profile: Profile; updates: Updates; saving: boolean }>()
 const autoReconnect = defineModel<boolean>('autoReconnect', { required: true })
 const pages = [
   { value: 'general', get label() { return t('常规') }, icon: SlidersHorizontal },
   { value: 'terminal', get label() { return t('终端') }, icon: SquareTerminal },
   { value: 'shortcuts', get label() { return t('快捷键') }, icon: Keyboard, scroll: false },
   { value: 'backup', get label() { return t('配置') }, icon: Archive },
+  { value: 'about', get label() { return t('关于') }, icon: Info },
 ] as const
-const page = shallowRef<(typeof pages)[number]['value']>('general')
+const page = shallowRef<(typeof pages)[number]['value']>(props.updates.offered.value ? 'about' : 'general')
 </script>
 
 <template>
@@ -25,6 +28,7 @@ const page = shallowRef<(typeof pages)[number]['value']>('general')
       <GeneralPreferences v-if="value === 'general'" v-model:auto-reconnect="autoReconnect" :profile="profile" />
       <TerminalPreferences v-else-if="value === 'terminal'" />
       <ShortcutPreferences v-else-if="value === 'shortcuts'" />
+      <AboutPreferences v-else-if="value === 'about'" :version="profile.version" :updates="updates" :saving="saving" />
       <slot v-else />
     </template>
   </AppTabs>

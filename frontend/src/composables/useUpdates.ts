@@ -1,0 +1,126 @@
+import { computed, onScopeDispose, shallowRef, watch } from 'vue'
+import { message } from '../errors.ts'
+import { t } from '../i18n.ts'
+
+type API = {
+  Check(): Promise<string>
+  Download(version: string): Promise<void> & { cancel?: () => unknown }
+  Install(version: string): Promise<void>
+}
+type Phase = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'installing'
+const day = 24 * 60 * 60 * 1000
+
+export type Updates = ReturnType<typeof useUpdates>
+
+// The main window owns the update, even when Settings is closed. Network
+// consent and scheduling are local to this profile and never come from JSON.
+export function useUpdates(api: API, storage: Storage, saving: () => boolean) {
+  const phase = shallowRef<Phase>('idle')
+  const offered = shallowRef('')
+  const failure = shallowRef('')
+  const percent = shallowRef(0)
+  const stable = shallowRef(false)
+  const automatic = shallowRef(storage.getItem('autoUpdate') !== 'false')
+  const background = shallowRef(storage.getItem('downloadUpdates') === 'true')
+  const disabled = computed(() => !stable.value || ['checking', 'downloading', 'installing'].includes(phase.value))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let downloadTask: ReturnType<API['Download']> | undefined
+  let disposed = false
+
+  function store(key: string, value: string) {
+    try {
+      storage.setItem(key, value)
+    } catch {
+      failure.value = t('无法保存更新偏好')
+    }
+  }
+
+  function schedule(delay: number) {
+    clearTimeout(timer)
+    if (disposed || !stable.value || !automatic.value || offered.value || disabled.value) return
+    timer = setTimeout(() => void check(true), delay)
+  }
+
+  function start(version: string) {
+    stable.value = /^\d+\.\d+\.\d+$/.test(version)
+    const elapsed = Date.now() - Number(storage.getItem('updateCheckedAt'))
+    schedule(elapsed >= 0 && elapsed < day ? day - elapsed : 0)
+  }
+
+  watch(automatic, (on) => {
+    store('autoUpdate', String(on))
+    schedule(0)
+  })
+  watch(background, (on) => {
+    store('downloadUpdates', String(on))
+    if (on && automatic.value && phase.value === 'available') void download()
+  })
+
+  async function check(silent = false) {
+    if (disabled.value || phase.value === 'ready') return
+    clearTimeout(timer)
+    failure.value = offered.value = ''
+    phase.value = 'checking'
+    try {
+      const next = await api.Check()
+      if (disposed) return
+      offered.value = next
+      phase.value = next ? 'available' : 'current'
+      if (!next) store('updateCheckedAt', String(Date.now()))
+      else if (silent && automatic.value && background.value) await download()
+    } catch (e) {
+      phase.value = 'idle'
+      failure.value = message(e)
+    } finally {
+      schedule(day)
+    }
+  }
+
+  function progress(data: { written: number; total: number }) {
+    if (phase.value === 'downloading' && data?.total > 0 && Number.isFinite(data.written)) {
+      percent.value = Math.max(0, Math.min(100, Math.floor((data.written / data.total) * 100)))
+    }
+  }
+
+  async function download() {
+    if (phase.value !== 'available') return
+    failure.value = ''
+    phase.value = 'downloading'
+    percent.value = 0
+    try {
+      downloadTask = api.Download(offered.value)
+      await downloadTask
+      phase.value = 'ready'
+    } catch (e) {
+      if (downloadTask) failure.value = message(e)
+      phase.value = 'available'
+    } finally {
+      downloadTask = undefined
+    }
+  }
+
+  function cancel() {
+    const task = downloadTask
+    downloadTask = undefined
+    void task?.cancel?.()
+  }
+
+  async function install() {
+    if (phase.value !== 'ready' || saving()) return
+    failure.value = ''
+    phase.value = 'installing'
+    try {
+      await api.Install(offered.value)
+    } catch (e) {
+      phase.value = 'available'
+      failure.value = message(e)
+    }
+  }
+
+  onScopeDispose(() => {
+    disposed = true
+    clearTimeout(timer)
+    cancel()
+  })
+  return { phase, offered, failure, percent, disabled, automatic, background, start, check, download, install, cancel, progress }
+}

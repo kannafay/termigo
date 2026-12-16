@@ -5,10 +5,30 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
+
+// A binary-only update keeps the NSIS uninstaller. Only update its version
+// when this process really belongs to that per-user installation.
+func syncInstalledVersion(exe, version string) {
+	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall\Termigo`, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer key.Close()
+	dir, _, err := key.GetStringValue("InstallLocation")
+	if err != nil || !strings.EqualFold(filepath.Join(dir, "Termigo.exe"), exe) {
+		return
+	}
+	if current, _, err := key.GetStringValue("DisplayVersion"); err == nil && current != version {
+		_ = key.SetStringValue("DisplayVersion", version)
+	}
+}
 
 const restartParent = "TERMIGO_RESTART_PARENT"
 

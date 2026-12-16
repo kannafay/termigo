@@ -90,7 +90,9 @@ try {
         }
         if (!(Test-Path $nsis)) { throw 'NSIS 3 is required to build the Windows installer. The portable ZIP is ready.' }
         Invoke-BuildTool $nsis @('/V2',"/DVERSION=$version","/DPREFIX=$prefix",'build/windows/installer.nsi')
-        Write-Output "Packaged bin/$prefix-portable.zip and bin/$prefix-setup.exe"
+        # The updater replaces only the application binary, never user data or portable.flag.
+        Copy-Item -LiteralPath $app -Destination "bin/$prefix-update.exe" -Force
+        Write-Output "Packaged bin/$prefix-portable.zip, bin/$prefix-setup.exe and bin/$prefix-update.exe"
     }
 } finally {
     if ($null -ne $devRunner) { $devRunner.Dispose() }

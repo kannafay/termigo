@@ -25,6 +25,7 @@ const props = defineProps<{
   groups: string[]
   selected?: string
   mode: string
+  updateAvailable: boolean
   error: string
 }>()
 const emit = defineEmits<{
@@ -224,7 +225,8 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
     <button class="settings" :aria-keyshortcuts="ariaShortcuts('settings')" @click="emit('settings')">
       <Settings2 />
       {{ t('设置') }}
-      <span>{{ mode }}</span>
+      <span v-if="updateAvailable" class="update">{{ t('有新版本') }}</span>
+      <span v-else>{{ mode }}</span>
     </button>
   </aside>
 </template>
@@ -380,6 +382,9 @@ aside[inert] {
 }
 .settings:hover {
   background: var(--hover);
+}
+.settings .update {
+  color: var(--accent);
 }
 .settings span {
   margin-left: auto;

@@ -15,12 +15,16 @@ import (
 	"github.com/kannafay/termigo/internal/config"
 	"github.com/kannafay/termigo/internal/host"
 	"github.com/kannafay/termigo/internal/session"
+	"github.com/kannafay/termigo/internal/update"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/updater"
 )
 
 func main() {
-	portable := flag.Bool("portable", false, "将用户数据保存在程序旁的 data 目录")
+	// Run a swap helper before reading flags, credentials or WebView data.
+	updater.HandleHelperMode()
+	portable := flag.Bool("portable", update.TakePortable(), "将用户数据保存在程序旁的 data 目录")
 	flag.Parse()
 	if err := waitForPreviousInstance(); err != nil {
 		log.Fatalf("等待 Termigo 退出失败: %v", err)
@@ -73,6 +77,11 @@ func main() {
 			sessions.Shutdown()
 		},
 	})
+	var restarting atomic.Bool
+	app.RegisterService(application.NewService(update.New(app.Updater, profile.Version, profile.Portable, &restarting)))
+	if !profile.Portable && profile.Version != "dev" {
+		syncInstalledVersion(exe, profile.Version)
+	}
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Termigo", URL: "/", Width: 1160, Height: 740, MinWidth: 780, MinHeight: 500,
 		Frameless:                  true,
@@ -91,7 +100,6 @@ func main() {
 		}
 	})
 	configureTray(app, window, icons[256])
-	var restarting atomic.Bool
 	app.Event.On("app:restart", func(event *application.CustomEvent) {
 		if event.Sender != window.Name() || !restarting.CompareAndSwap(false, true) {
 			return

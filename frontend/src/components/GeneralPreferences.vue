@@ -92,10 +92,6 @@ async function copyPath(path: string) {
   </div>
   <p class="path">{{ profile.directory }}</p>
   <p v-if="error" class="warning" role="alert">{{ error }}</p>
-  <div class="pref">
-    <span>Termigo</span>
-    {{ profile.version === 'dev' ? t('开发版') : 'v' + profile.version }}
-  </div>
   <VaultDialog v-if="unlock" :create="vault === 'new'" @unlocked="unlocked" @close="unlock = false" />
 </template>
 

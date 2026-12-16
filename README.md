@@ -187,6 +187,12 @@ HTTP 使用 [CONNECT](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6)
 
 重试间隔为 3、5、10 秒，等待时可立即重连或取消。正常退出、认证失败、指纹变化和需要交互验证时停止自动重试。重连不会恢复远端进程或重发命令。快速连接和未保存凭据的主机仍需手动重连，避免将系统 [OpenSSH 的认证错误](https://man.openbsd.org/ssh#EXIT_STATUS) 误判成断网。
 
+## 自动更新
+
+在「设置 → 关于」查看版本或手动检查。正式版默认每天检查一次，自动下载默认关闭。更新偏好只在当前设备配置中保存，不随 JSON 导入。开启自动下载后仍需确认「重启并更新」，请提前保存草稿并完成传输。开发版不参与更新。
+
+发布 Windows x64 版本时，先同步 `build/windows/info.json` 中的版本号，再执行 `.\build.ps1 package`。将安装程序、便携 ZIP 和 `Termigo-<版本>-windows-amd64-update.exe` 一同上传到 [GitHub Releases](https://github.com/kannafay/termigo/releases) 的公开稳定版，标签如 `v0.1.1`。更新程序需能匿名访问最新版本及其 SHA-256 摘要。它只替换 Termigo 主程序，保留原有数据和便携标记。
+
 ## 开发
 
 前端开发与验收遵循[前端设计规范](docs/frontend-design-standards-zh.md)。组件封装、工作区布局和终端交互的具体做法见 [Termigo 前端实现细则](docs/frontend-implementation-zh.md)。
@@ -200,9 +206,9 @@ HTTP 使用 [CONNECT](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6)
 | `.\build.ps1 test` | 前端类型检查、构建、终端和目录交互测试，Go 静态检查和测试 |
 | `.\build.ps1 icons` | 强制重新生成图标，无损压缩并逐像素验证 RGBA |
 | `.\build.ps1 build` | 生成 `bin/Termigo.exe` |
-| `.\build.ps1 package` | 测试并输出便携 ZIP 和安装程序，需要 NSIS 3 |
+| `.\build.ps1 package` | 测试并输出便携 ZIP、安装程序和更新文件，需要 NSIS 3 |
 
-桌面入口在 `cmd/termigo`，启动时手动组装 `internal/config`、`internal/host` 和 `internal/session`。前端采用 Vue 3、TypeScript、Reka UI、Tailwind CSS 和 xterm.js。Wails 生成的接口位于 `frontend/bindings`。
+桌面入口在 `cmd/termigo`，启动时手动组装 `internal/config`、`internal/host`、`internal/session` 和 `internal/update`。前端采用 Vue 3、TypeScript、Reka UI、Tailwind CSS 和 xterm.js。Wails 生成的接口位于 `frontend/bindings`。
 
 应用图标使用正方形透明母版 `build/icons/master/termigo.png`。替换后运行 `.\build.ps1 icons`，提交母版和生成的 `build/windows/termigo.ico`。ICO 包含 19 个尺寸，供顶栏、托盘和网页标签按需读取。常规构建会自动检查并补齐图标。
 

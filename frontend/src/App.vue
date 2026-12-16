@@ -31,7 +31,8 @@ import { emptyHost, useHosts } from './composables/useHosts'
 import { useSidebar } from './composables/useSidebar'
 import { useRecentConnections } from './composables/useRecentConnections'
 import { useTabs } from './composables/useTabs'
-import { Config, message, type CredentialEdit, type Host, type Profile } from './desktop'
+import { useUpdates } from './composables/useUpdates'
+import { Config, Updates, message, type CredentialEdit, type Host, type Profile } from './desktop'
 
 type Modal = 'editor' | 'group' | 'delete' | 'settings' | 'recent'
 const TerminalWorkspace = defineAsyncComponent(() => import('./components/TerminalWorkspace.vue'))
@@ -62,6 +63,8 @@ const modal = shallowRef<Modal>()
 type ExitAction = 'quit' | 'restart'
 const confirmExit = shallowRef<ExitAction>()
 const savingFiles = computed(() => tabs.value.some((tab) => tab.edits?.saving))
+const updates = useUpdates(Updates, localStorage, () => savingFiles.value || busy.value)
+onBeforeUnmount(Events.On('wails:updater:download-progress', ({ data }) => updates.progress(data)))
 const draft = shallowRef<Host>(emptyHost())
 const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
 const autoReconnect = shallowRef(localStorage.getItem('autoReconnect') === 'true')
@@ -212,6 +215,7 @@ onMounted(async () => {
   window.addEventListener('keydown', shortcuts, true)
   try {
     profile.value = await Config.Current()
+    updates.start(profile.value.version)
   } catch (e) {
     initError.value = message(e)
   }
@@ -244,6 +248,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
         :groups="groups"
         :selected="selected"
         :mode="mode"
+        :update-available="!!updates.offered.value"
         :error="loadError || (!modal ? error : '')"
         @connect="open"
         @files="files"
@@ -350,7 +355,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
     @close="dismiss"
   />
   <AppDialog :open="modal === 'settings'" :title="t('设置')" :icon="Settings2" :width="500" :busy="busy" @close="dismiss">
-    <Preferences v-if="profile" v-model:auto-reconnect="autoReconnect" :profile="profile">
+    <Preferences
+      v-if="profile"
+      v-model:auto-reconnect="autoReconnect"
+      :profile="profile"
+      :updates="updates"
+      :saving="savingFiles || busy"
+    >
       <ConfigurationTransfer v-model:busy="busy" :hosts="hosts" :groups="groups" @imported="imported" />
     </Preferences>
     <p v-else>{{ initError || t('正在读取配置…') }}</p>

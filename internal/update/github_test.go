@@ -1,0 +1,156 @@
+package update
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/wailsapp/wails/v3/pkg/updater"
+)
+
+type transport func(*http.Request) (*http.Response, error)
+
+func (f transport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func response(text string) *http.Response {
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(text)), ContentLength: -1}
+}
+
+const release = `{"tag_name":"v0.10.0","assets":[
+  {"name":"Termigo-0.10.0-windows-amd64-setup.exe","size":3,"state":"uploaded"},
+  {"name":"Termigo-0.10.0-windows-amd64-update.exe","state":"uploaded","size":3,"digest":"sha256:%x","browser_download_url":"http://example.invalid"}
+]}`
+
+func TestCheck(t *testing.T) {
+	info := fmt.Sprintf(release, sha256.Sum256([]byte("abc")))
+	for _, tc := range []struct {
+		name, current, body string
+		available, fail     bool
+	}{
+		{"numeric", "0.9.9", info, true, false},
+		{"equal", "0.10.0", info, false, false},
+		{"older", "1.0.0", info, false, false},
+		{"preview", "0.1.0", `{"prerelease":true}`, false, false},
+		{"draft", "0.1.0", `{"draft":true}`, false, false},
+		{"bad tag", "0.1.0", `{"tag_name":"v2.0.0/../main"}`, false, true},
+		{"bad version", "0.1.0", `{"tag_name":"70000.1.9"}`, false, true},
+		{"wrong package", "0.1.0", strings.Replace(info, "-update", "-portable", 1), false, true},
+		{"wrong hash", "0.1.0", strings.Replace(info, "sha256:", "", 1), false, true},
+		{"oversized", "0.1.0", strings.ReplaceAll(info, `"size":3`, `"size":999999999`), false, true},
+		{"bad json", "0.1.0", "{", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newProvider()
+			g.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+				if r.URL.String() != latestURL {
+					t.Fatal(r.URL)
+				}
+				return response(tc.body), nil
+			})
+			r, err := g.Check(t.Context(), updater.CheckRequest{CurrentVersion: tc.current, Platform: "windows", Arch: "amd64"})
+			if (err != nil) != tc.fail || (r != nil) != tc.available {
+				t.Fatalf("release=%v err=%v", r, err)
+			}
+			if r != nil && (r.Version != "0.10.0" || r.Verification == nil || len(r.Verification.Digest) != sha256.Size) {
+				t.Fatal(r)
+			}
+		})
+	}
+}
+
+func TestDownload(t *testing.T) {
+	g := newProvider()
+	var payload string
+	g.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() == latestURL {
+			return response(fmt.Sprintf(release, sha256.Sum256([]byte("abc")))), nil
+		}
+		if r.URL.String() != "https://github.com/kannafay/termigo/releases/download/v0.10.0/Termigo-0.10.0-windows-amd64-update.exe" {
+			t.Fatal(r.URL)
+		}
+		return response(payload), nil
+	})
+	r, err := g.Check(t.Context(), updater.CheckRequest{CurrentVersion: "0.1.0", Platform: "windows", Arch: "amd64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, payload = range []string{"abc", "ab", "abcd"} {
+		var dst bytes.Buffer
+		var got int64
+		err := g.Download(t.Context(), r, &dst, func(n, total int64) { got = n })
+		if (err == nil) != (payload == "abc") || (err == nil && (dst.String() != payload || got != 3)) {
+			t.Fatal(payload, err)
+		}
+	}
+	for _, u := range []string{"http://github.com", "https://github.com.example.invalid", "https://foo@github.com", "https://github.com:8443"} {
+		target, _ := url.Parse(u)
+		if allowRedirect(&http.Request{URL: target}, nil) == nil {
+			t.Fatal(u)
+		}
+	}
+}
+
+type testHost struct{ updater.Host }
+
+func (testHost) Emit(string, ...any) bool { return true }
+func (testHost) Quit()                    { panic("unexpected quit") }
+
+func TestRefuseUnverifiedOrUnrequestedInstall(t *testing.T) {
+	engine := updater.New(testHost{})
+	p := newProvider()
+	fail := false
+	p.client.Transport = transport(func(req *http.Request) (*http.Response, error) {
+		if fail {
+			return nil, errors.New("offline")
+		}
+		if req.URL.String() == latestURL {
+			return response(fmt.Sprintf(release, sha256.Sum256([]byte("abc")))), nil
+		}
+		return response("xyz"), nil
+	})
+	if err := engine.Init(updater.Config{CurrentVersion: "0.1.0", Providers: []updater.Provider{p}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	s := &Service{engine: engine, restarting: &atomic.Bool{}, ctx: ctx, cancel: cancel}
+	defer s.ServiceShutdown()
+	if err := s.Install(ctx, "0.10.0"); err == nil {
+		t.Fatal("installed without download")
+	}
+	if _, err := s.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Download(ctx, "0.11.0"); err == nil {
+		t.Fatal("accepted unexpected offer")
+	}
+	if err := s.Download(ctx, "0.10.0"); err == nil || engine.DownloadedPath() != "" {
+		t.Fatal("staged corrupt artifact")
+	}
+	if err := s.Install(ctx, "0.10.0"); err == nil {
+		t.Fatal("installed failed download")
+	}
+	fail = true
+	if _, err := s.Check(ctx); err == nil || s.pending != nil {
+		t.Fatal("stale offer")
+	}
+	dev := New(nil, "dev", false, &atomic.Bool{})
+	defer dev.ServiceShutdown()
+	if _, err := dev.Check(ctx); err == nil {
+		t.Fatal("dev build reached updater")
+	}
+}
+
+func TestPortableIsOneShot(t *testing.T) {
+	t.Setenv(portableEnv, "1")
+	if !TakePortable() || TakePortable() {
+		t.Fatal("portable handoff should be consumed once")
+	}
+}
