@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
-import { FilePlus2, FolderPlus, Pencil, Trash2 } from 'lucide-vue-next'
+import { FilePlus2, FolderPlus, LockKeyhole, Pencil, Trash2 } from 'lucide-vue-next'
 import { deleteDescription, selectionEnd, type FileEdit } from '../composables/fileActions'
+import { parsePermissions } from '../composables/filePermissions'
 import { Sessions, message } from '../desktop'
+import FilePermissions from './FilePermissions.vue'
 import AppDialog from './ui/AppDialog.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 
 const props = defineProps<{ edit?: FileEdit }>()
 const emit = defineEmits<{ close: []; changed: [name: string]; refresh: [] }>()
 const name = shallowRef('')
+const permissions = shallowRef('')
 const error = shallowRef('')
 const busy = shallowRef(false)
 const input = useTemplateRef('input')
@@ -16,15 +19,32 @@ const input = useTemplateRef('input')
 const target = computed<FileEdit | undefined>((previous) => props.edit ?? previous)
 const deleting = computed(() => target.value?.action === 'delete')
 const renaming = computed(() => target.value?.action === 'rename')
-const folder = computed(() => target.value?.action === 'directory')
-const title = computed(() => (renaming.value ? '重命名' : folder.value ? '新建文件夹' : '新建文件'))
+const changingMode = computed(() => target.value?.action === 'permissions')
+const headings = {
+  file: { title: '新建文件', icon: FilePlus2, submit: '新建' },
+  directory: { title: '新建文件夹', icon: FolderPlus, submit: '新建' },
+  rename: { title: '重命名', icon: Pencil, submit: '重命名' },
+  permissions: { title: '文件权限', icon: LockKeyhole, submit: '保存' },
+}
+const heading = computed(() => {
+  const action = target.value?.action
+  return headings[action && action !== 'delete' ? action : 'file']
+})
 const original = computed(() => target.value?.items[0])
+const canSubmit = computed(() => {
+  if (busy.value) return false
+  if (!changingMode.value) return true
+  const previous = original.value?.permissions
+  const mode = parsePermissions(permissions.value, previous)
+  return !!previous && mode !== undefined && mode !== Number.parseInt(previous, 8)
+})
 
 watch(
   () => props.edit,
   (edit) => {
     if (!edit) return
     name.value = edit.action === 'rename' ? edit.items[0]!.name : ''
+    permissions.value = edit.action === 'permissions' ? (edit.items[0]!.permissions ?? '') : ''
     error.value = ''
   },
 )
@@ -35,8 +55,9 @@ function highlight() {
 
 async function submit() {
   const edit = props.edit
-  if (!edit || busy.value) return
-  if (!deleting.value && !name.value.trim()) {
+  if (!edit || !canSubmit.value) return
+  if (changingMode.value && !edit.session) return
+  if (!deleting.value && !changingMode.value && !name.value.trim()) {
     error.value = '请输入名称'
     input.value?.focus()
     return
@@ -45,14 +66,14 @@ async function submit() {
   busy.value = true
   error.value = ''
   const { action, path, items, session } = edit
-  const request = { action, path, items, name: name.value }
+  const request = { action, path, items, name: name.value, permissions: permissions.value || undefined }
   try {
     if (session === undefined) await Sessions.ChangeLocal(request)
     else await Sessions.ChangeRemote(session, request)
-    emit('changed', request.name)
+    emit('changed', action === 'permissions' ? items[0]!.name : request.name)
   } catch (e) {
     error.value = message(e)
-    if (deleting.value) emit('refresh')
+    if (deleting.value || changingMode.value) emit('refresh')
     else input.value?.focus()
   } finally {
     busy.value = false
@@ -76,13 +97,20 @@ async function submit() {
   <AppDialog
     v-else
     :open="!!edit"
-    :title="title"
-    :icon="renaming ? Pencil : folder ? FolderPlus : FilePlus2"
+    :title="heading.title"
+    :icon="heading.icon"
     :busy="busy"
     @close="emit('close')"
   >
     <form class="form" @submit.prevent="submit">
-      <label>
+      <FilePermissions
+        v-if="changingMode && original"
+        v-model="permissions"
+        :item="original"
+        :busy="busy"
+        @update:model-value="error = ''"
+      />
+      <label v-else>
         名称
         <input
           ref="input"
@@ -97,10 +125,11 @@ async function submit() {
         />
         <span v-if="error" class="warning" role="alert">{{ error }}</span>
       </label>
+      <span v-if="changingMode && error" class="warning" role="alert">{{ error }}</span>
       <div class="actions">
         <button type="button" class="button" :disabled="busy" @click="emit('close')">取消</button>
-        <button type="submit" class="button primary" :disabled="busy">
-          {{ busy ? '处理中…' : renaming ? '重命名' : '新建' }}
+        <button type="submit" class="button primary" :disabled="!canSubmit">
+          {{ busy ? '处理中…' : heading.submit }}
         </button>
       </div>
     </form>

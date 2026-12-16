@@ -12,6 +12,7 @@ import {
   FolderPlus,
   HardDrive,
   Link2,
+  LockKeyhole,
   Pencil,
   Trash2,
   Upload,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-vue-next'
 import type { Directory, Entry } from '../desktop'
 import { canEdit, type FileAction } from '../composables/fileActions'
+import { symbolicPermissions } from '../composables/filePermissions'
 import { sortedEntries, type Column } from '../composables/useDirectory'
 import { transferable, useFileSelection } from '../composables/useFileSelection'
 import { useFileDrop } from '../composables/useFileDrop'
@@ -38,7 +40,12 @@ const emit = defineEmits<{
   open: [entry: Entry]
   edit: [action: FileAction, items: Entry[], index: number]
 }>()
-const columns = { name: '名称', size: '大小', modified: '修改时间' }
+const columns = computed(() => ({
+  name: '名称',
+  size: '大小',
+  ...(props.remote ? { permissions: '权限' } : {}),
+  modified: '修改时间',
+}))
 const column = shallowRef<Column>('name')
 const reverse = shallowRef(false)
 const entries = computed(() => sortedEntries(props.directory.entries ?? [], column.value, reverse.value))
@@ -62,7 +69,7 @@ const locked = computed(
 
 function edit(action: FileAction) {
   if (locked.value || !canEdit(action, selected.value)) return
-  const items = action === 'rename' || action === 'delete' ? selected.value : []
+  const items = action === 'file' || action === 'directory' ? [] : selected.value
   const index = items.length ? entries.value.indexOf(items[0]!) : 0
   emit('edit', action, items, index)
 }
@@ -76,6 +83,9 @@ const actions = computed(() => {
     { label: '新建文件', icon: FilePlus2, ...action('file') },
     { label: '新建文件夹', icon: FolderPlus, shortcut: 'Ctrl+Shift+N', ...action('directory') },
     { label: '重命名', icon: Pencil, shortcut: 'F2', separatorBefore: true, ...action('rename') },
+    ...(props.remote
+      ? [{ label: '文件权限', icon: LockKeyhole, shortcut: 'Alt+Enter', ...action('permissions') }]
+      : []),
     { label: '删除', icon: Trash2, shortcut: 'Delete', danger: true, ...action('delete') },
   ]
 })
@@ -148,7 +158,9 @@ function size(entry: Entry) {
   return Number((entry.size / 1024 ** power).toFixed(1)) + ' ' + units[power]
 }
 function tooltip(entry: Entry) {
-  return [entry.name, size(entry), modified(entry)].filter(Boolean).join('\n')
+  const mode = entry.permissions
+  const permissions = mode ? '权限 ' + mode + '  ' + symbolicPermissions(Number.parseInt(mode, 8)) : ''
+  return [entry.name, size(entry), permissions, modified(entry)].filter(Boolean).join('\n')
 }
 function icon(entry: Entry) {
   switch (entry.kind) {
@@ -197,7 +209,7 @@ watch([() => props.directory.path, column, reverse], () => {
   <div
     :id="id"
     class="directory-list"
-    :class="{ receiving: over === '' }"
+    :class="{ receiving: over === '', remote }"
     :data-file-drop-target="external ? '' : undefined"
     @dragover="dragOver"
     @dragleave="leave"
@@ -240,7 +252,10 @@ watch([() => props.directory.path, column, reverse], () => {
           @keydown.page-up.prevent="select(cursor - page, $event.shiftKey)"
           @keydown.ctrl.a.exact.prevent="all"
           @keydown.esc.prevent="clear"
-          @keydown.enter.prevent="!$event.repeat && open(entries[Math.max(0, cursor)])"
+          @keydown.enter.exact.prevent="!$event.repeat && open(entries[Math.max(0, cursor)])"
+          @keydown.alt.enter.exact.prevent="
+            remote && !$event.repeat && !$event.isComposing && edit('permissions')
+          "
           @click.self="clear"
         >
           <div v-if="!entries.length" class="empty" role="status">
@@ -274,6 +289,7 @@ watch([() => props.directory.path, column, reverse], () => {
                 <bdi class="truncate">{{ entry.name }}</bdi>
               </span>
               <span class="size">{{ size(entry) }}</span>
+              <span v-if="remote" class="permissions">{{ entry.permissions ?? '—' }}</span>
               <span class="modified">{{ modified(entry) }}</span>
             </div>
           </AppTooltip>
@@ -345,7 +361,8 @@ watch([() => props.directory.path, column, reverse], () => {
 .columns button:hover {
   color: var(--ink);
 }
-.size {
+.size,
+.permissions {
   text-align: right;
   justify-content: end;
 }
@@ -441,6 +458,24 @@ footer span {
     grid-template-columns: minmax(0, 1fr) 76px;
   }
   .line > .modified {
+    display: none;
+  }
+}
+@container (width >= 456px) {
+  .remote .line {
+    grid-template-columns: minmax(0, 1fr) 76px 52px 112px;
+  }
+}
+@container (308px <= width < 456px) {
+  .remote .line {
+    grid-template-columns: minmax(0, 1fr) 76px 52px;
+  }
+  .remote .modified {
+    display: none;
+  }
+}
+@container (width < 308px) {
+  .remote .permissions {
     display: none;
   }
 }

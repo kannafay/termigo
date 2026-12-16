@@ -4,6 +4,7 @@ package files
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"path"
 
@@ -18,10 +19,11 @@ type Directory struct {
 }
 
 type Entry struct {
-	Name     string `json:"name"`
-	Kind     string `json:"kind"`
-	Size     int64  `json:"size"`
-	Modified int64  `json:"modified"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Size        int64  `json:"size"`
+	Modified    int64  `json:"modified"`
+	Permissions string `json:"permissions,omitempty"`
 }
 
 func entry(info fs.FileInfo) Entry {
@@ -34,7 +36,13 @@ func entry(info fs.FileInfo) Entry {
 	case info.Mode().IsRegular():
 		kind = "file"
 	}
-	return Entry{Name: info.Name(), Kind: kind, Size: info.Size(), Modified: info.ModTime().Unix()}
+	item := Entry{Name: info.Name(), Kind: kind, Size: info.Size(), Modified: info.ModTime().Unix()}
+	// Use the POSIX bits from READDIR, including setuid, setgid and sticky.
+	// A missing mode is distinct from a regular file with permissions 000.
+	if stat, ok := info.Sys().(*sftp.FileStat); ok && stat.Mode != 0 {
+		item.Permissions = fmt.Sprintf("%03o", stat.Mode&07777)
+	}
+	return item
 }
 
 // Remote resolves the directory on the server, including symlinks. Avoid an

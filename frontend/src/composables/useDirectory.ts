@@ -81,13 +81,16 @@ export function childPath(parent: string, entry: Entry, remote: boolean) {
 }
 
 const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
-export type Column = 'name' | 'size' | 'modified'
+export type Column = 'name' | 'size' | 'permissions' | 'modified'
 
 export function sortedEntries(entries: Entry[], column: Column, reverse: boolean) {
   return [...entries].sort((a, b) => {
     const group = Number(b.kind === 'directory') - Number(a.kind === 'directory')
     if (group) return group
-    const delta = column === 'name' ? 0 : a[column] - b[column]
+    let delta = 0
+    if (column === 'permissions') {
+      delta = Number.parseInt(a.permissions ?? '-1', 8) - Number.parseInt(b.permissions ?? '-1', 8)
+    } else if (column !== 'name') delta = a[column] - b[column]
     return (delta || collator.compare(a.name, b.name)) * (reverse ? -1 : 1)
   })
 }

@@ -17,10 +17,11 @@ import (
 // Change identifies children of one displayed directory. Items are snapshots
 // from that listing, so a replaced file cannot turn into a recursive delete.
 type Change struct {
-	Path   string  `json:"path"`
-	Action string  `json:"action"`
-	Name   string  `json:"name"`
-	Items  []Entry `json:"items"`
+	Path        string  `json:"path"`
+	Action      string  `json:"action"`
+	Name        string  `json:"name"`
+	Items       []Entry `json:"items"`
+	Permissions string  `json:"permissions,omitempty"`
 }
 
 var (
@@ -67,21 +68,13 @@ func (c Change) apply(ctx context.Context, dir folder) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !dir.valid(item.Name) || seen[item.Name] {
+		if seen[item.Name] {
 			return errInvalidName
 		}
-		if item.Kind != "file" && item.Kind != "directory" && item.Kind != "link" {
-			return errChanged
+		if _, err := checkItem(dir, item); err != nil {
+			return err
 		}
 		seen[item.Name] = true
-		info, err := dir.stat(item.Name)
-		if err != nil {
-			return changeError(err)
-		}
-		actual := entry(info)
-		if actual.Kind != item.Kind || actual.Modified != item.Modified || (item.Kind == "file" && actual.Size != item.Size) {
-			return errChanged
-		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -105,6 +98,24 @@ func (c Change) apply(ctx context.Context, dir folder) error {
 		}
 	}
 	return nil
+}
+
+func checkItem(dir folder, item Entry) (Entry, error) {
+	if !dir.valid(item.Name) {
+		return Entry{}, errInvalidName
+	}
+	if item.Kind != "file" && item.Kind != "directory" && item.Kind != "link" {
+		return Entry{}, errChanged
+	}
+	info, err := dir.stat(item.Name)
+	if err != nil {
+		return Entry{}, changeError(err)
+	}
+	actual := entry(info)
+	if actual.Kind != item.Kind || actual.Modified != item.Modified || (item.Kind == "file" && actual.Size != item.Size) {
+		return Entry{}, errChanged
+	}
+	return actual, nil
 }
 
 func changeError(err error) error {
@@ -146,7 +157,11 @@ func ChangeRemote(ctx context.Context, client *sftp.Client, c Change, activity f
 	if path.Clean(real) != c.Path {
 		return errChanged
 	}
-	return c.apply(ctx, remoteFolder{client, c.Path, activity})
+	dir := remoteFolder{client, c.Path, activity}
+	if c.Action == "permissions" {
+		return dir.chmod(ctx, c)
+	}
+	return c.apply(ctx, dir)
 }
 
 func (remoteFolder) valid(name string) bool {

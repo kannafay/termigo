@@ -17,12 +17,17 @@ import (
 
 func transferClient(t *testing.T) *sftp.Client {
 	t.Helper()
+	return fileClient(t, sftp.InMemHandler())
+}
+
+func fileClient(t *testing.T, handlers sftp.Handlers) *sftp.Client {
+	t.Helper()
 	a, b := net.Pipe()
 	t.Cleanup(func() { a.Close(); b.Close() })
 	if err := a.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	server := sftp.NewRequestServer(b, sftp.InMemHandler())
+	server := sftp.NewRequestServer(b, handlers)
 	go func() { defer server.Close(); _ = server.Serve() }()
 	client, err := sftp.NewClientPipe(a, a)
 	if err != nil {

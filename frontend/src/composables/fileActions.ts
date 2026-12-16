@@ -1,6 +1,6 @@
 import type { Entry } from '../desktop'
 
-export type FileAction = 'file' | 'directory' | 'rename' | 'delete'
+export type FileAction = 'file' | 'directory' | 'rename' | 'permissions' | 'delete'
 export type FileEdit = {
   action: FileAction
   path: string
@@ -11,6 +11,10 @@ export type FileEdit = {
 
 export function canEdit(action: FileAction, items: Entry[]) {
   if (action === 'file' || action === 'directory') return true
+  if (action === 'permissions') {
+    const item = items[0]
+    return items.length === 1 && !!item?.permissions && (item.kind === 'file' || item.kind === 'directory')
+  }
   if (!items.length || (action === 'rename' && items.length !== 1)) return false
   return items.every((item) => ['file', 'directory', 'link'].includes(item.kind))
 }
