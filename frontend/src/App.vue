@@ -59,7 +59,6 @@ const confirmExit = shallowRef<ExitAction>()
 const savingFiles = computed(() => tabs.value.some((tab) => tab.edits?.saving))
 const draft = shallowRef<Host>(emptyHost())
 const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
-const fontSize = shallowRef(Math.min(24, Math.max(11, Number(localStorage.getItem('fontSize')) || 15)))
 const autoReconnect = shallowRef(localStorage.getItem('autoReconnect') === 'true')
 const selected = computed(() => tabs.value.find((t) => t.key === active.value)?.host?.id)
 const mode = computed(() => (profile.value ? (profile.value.portable ? '便携版' : '标准版') : ''))
@@ -190,7 +189,6 @@ watch(
   { immediate: true },
 )
 
-watch(fontSize, (value) => localStorage.setItem('fontSize', String(value)))
 watch(autoReconnect, (value) => localStorage.setItem('autoReconnect', String(value)))
 onMounted(async () => {
   window.addEventListener('keydown', shortcuts, true)
@@ -280,7 +278,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
             :host="tab.host"
             :skip-forwards="tab.skipForwards"
             :auto-reconnect="autoReconnect"
-            :size="fontSize"
             :active="active === tab.key"
             @connected="recent.record"
             @close="close(tab.key)"
@@ -334,10 +331,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
     @quick="focusQuick"
     @close="dismiss"
   />
-  <AppDialog :open="modal === 'settings'" title="设置" :icon="Settings2" @close="dismiss">
+  <AppDialog :open="modal === 'settings'" title="设置" :icon="Settings2" :width="500" @close="dismiss">
     <Preferences
       v-if="profile"
-      v-model:size="fontSize"
       v-model:auto-reconnect="autoReconnect"
       :profile="profile"
     />

@@ -18,6 +18,7 @@ const props = defineProps<{
   label: string
   placeholder: string
   emptyLabel: string
+  customLabel?: string
   items: readonly string[]
   maxlength: number
   icon: Component
@@ -97,7 +98,7 @@ const selected = computed(() => (custom.value ? '' : draft.value || null))
               :text-value="value"
             >
               <Plus :size="15" aria-hidden="true" />
-              <span class="name">新建「{{ draft }}」</span>
+              <span class="name">{{ customLabel ?? '新建' }}「{{ draft }}」</span>
             </ComboboxItem>
           </ScrollArea>
         </ComboboxContent>

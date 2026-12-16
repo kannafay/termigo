@@ -3,7 +3,17 @@ import type { Theme } from '../appearance'
 
 // xterm needs literal colours for its renderer and decoration API. Keep ANSI
 // colours independent of the UI accent, including the bright PowerShell codes.
-const palettes: Record<Theme, ITheme> = {
+export const ansiKeys = [
+  'black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
+  'brightBlack', 'brightRed', 'brightGreen', 'brightYellow',
+  'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite',
+] as const
+export const colorKeys = ['foreground', 'background', 'cursor', 'selectionBackground', ...ansiKeys] as const
+export type ColorKey = (typeof colorKeys)[number]
+export type ColorOverrides = Partial<Record<ColorKey, string>>
+type Palette = Required<Pick<ITheme, ColorKey>> & Pick<ITheme, 'cursorAccent' | 'selectionInactiveBackground'>
+
+const palettes: Record<Theme, Omit<Palette, 'background'>> = {
   dark: {
     foreground: '#e7e7f1',
     selectionBackground: '#8274af73',
@@ -14,6 +24,17 @@ const palettes: Record<Theme, ITheme> = {
     yellow: '#f4c578',
     magenta: '#c3a4ff',
     cyan: '#74daec',
+    // Make xterm's previously implicit defaults editable without changing them.
+    black: '#2e3436',
+    white: '#d3d7cf',
+    brightBlack: '#555753',
+    brightRed: '#ef2929',
+    brightGreen: '#8ae234',
+    brightYellow: '#fce94f',
+    brightBlue: '#729fcf',
+    brightMagenta: '#ad7fa8',
+    brightCyan: '#34e2e2',
+    brightWhite: '#eeeeec',
   },
   light: {
     foreground: '#242638',
@@ -40,8 +61,16 @@ const palettes: Record<Theme, ITheme> = {
   },
 }
 
-export function terminalTheme(theme: Theme, background: string): ITheme {
-  return { ...palettes[theme], background }
+export function terminalTheme(theme: Theme, background: string, colors: ColorOverrides = {}): Palette {
+  const defaults = palettes[theme]
+  const palette = { ...defaults, background, ...colors }
+  const selection = colors.selectionBackground
+  if (selection) {
+    palette.selectionBackground = selection + defaults.selectionBackground.slice(7)
+    if (defaults.selectionInactiveBackground)
+      palette.selectionInactiveBackground = selection + defaults.selectionInactiveBackground.slice(7)
+  }
+  return palette
 }
 
 export const searchColors = {

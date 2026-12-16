@@ -9,7 +9,6 @@ import ResizeHandle from './ui/ResizeHandle.vue'
 const props = defineProps<{
   layout: PaneLayout
   host: Host | null
-  size: number
   active: boolean
   skipForwards: boolean
   autoReconnect: boolean
@@ -51,7 +50,6 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
       ref="panes"
       :style="position(pane)"
       :host="host"
-      :size="size"
       :active="active"
       :focused="layout.current === pane.key"
       :skip-forwards="skipForwards || pane.key !== 0"

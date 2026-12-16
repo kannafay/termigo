@@ -6,8 +6,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { message, Sessions, type Host, type Login, type OpenResult } from '../desktop'
-import { activeTheme, themeColor } from '../appearance'
-import { terminalTheme } from '../terminal/palette'
+import { terminalFont, terminalColors } from '../terminal/preferences'
 import { useReconnect } from '../composables/useReconnect'
 import { bindTerminalInput, selectText } from '../terminal/input'
 import { ScrollbarAddon } from '../terminal/scrollbar'
@@ -20,7 +19,6 @@ import ScrollArea from './ui/ScrollArea.vue'
 
 const props = defineProps<{
   host: Host | null
-  size: number
   active: boolean
   focused: boolean
   skipForwards: boolean
@@ -89,13 +87,38 @@ function scheduleResize() {
   resizeTimer = window.setTimeout(resize, 80)
 }
 
+// xterm drops its selection on a row-count change. Anchor the match to the
+// logical line so the search addon's next refresh doesn't jump to the last hit.
+function fitPane() {
+  const range = searching.value && terminal.getSelectionPosition()
+  const buffer = terminal.buffer.active
+  if (!range || buffer.type !== 'normal') return fit.fit()
+  const { start, end } = range
+  const text = terminal.getSelection()
+  let line = start.y
+  while (line > 0 && buffer.getLine(line)?.isWrapped) line--
+  const offset = (start.y - line) * terminal.cols + start.x
+  const length = (end.y - start.y) * terminal.cols + end.x - start.x
+  const anchor = terminal.registerMarker(line - buffer.baseY - buffer.cursorY)
+  try {
+    fit.fit()
+    if (anchor.isDisposed || terminal.getSelection() === text) return
+    const row = anchor.line + Math.floor(offset / terminal.cols)
+    if (!buffer.getLine(row)) return
+    terminal.select(offset % terminal.cols, row, length)
+    if (terminal.getSelection() !== text) terminal.clearSelection()
+  } finally {
+    anchor.dispose()
+  }
+}
+
 async function resize() {
   if (disposed || !props.active || (running && !id.value)) return
   if (!surface.value?.clientWidth || !surface.value.clientHeight) return
   if (resizing || performance.now() < repaintUntil) return scheduleResize()
   const key = id.value
   const { cols, rows } = terminal
-  fit.fit()
+  fitPane()
   if (!key || (terminal.cols === cols && terminal.rows === rows)) return
   resizing = true
   expectRepaint()
@@ -265,20 +288,13 @@ async function start(automatic = false) {
   }
 }
 
-function palette() {
-  const canvas = themeColor(getComputedStyle(document.documentElement), 'canvas')
-  return terminalTheme(activeTheme.value, canvas)
-}
-
-watch(activeTheme, () => {
-  terminal.options.theme = palette()
+watch(terminalColors, (colors) => {
+  terminal.options.theme = colors
 })
 
 onMounted(() => {
-  const theme = getComputedStyle(document.documentElement)
   terminal = new Terminal({
-    fontFamily: theme.getPropertyValue('--mono').trim(),
-    fontSize: props.size,
+    ...terminalFont.value,
     lineHeight: 1.2,
     cursorBlink: true,
     cursorStyle: 'bar',
@@ -286,7 +302,7 @@ onMounted(() => {
     windowsPty: props.host?.hasSecret ? undefined : { backend: 'conpty' },
     // The search addon uses xterm's decoration API to highlight matches.
     allowProposedApi: true,
-    theme: palette(),
+    theme: terminalColors.value,
   })
   fit = new FitAddon()
   terminal.loadAddon(fit)
@@ -316,13 +332,10 @@ watch(
   },
   { flush: 'post' },
 )
-watch(
-  () => props.size,
-  (size) => {
-    terminal.options.fontSize = size
-    scheduleResize()
-  },
-)
+watch(terminalFont, (font) => {
+  terminal.options = font
+  scheduleResize()
+})
 onBeforeUnmount(() => {
   disposed = true
   window.removeEventListener('mouseup', finishSelection)
@@ -337,7 +350,7 @@ onUnmounted(() => terminal?.dispose())
 </script>
 
 <template>
-  <div class="pane" @mousedown.left.self.prevent="focusActivePane">
+  <div class="pane" :style="{ backgroundColor: terminalColors.background }" @mousedown.left.self.prevent="focusActivePane">
     <div class="screen" @mousedown.left.self.prevent="focusActivePane">
       <ActionMenu context label="终端操作" :items="actions">
         <div
