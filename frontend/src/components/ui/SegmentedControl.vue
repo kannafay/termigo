@@ -87,10 +87,8 @@ function release(event: PointerEvent) {
   grid-area: 1 / 1 / 2 / 2;
   inset: 0;
   border-radius: 5px;
-  background: color-mix(in srgb, var(--accent) 18%, var(--highlight));
-  box-shadow:
-    inset 0 0 0 1px #ffffff12,
-    0 1px 3px #08091545;
+  background: var(--slider);
+  box-shadow: var(--slider-shadow);
   transform: translateX(calc(var(--index) * (100% + var(--segment-gap))));
   pointer-events: none;
 }

@@ -136,7 +136,7 @@ function select(item: Action) {
   max-height: calc(100vh - 24px);
   transform-origin: center;
 }
-/* The desktop may be white. Keep dark contrast over the native blur. */
+/* Tint the native desktop blur using the active menu surface. */
 :deep(.action-menu.native-backdrop) {
   background: color-mix(in srgb, var(--panel) var(--popup-tint-opacity), transparent);
 }

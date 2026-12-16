@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplate
 import { CaseSensitive, ChevronDown, ChevronUp, Search, X } from 'lucide-vue-next'
 import { SearchAddon } from '@xterm/addon-search'
 import type { Terminal } from '@xterm/xterm'
+import { activeTheme } from '../appearance'
+import { searchColors } from '../terminal/palette'
 import AppTooltip from './ui/AppTooltip.vue'
 
 const { terminal } = defineProps<{ terminal: Terminal }>()
@@ -23,16 +25,9 @@ const count = computed(() => {
   const total = resultCount >= limit ? `${limit}+` : resultCount
   return resultIndex < 0 ? total : `${resultIndex + 1} / ${total}`
 })
-const decorations = {
-  matchBackground: '#51436f',
-  matchOverviewRuler: '#8875c4',
-  activeMatchBackground: '#7554b7',
-  activeMatchBorder: '#c9b9ff',
-  activeMatchColorOverviewRuler: '#b79aff',
-}
 
 function find(previous = false) {
-  const options = { caseSensitive: matchCase.value, decorations }
+  const options = { caseSensitive: matchCase.value, decorations: searchColors[activeTheme.value] }
   if (previous) addon.findPrevious(query.value, options)
   else addon.findNext(query.value, options)
 }
@@ -79,6 +74,16 @@ onMounted(() => {
   focus()
 })
 watch([query, matchCase], refresh)
+watch(activeTheme, (theme) => {
+  if (!query.value) return
+  // Rebuild the decorations starting at the current match, without advancing.
+  addon.clearDecorations()
+  addon.findPrevious(query.value, {
+    incremental: true,
+    caseSensitive: matchCase.value,
+    decorations: searchColors[theme],
+  })
+})
 onBeforeUnmount(() => {
   addon.dispose()
   if (query.value) terminal.clearSelection()

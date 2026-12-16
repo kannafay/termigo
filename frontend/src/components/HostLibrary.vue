@@ -371,7 +371,7 @@ aside[inert] {
 }
 .settings {
   padding: 10px 11px;
-  color: #d0d1df;
+  color: var(--action-ink);
 }
 .settings:hover {
   background: var(--hover);

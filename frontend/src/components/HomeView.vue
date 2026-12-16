@@ -164,7 +164,7 @@ defineExpose({ focus: () => quick.value?.focus(), create })
 }
 .art img {
   height: 84%;
-  filter: drop-shadow(0 8px 18px #0b091743);
+  filter: drop-shadow(0 8px 18px var(--art-shadow));
 }
 h1 {
   font-size: 22px;
@@ -173,7 +173,6 @@ h1 {
   margin: 4px 0 23px;
 }
 .quick {
-  --depth: 0 7px 20px #08091226, inset 0 1px #ffffff04;
   display: flex;
   align-items: center;
   height: 52px;
@@ -182,19 +181,19 @@ h1 {
   border-radius: 13px;
   border: 1px solid var(--input-border);
   background: var(--quick);
-  box-shadow: var(--depth);
+  box-shadow: var(--quick-shadow);
 }
 .quick:focus-within {
   border-color: var(--accent);
   box-shadow:
-    var(--depth),
+    var(--quick-shadow),
     var(--focus-ring),
     0 0 0 4px var(--accent-soft);
 }
 .quick.invalid {
   border-color: var(--error);
   box-shadow:
-    var(--depth),
+    var(--quick-shadow),
     0 0 0 1px var(--error);
 }
 .warning,
@@ -243,14 +242,14 @@ h1 {
 .shortcuts button {
   border-radius: var(--control-radius);
   padding: 8px 10px;
-  color: #d1d0e1;
+  color: var(--action-ink);
 }
 .shortcuts button svg {
-  color: #aaaabd;
+  color: var(--action-icon);
 }
 .shortcuts button:hover {
   background: var(--hover);
-  color: white;
+  color: var(--strong);
 }
 .shortcuts kbd {
   font-size: 11px;

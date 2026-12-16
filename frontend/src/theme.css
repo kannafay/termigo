@@ -52,6 +52,21 @@
   --popup-tint-opacity: 85%;
   --separator: #ffffff1c;
   --menu-shadow: 0 3px 10px -2px #07081080, 0 1px 3px #07081040;
+  --menu-hover: #ffffff14;
+  --key-ink: #a8acbe;
+  --key-border: #424552;
+  --key-surface: #ffffff05;
+  --action-ink: #d1d0e1;
+  --action-icon: #aaaabd;
+  --strong: #ffffff;
+  --tab-ink: #f5f5fb;
+  --tab-tint: #ffffff07;
+  --window-control: #c3c5d1;
+  --control-hover: #ffffff12;
+  --slider-shadow: inset 0 0 0 1px #ffffff12, 0 1px 3px #08091545;
+  --slider: color-mix(in srgb, var(--accent) 18%, var(--highlight));
+  --art-shadow: #0b091743;
+  --quick-shadow: 0 7px 20px #08091226, inset 0 1px #ffffff04;
   --focus-ring: 0 0 0 1px var(--accent);
   --ease: cubic-bezier(0.66, 0, 0.34, 1);
   --settle: cubic-bezier(0.22, 0.82, 0.32, 1.18);
@@ -61,6 +76,57 @@
   color: var(--ink);
   background: var(--canvas);
   user-select: none;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bar: #e8eaf2;
+  --sidebar: #f2f3f9;
+  --panel: #fafbff;
+  --canvas: #fcfcff;
+  --ink: #202234;
+  --accent: #6841c5;
+  --accent-hover: #5630af;
+  --accent-ink: #ffffff;
+  --accent-soft: #7041d315;
+  --muted: #5e637a;
+  --label: #474c63;
+  --placeholder: #6a7086;
+  --hover: #3630500e;
+  --highlight: #e3e5f1;
+  --border: #cbd0df;
+  --input: #ffffff;
+  --input-border: #bec4d7;
+  --search: #fafbff;
+  --search-border: #d7dae7;
+  --quick: #ffffff;
+  --button: #e6e8f1;
+  --button-hover: #daddeb;
+  --error: #b22242;
+  --danger: #bf304b;
+  --danger-soft: #bf304b18;
+  --danger-hover: #a91d38;
+  --favorite: #a56500;
+  --code-type: #12658b;
+  --code-string: #12734f;
+  --code-number: #aa4517;
+  --overlay: #1e203938;
+  --separator: #302b4c21;
+  --menu-shadow: 0 5px 18px -3px #28224826, 0 1px 4px #2822480d;
+  --menu-hover: #44306812;
+  --key-ink: #5d627a;
+  --key-border: #cdd1e0;
+  --key-surface: #382c6b06;
+  --action-ink: #42465e;
+  --action-icon: #636882;
+  --strong: #17192b;
+  --tab-ink: #232538;
+  --tab-tint: #30245409;
+  --window-control: #575d75;
+  --control-hover: #382e600f;
+  --slider-shadow: inset 0 0 0 1px #6041ab20, 0 1px 3px #34255014;
+  --slider: #e7dffc;
+  --art-shadow: #43228a21;
+  --quick-shadow: 0 6px 20px #402b8012, 0 1px 2px #35235a08;
 }
 :root.tray {
   background: transparent;
@@ -151,10 +217,10 @@ input::placeholder {
 kbd {
   font: 500 12px/17px var(--font);
   padding: 0 5px;
-  color: #a8acbe;
+  color: var(--key-ink);
   border-radius: 5px;
-  border: 1px solid #424552;
-  background: #ffffff05;
+  border: 1px solid var(--key-border);
+  background: var(--key-surface);
 }
 .icon-btn {
   display: inline-grid;
@@ -299,7 +365,7 @@ kbd {
   cursor: pointer;
 }
 .menu-item[data-highlighted] {
-  background: var(--item-highlight, #ffffff14);
+  background: var(--item-highlight, var(--menu-hover));
 }
 .popup-surface {
   border: 1px solid var(--border);

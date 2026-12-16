@@ -3,6 +3,8 @@ import { onMounted, shallowRef } from 'vue'
 import { Check, Copy, LockKeyhole, LockKeyholeOpen, Minus, Plus } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
 import { Hosts, message, type Profile } from '../desktop'
+import { themeMode, themeOptions } from '../appearance'
+import SegmentedControl from './ui/SegmentedControl.vue'
 import VaultDialog from './VaultDialog.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -53,6 +55,10 @@ async function copyPath(path: string) {
 </script>
 
 <template>
+  <div class="pref">
+    <span>外观主题</span>
+    <SegmentedControl v-model="themeMode" class="theme" label="外观主题" :items="themeOptions" />
+  </div>
   <div class="pref">
     <span>终端字号</span>
     <AppTooltip text="减小字号" side="left">
@@ -110,7 +116,10 @@ async function copyPath(path: string) {
   gap: 8px;
   min-height: 48px;
 }
-.pref span {
+.theme {
+  width: min(228px, 70%);
+}
+.pref > span {
   flex: 1;
   color: var(--muted);
 }

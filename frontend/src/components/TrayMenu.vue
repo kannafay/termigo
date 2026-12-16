@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { Events, Window } from '@wailsio/runtime'
 import { AppWindow, Power, RotateCw } from 'lucide-vue-next'
+import { refreshTheme } from '../appearance'
 import ActionMenu from './ui/ActionMenu.vue'
 
 const open = shallowRef(document.hasFocus())
@@ -44,6 +45,8 @@ function hideAfterClose() {
 }
 
 const stop = Events.On('tray:open', (event) => {
+  // A suspended tray WebView may not have received its storage event yet.
+  refreshTheme()
   nativeBackdrop.value = event.data === true && !matchMedia('(prefers-reduced-transparency: reduce)').matches
   if (open.value) syncBackdrop()
   open.value = true

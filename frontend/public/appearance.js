@@ -1,0 +1,14 @@
+// Run before the stylesheet and Vue module graph. The tray must be transparent
+// from its first frame, even when the main window has a light background.
+;(() => {
+  const root = document.documentElement
+  root.classList.toggle('tray', new URLSearchParams(location.search).has('tray'))
+  try {
+    const mode = localStorage.getItem('theme')
+    if (mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
+      root.dataset.theme = 'light'
+    }
+  } catch {
+    // The stylesheet already defaults to dark.
+  }
+})()

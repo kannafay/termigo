@@ -484,11 +484,11 @@ nav[data-overflow] {
   pointer-events: none;
 }
 .tab:not([aria-current]):is(:hover, :has(.tab-clip[data-state='open'])) {
-  --tab-hover: #ffffff07;
-  color: white;
+  --tab-hover: var(--tab-tint);
+  color: var(--strong);
 }
 .tab[aria-current] {
-  color: #f5f5fb;
+  color: var(--tab-ink);
 }
 .tab-surface {
   position: absolute;
@@ -555,7 +555,7 @@ nav[data-overflow] {
 }
 .window-buttons {
   margin-left: clamp(4px, var(--available) - 380px, 14px);
-  color: #c3c5d1;
+  color: var(--window-control);
   height: 100%;
 }
 .window-buttons button {
@@ -571,7 +571,7 @@ nav[data-overflow] {
   transition: none;
 }
 .window-buttons.hover-enabled button:hover {
-  background: #ffffff12;
+  background: var(--control-hover);
 }
 .window-buttons.hover-enabled button:last-child:hover {
   background: #c63448;

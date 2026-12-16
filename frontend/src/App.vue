@@ -9,8 +9,9 @@ import {
   useTemplateRef,
   watch,
 } from 'vue'
-import { Application, Events } from '@wailsio/runtime'
+import { Application, Events, Window } from '@wailsio/runtime'
 import { FolderInput, FolderPlus, Pencil, Power, RotateCw, Server, Settings2, Trash2 } from 'lucide-vue-next'
+import { activeTheme, themeColor } from './appearance'
 import TitleBar from './components/TitleBar.vue'
 import HostLibrary from './components/HostLibrary.vue'
 import HomeView from './components/HomeView.vue'
@@ -178,6 +179,16 @@ function requestExit(action: ExitAction, sender?: string) {
 }
 onBeforeUnmount(Events.On('tray:restart', ({ sender }) => requestExit('restart', sender)))
 onBeforeUnmount(Events.On('tray:quit', ({ sender }) => requestExit('quit', sender)))
+
+// Keep the native area exposed during a WebView resize in sync with the canvas.
+watch(
+  activeTheme,
+  () => {
+    const rgb = parseInt(themeColor(getComputedStyle(document.documentElement), 'canvas').slice(1), 16)
+    void Window.SetBackgroundColour(rgb >> 16, (rgb >> 8) & 255, rgb & 255, 255).catch(() => {})
+  },
+  { immediate: true },
+)
 
 watch(fontSize, (value) => localStorage.setItem('fontSize', String(value)))
 watch(autoReconnect, (value) => localStorage.setItem('autoReconnect', String(value)))

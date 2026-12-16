@@ -48,6 +48,8 @@ import { createCompletions, completionTarget } from './completion'
 import { languageFor } from './language'
 import { bindDebug } from './debugMonaco'
 import { bindLanguage, remoteCompletions } from './lspMonaco'
+import { watch } from 'vue'
+import { activeTheme, themeColor, type Theme } from '../appearance'
 import { bindDocument } from './document'
 import { bindScrollbars } from './scroll'
 
@@ -143,16 +145,13 @@ languages.registerCompletionItemProvider('*', {
   },
 })
 
-export function createEditor(
-  host: HTMLElement,
-  scroll: HTMLElement,
-  change: (text: string) => void,
-  breakpoints: (lines: number[]) => void = () => {},
-) {
-  const style = getComputedStyle(host)
-  const token = (key: string) => style.getPropertyValue('--' + key).trim()
+// Monaco shares one theme service across all project and SFTP editors.
+// Redefining the active theme repaints them without replacing any models.
+function applyTheme(theme: Theme) {
+  const style = getComputedStyle(document.documentElement)
+  const token = (key: string) => themeColor(style, key)
   editor.defineTheme('termigo', {
-    base: 'vs-dark',
+    base: theme === 'light' ? 'vs' : 'vs-dark',
     inherit: true,
     rules: [
       { token: 'keyword', foreground: token('accent-hover') },
@@ -188,12 +187,23 @@ export function createEditor(
       'editor.findMatchHighlightBackground': token('accent-soft'),
     },
   })
+}
+
+const stopTheme = watch(activeTheme, applyTheme, { immediate: true })
+if (import.meta.hot) import.meta.hot.dispose(stopTheme)
+
+export function createEditor(
+  host: HTMLElement,
+  scroll: HTMLElement,
+  change: (text: string) => void,
+  breakpoints: (lines: number[]) => void = () => {},
+) {
   const view = editor.create(host, {
     model: null,
     theme: 'termigo',
     ariaLabel: '远程文件内容',
     automaticLayout: true,
-    fontFamily: token('mono'),
+    fontFamily: getComputedStyle(host).getPropertyValue('--mono').trim(),
     fontSize: 14,
     lineHeight: 22,
     glyphMargin: false,

@@ -6,6 +6,8 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { message, Sessions, type Host, type Login, type OpenResult } from '../desktop'
+import { activeTheme, themeColor } from '../appearance'
+import { terminalTheme } from '../terminal/palette'
 import { useReconnect } from '../composables/useReconnect'
 import { bindTerminalInput, selectText } from '../terminal/input'
 import { ScrollbarAddon } from '../terminal/scrollbar'
@@ -263,6 +265,15 @@ async function start(automatic = false) {
   }
 }
 
+function palette() {
+  const canvas = themeColor(getComputedStyle(document.documentElement), 'canvas')
+  return terminalTheme(activeTheme.value, canvas)
+}
+
+watch(activeTheme, () => {
+  terminal.options.theme = palette()
+})
+
 onMounted(() => {
   const theme = getComputedStyle(document.documentElement)
   terminal = new Terminal({
@@ -275,18 +286,7 @@ onMounted(() => {
     windowsPty: props.host?.hasSecret ? undefined : { backend: 'conpty' },
     // The search addon uses xterm's decoration API to highlight matches.
     allowProposedApi: true,
-    theme: {
-      background: theme.getPropertyValue('--canvas').trim(),
-      foreground: '#e7e7f1',
-      selectionBackground: '#8274af73',
-      cursor: '#c4acff',
-      blue: '#87b9ff',
-      green: '#71dcb3',
-      red: '#ff808c',
-      yellow: '#f4c578',
-      magenta: '#c3a4ff',
-      cyan: '#74daec',
-    },
+    theme: palette(),
   })
   fit = new FitAddon()
   terminal.loadAddon(fit)
