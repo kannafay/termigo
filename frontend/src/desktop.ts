@@ -16,6 +16,9 @@ export {
 } from '../bindings/github.com/kannafay/termigo/internal/host'
 export {
   Service as Sessions,
+  type GitFile,
+  type GitStatus,
+  type GitRequest,
   type Login,
   type OpenResult,
 } from '../bindings/github.com/kannafay/termigo/internal/session'

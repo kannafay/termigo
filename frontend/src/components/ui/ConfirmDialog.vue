@@ -9,6 +9,7 @@ defineProps<{
   icon?: Component
   description: string
   confirmLabel: string
+  primary?: boolean
   busy?: boolean
   error?: string
 }>()
@@ -27,7 +28,12 @@ defineEmits<{ close: []; confirm: [] }>()
   >
     <div class="actions">
       <button class="button" data-autofocus :disabled="busy" @click="$emit('close')">取消</button>
-      <button class="button delete" :disabled="busy" @click="$emit('confirm')">
+      <button
+        class="button"
+        :class="primary ? 'primary' : 'delete'"
+        :disabled="busy"
+        @click="$emit('confirm')"
+      >
         {{ busy ? '处理中…' : confirmLabel }}
       </button>
     </div>

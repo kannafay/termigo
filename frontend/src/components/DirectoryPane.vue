@@ -36,6 +36,7 @@ import DirectoryList from './DirectoryList.vue'
 import ProjectPath from './ProjectPath.vue'
 import type { ProjectFiles } from '../composables/useProjectFiles'
 import ProjectEditor from './ProjectEditor.vue'
+import ProjectGit from './ProjectGit.vue'
 import ProjectSearch from './ProjectSearch.vue'
 import ProjectTree from './ProjectTree.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
@@ -275,6 +276,14 @@ onMounted(() => {
           <span class="truncate">{{ remote?.host.name ?? '本地' }}</span>
         </h2>
       </AppTooltip>
+      <ProjectGit
+        v-if="files && projectRoot"
+        :active="active"
+        :root="projectRoot"
+        :files="files"
+        :session="remote?.id ?? ''"
+        @edit="editText"
+      />
       <ProjectSearch
         v-if="files && projectRoot"
         :active="active"

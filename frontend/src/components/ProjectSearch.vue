@@ -4,6 +4,7 @@ import { CaseSensitive, Replace, Search, Square, WholeWord } from 'lucide-vue-ne
 import { Sessions } from '../desktop'
 import { resultLimit, type Result, type Match } from '../editor/projectSearch'
 import type { ProjectFiles } from '../composables/useProjectFiles'
+import { useProjectShortcut } from '../composables/useProjectShortcut'
 import { useProjectSearch } from '../composables/useProjectSearch'
 import AppTooltip from './ui/AppTooltip.vue'
 import AppDialog from './ui/AppDialog.vue'
@@ -107,32 +108,10 @@ function focusField(replace: boolean) {
   replacing.value = replace
   void nextTick(() => (replace ? replaceField : queryField).value?.focus())
 }
-function shortcut(event: KeyboardEvent) {
-  if (
-    event.defaultPrevented ||
-    covered.value ||
-    (event.target instanceof Element && event.target.closest('[role="menu"], [role="dialog"]')) ||
-    event.isComposing ||
-    event.altKey ||
-    event.metaKey ||
-    !event.ctrlKey ||
-    !event.shiftKey ||
-    (event.code !== 'KeyF' && event.code !== 'KeyH')
-  )
-    return
-  event.preventDefault()
-  event.stopPropagation()
-  if (!event.repeat) show(event.code === 'KeyH')
-}
-// The directory and the editor may both be unfocused just after opening a project.
-watch(
-  () => active && !!session,
-  (enabled, _, onCleanup) => {
-    if (!enabled) return
-    window.addEventListener('keydown', shortcut, true)
-    onCleanup(() => window.removeEventListener('keydown', shortcut, true))
-  },
-  { immediate: true },
+useProjectShortcut(
+  () => !!active && !!session,
+  ['KeyF', 'KeyH'],
+  (code) => show(code === 'KeyH'),
 )
 watch(
   () => session,

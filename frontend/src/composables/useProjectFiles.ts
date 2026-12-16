@@ -43,9 +43,11 @@ export function useProjectFiles(
   const dirty = computed(() => tabs.value.filter((file) => file.dirty.value).length)
   const progress = shallowRef<{ current: number; total: number }>()
   const replacing = shallowRef(false)
+  const gitWriting = shallowRef(false)
   const stopRequested = shallowRef(false)
   const saving = computed(
-    () => replacing.value || !!progress.value || tabs.value.some((file) => file.saving.value),
+    () =>
+      gitWriting.value || replacing.value || !!progress.value || tabs.value.some((file) => file.saving.value),
   )
   const canSaveAll = computed(() => !saving.value && tabs.value.some((file) => file.canSave.value))
   const failures = computed(() => tabs.value.filter((file) => file.dirty.value && file.saveError.value))
@@ -170,6 +172,7 @@ export function useProjectFiles(
     saveAll,
     retryFailed,
     replacing,
+    gitWriting,
     stopRequested,
     replace,
     lookup,
