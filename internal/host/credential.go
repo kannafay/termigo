@@ -13,8 +13,9 @@ import (
 
 // CredentialEdit is input-only. Empty edits preserve existing credentials.
 type CredentialEdit struct {
-	Action string `json:"action"`
-	Secret string `json:"secret"`
+	Action     string `json:"action"`
+	Secret     string `json:"secret"`
+	PrivateKey string `json:"privateKey,omitempty"`
 }
 
 func (r record) validSecret() bool {
@@ -55,7 +56,7 @@ func (s *Service) updateCredential(old record, h Host, edit CredentialEdit) (rec
 		if len(s.key) == 0 {
 			return record{}, ErrLocked
 		}
-		data, err := r.secretInput(edit.Secret)
+		data, err := r.secretInput(edit)
 		if err != nil {
 			return record{}, err
 		}
@@ -75,7 +76,8 @@ func (s *Service) updateCredential(old record, h Host, edit CredentialEdit) (rec
 	return r, nil
 }
 
-func (r *record) secretInput(secret string) ([]byte, error) {
+func (r *record) secretInput(edit CredentialEdit) ([]byte, error) {
+	secret := edit.Secret
 	if len(secret) > 4096 {
 		return nil, errors.New("密码或私钥口令过长")
 	}
@@ -86,7 +88,7 @@ func (r *record) secretInput(secret string) ([]byte, error) {
 		}
 		return []byte(secret), nil
 	case AuthKey:
-		key, fp, err := importIdentity(r.IdentityFile, secret)
+		key, fp, err := importIdentity(r.IdentityFile, edit)
 		if err != nil {
 			return nil, err
 		}
@@ -100,22 +102,27 @@ func (r *record) secretInput(secret string) ([]byte, error) {
 
 var ErrPassphrase = errors.New("该私钥已加密，请输入私钥口令")
 
+const maxIdentitySize = 128 * 1024
+
 func readIdentity(path, passphrase string) (any, error) {
-	const limit = 128 * 1024
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, errors.New("无法打开私钥文件")
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxIdentitySize {
 		return nil, errors.New("请选择不超过 128 KB 的私钥文件")
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	raw, err := io.ReadAll(io.LimitReader(f, maxIdentitySize+1))
 	defer clear(raw)
-	if err != nil || len(raw) > limit {
+	if err != nil || len(raw) > maxIdentitySize {
 		return nil, errors.New("无法读取私钥文件")
 	}
+	return parseIdentity(raw, passphrase)
+}
+
+func parseIdentity(raw []byte, passphrase string) (any, error) {
 	key, err := ssh.ParseRawPrivateKey(raw)
 	var missing *ssh.PassphraseMissingError
 	if errors.As(err, &missing) {
@@ -130,8 +137,19 @@ func readIdentity(path, passphrase string) (any, error) {
 	return key, nil
 }
 
-func importIdentity(path, passphrase string) ([]byte, string, error) {
-	key, err := readIdentity(path, passphrase)
+func importIdentity(path string, edit CredentialEdit) ([]byte, string, error) {
+	var key any
+	var err error
+	if edit.PrivateKey != "" {
+		if len(edit.PrivateKey) > maxIdentitySize {
+			return nil, "", errors.New("私钥不能超过 128 KB")
+		}
+		raw := []byte(edit.PrivateKey)
+		defer clear(raw)
+		key, err = parseIdentity(bytes.TrimSpace(raw), edit.Secret)
+	} else {
+		key, err = readIdentity(path, edit.Secret)
+	}
 	if err != nil {
 		return nil, "", err
 	}

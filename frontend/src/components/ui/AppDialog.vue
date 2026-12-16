@@ -144,6 +144,10 @@ function requestClose(open: boolean) {
   padding-block: var(--dialog-inset) var(--field-gap);
   border-bottom: 1px solid var(--separator);
 }
+.dialog:has(:deep(.form-tabs)) .heading {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
 .title {
   display: flex;
   align-items: center;

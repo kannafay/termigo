@@ -33,12 +33,12 @@ func testKey(t *testing.T) (ed25519.PrivateKey, ssh.Signer) {
 }
 
 func TestSecureLogin(t *testing.T) {
-	for _, mode := range []string{host.AuthPassword, host.AuthKey} {
-		t.Run(mode, func(t *testing.T) { testLogin(t, mode) })
-	}
+	t.Run("password", func(t *testing.T) { testLogin(t, host.AuthPassword, false) })
+	t.Run("key", func(t *testing.T) { testLogin(t, host.AuthKey, false) })
+	t.Run("pasted key", func(t *testing.T) { testLogin(t, host.AuthKey, true) })
 }
 
-func testLogin(t *testing.T, mode string) {
+func testLogin(t *testing.T, mode string, pasted bool) {
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -64,11 +64,17 @@ func testLogin(t *testing.T, mode string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h.IdentityFile = filepath.Join(dir, "testkey")
-		if err := os.WriteFile(h.IdentityFile, pem.EncodeToMemory(block), 0600); err != nil {
-			t.Fatal(err)
+		if pasted {
+			edit.PrivateKey = string(pem.EncodeToMemory(block))
+		} else {
+			h.IdentityFile = filepath.Join(dir, "testkey")
+			if err := os.WriteFile(h.IdentityFile, pem.EncodeToMemory(block), 0600); err != nil {
+				t.Fatal(err)
+			}
 		}
-		if _, err := book.SaveCredential(h, host.CredentialEdit{Action: "store", Secret: "wrong"}); err == nil {
+		wrong := edit
+		wrong.Secret = "wrong"
+		if _, err := book.SaveCredential(h, wrong); err == nil {
 			t.Fatal("wrong passphrase accepted")
 		}
 		server.PublicKeyCallback = func(c ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
@@ -95,8 +101,10 @@ func testLogin(t *testing.T, mode string) {
 		if saved[0].KeyFingerprint == "" || saved[0].IdentityFile != "" {
 			t.Fatal("key not imported")
 		}
-		if err := os.Remove(h.IdentityFile); err != nil {
-			t.Fatal(err)
+		if !pasted {
+			if err := os.Remove(h.IdentityFile); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	h = saved[0]

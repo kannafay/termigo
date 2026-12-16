@@ -99,6 +99,14 @@ func (s *Service) Save(item Host) ([]Host, error) {
 
 // SaveCredential applies both changes in the same atomic file replacement.
 func (s *Service) SaveCredential(item Host, edit CredentialEdit) ([]Host, error) {
+	if edit.PrivateKey != "" {
+		if edit.Action != "store" || item.Auth != AuthKey || item.IdentityFile != "" {
+			return nil, errors.New("粘贴私钥时不能同时指定文件或其他认证方式")
+		}
+		// Normalize allows a key without a local path only for vault identities.
+		// updateCredential derives the final flag from a successful import.
+		item.HasSecret = true
+	}
 	item, err := Normalize(item)
 	if err != nil {
 		return nil, err

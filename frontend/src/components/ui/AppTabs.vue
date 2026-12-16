@@ -1,10 +1,11 @@
 <script setup lang="ts" generic="T extends string">
-import { computed, useTemplateRef, type Component } from 'vue'
+import { computed, nextTick, useTemplateRef, type Component } from 'vue'
 import { TabsContent, TabsIndicator, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import ScrollArea from './ScrollArea.vue'
 
 const props = defineProps<{
   label: string
+  variant?: 'form'
   items: readonly { value: T; label: string; icon?: Component; activeIconColor?: string }[]
 }>()
 const active = defineModel<T>({ required: true })
@@ -14,11 +15,28 @@ const bar = useTemplateRef('bar')
 function focus() {
   bar.value?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true })
 }
-defineExpose({ focus })
+const panels = useTemplateRef('panels')
+
+// Reka reveals a previously hidden panel after the model update.
+async function focusInvalid() {
+  await nextTick()
+  await new Promise(requestAnimationFrame)
+  const panel = panels.value?.querySelector<HTMLElement>('[role="tabpanel"][data-state="active"]')
+  const control =
+    panel?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+    panel?.querySelector<HTMLElement>('input, [role="radio"][aria-checked="true"]')
+  control?.focus()
+}
+defineExpose({ focus, focusInvalid })
 </script>
 
 <template>
-  <TabsRoot v-model="active" class="tabs">
+  <TabsRoot
+    v-model="active"
+    class="tabs"
+    :class="{ 'form-tabs': variant === 'form' }"
+    :unmount-on-hide="variant !== 'form'"
+  >
     <div ref="bar" class="bar">
       <TabsList class="tabs-list" :aria-label="label">
         <TabsTrigger v-for="item in items" :key="item.value" class="trigger" :value="item.value">
@@ -36,11 +54,14 @@ defineExpose({ focus })
       <slot name="actions" />
     </div>
     <div class="viewport">
-      <div class="panels" :style="{ transform: `translateX(${-100 * activeIndex}%)` }">
+      <div ref="panels" class="panels" :style="{ transform: `translateX(${-100 * activeIndex}%)` }">
         <TabsContent
           v-for="(item, index) in items"
           :key="item.value"
           :as="ScrollArea"
+          :padding="
+            variant === 'form' ? 'var(--field-gap) var(--scrollbar-space) var(--field-gap) 2px' : undefined
+          "
           fade
           :value="item.value"
           :style="{ gridColumn: index + 1 }"
@@ -104,6 +125,27 @@ defineExpose({ focus })
 }
 .trigger[data-state='active'] svg {
   color: var(--active-icon-color, var(--accent));
+}
+.form-tabs :deep(.scroll-content) {
+  align-content: start;
+}
+.form-tabs .bar {
+  padding-right: 0;
+}
+.form-tabs .tabs-list {
+  --tab-padding: 5px;
+  flex: 1;
+  padding-top: 0;
+}
+.form-tabs .trigger {
+  justify-content: center;
+  flex: 1;
+  gap: 6px;
+  font-size: 13px;
+}
+.form-tabs .viewport {
+  /* Keep keyboard focus rings inside the clipping boundary. */
+  margin-inline-start: -2px;
 }
 @container (max-width: 231px) {
   .bar,

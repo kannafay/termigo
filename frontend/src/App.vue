@@ -260,10 +260,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
     :title="draft.id ? '编辑主机' : '新建主机'"
     :icon="draft.id ? Pencil : Server"
     :busy="busy"
-    :error="error"
     @close="dismiss"
   >
     <HostEditor
+      :error="error"
       :initial="draft"
       :hosts="hosts ?? []"
       :groups="groups"

@@ -1,143 +1,116 @@
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
-import { Dialogs } from '@wailsio/runtime'
-import { FolderOpen, LockKeyhole, Square, SquareCheck } from 'lucide-vue-next'
-import { message, type CredentialEdit, type Host } from '../desktop'
-import AppTooltip from './ui/AppTooltip.vue'
+import { LockKeyhole } from 'lucide-vue-next'
+import type { CredentialEdit, Host } from '../desktop'
+import HostKey from './HostKey.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
 const props = defineProps<{ initial: Host }>()
-const auth = defineModel<string>('auth', { required: true })
-const identityFile = defineModel<string>('identityFile', { required: true })
-const path = useTemplateRef('path')
-const secret = useTemplateRef('secret')
-const store = shallowRef(false)
-const editing = shallowRef(false)
+const auth = shallowRef(props.initial.auth || 'auto')
+const editing = shallowRef<'replace' | 'remove'>()
 const saved = computed(() => props.initial.hasSecret && auth.value === props.initial.auth && !editing.value)
-const error = shallowRef('')
+const password = useTemplateRef('password')
+const key = useTemplateRef('key')
+const missing = shallowRef(false)
+const filled = shallowRef(false)
+const storing = computed(() =>
+  auth.value === 'key'
+    ? key.value?.importing
+    : auth.value === 'password' && (filled.value || editing.value === 'replace'),
+)
 const modes = [
   { label: '自动', value: 'auto' },
   { label: '密码', value: 'password' },
   { label: '私钥', value: 'key' },
 ]
 
-watch([auth, () => props.initial], () => {
-  error.value = ''
-  editing.value = false
-  store.value = false
+watch(auth, () => {
+  editing.value = undefined
+  filled.value = false
+  missing.value = false
 })
 
-function toggleStore() {
-  store.value = !store.value
-  error.value = ''
+function onPasswordInput() {
+  missing.value = false
+  filled.value = !!password.value?.value
 }
 
-function changeCredential(replace: boolean) {
-  if (!replace && auth.value === 'key') {
-    auth.value = 'auto'
-    return
-  }
-  editing.value = true
-  store.value = replace
+function remove() {
+  if (auth.value === 'key') auth.value = 'auto'
+  else editing.value = 'remove'
 }
 
 function undo() {
   auth.value = props.initial.auth || 'auto'
-  identityFile.value = props.initial.identityFile ?? ''
-  editing.value = store.value = false
-  error.value = ''
+  editing.value = undefined
+  filled.value = false
+  missing.value = false
 }
 
-async function browse() {
-  try {
-    const file = await Dialogs.OpenFile({
-      Title: '选择 SSH 私钥',
-      CanChooseFiles: true,
-      ShowHiddenFiles: true,
-    })
-    if (file) {
-      identityFile.value = file
-      error.value = ''
+function prepare() {
+  const edit: CredentialEdit = { action: props.initial.hasSecret && !saved.value ? 'forget' : '', secret: '' }
+  const result = { auth: auth.value === 'auto' ? '' : auth.value, identityFile: '', edit }
+  if (saved.value || auth.value === 'auto') return result
+  if (auth.value === 'key') {
+    const identity = key.value?.prepare()
+    if (!identity) return null
+    result.identityFile = identity.path
+    if (identity.importing) {
+      edit.action = 'store'
+      edit.secret = identity.passphrase
+      if (identity.content) edit.privateKey = identity.content
     }
-  } catch (e) {
-    error.value = message(e)
-  }
-}
-
-function prepare(): CredentialEdit | null {
-  if (!saved.value && auth.value === 'key' && !identityFile.value.trim()) {
-    error.value = '请选择私钥文件'
-    path.value?.focus()
+  } else if (password.value?.value) {
+    edit.action = 'store'
+    edit.secret = password.value.value
+  } else if (editing.value === 'replace') {
+    missing.value = true
     return null
   }
-  if (store.value && auth.value === 'password' && !secret.value?.value) {
-    error.value = '请输入要保存的 SSH 密码'
-    secret.value?.focus()
-    return null
-  }
-  if (store.value) return { action: 'store', secret: secret.value?.value ?? '' }
-  return { action: props.initial.hasSecret && !saved.value ? 'forget' : '', secret: '' }
+  return result
 }
 defineExpose({ prepare })
 </script>
 
 <template>
-  <div class="field">
-    <div class="options">
-      <span>认证方式</span>
-      <button
-        v-if="auth !== 'auto' && !saved"
-        type="button"
-        class="option"
-        :aria-pressed="store"
-        @click="toggleStore"
-      >
-        <component :is="store ? SquareCheck : Square" :size="15" aria-hidden="true" />
-        {{ auth === 'password' ? '加密保存密码' : '加密导入私钥' }}
-      </button>
-    </div>
+  <div class="form">
     <SegmentedControl v-model="auth" label="认证方式" :items="modes" />
-    <div v-if="saved" class="options">
-      <LockKeyhole :size="14" aria-hidden="true" />
-      <span>{{ auth === 'password' ? '已保存密码' : '已导入私钥' }}</span>
-      <button type="button" class="option" @click="changeCredential(true)">更换</button>
-      <button type="button" class="option danger" @click="changeCredential(false)">移除</button>
-    </div>
-    <code v-if="saved && initial.keyFingerprint">{{ initial.keyFingerprint }}</code>
-    <template v-if="auth === 'key' && !saved">
-      <div class="file">
-        <input
-          ref="path"
-          v-model="identityFile"
-          placeholder="选择私钥文件或输入完整路径"
-          aria-label="私钥文件"
-          :aria-invalid="!!error && !identityFile.trim()"
-          spellcheck="false"
-          @input="error = ''"
-        />
-        <AppTooltip text="选择私钥文件">
-          <button type="button" class="icon-btn" aria-label="选择私钥文件" @click="browse">
-            <FolderOpen />
-          </button>
-        </AppTooltip>
+    <div v-if="saved" class="stored">
+      <div class="options">
+        <LockKeyhole :size="15" aria-hidden="true" />
+        <span>{{ auth === 'password' ? '已保存密码' : '已导入私钥' }}</span>
+        <button type="button" class="option" @click="editing = 'replace'">更换</button>
+        <button type="button" class="option danger" @click="remove">移除</button>
       </div>
+      <code v-if="initial.keyFingerprint">{{ initial.keyFingerprint }}</code>
+    </div>
+    <template v-else-if="auth === 'password'">
+      <label>
+        SSH 密码
+        <input
+          ref="password"
+          type="password"
+          autocomplete="new-password"
+          :aria-invalid="missing"
+          :placeholder="editing === 'replace' ? '输入新密码' : '留空则在连接时输入'"
+          @input="onPasswordInput"
+        />
+        <span v-if="missing" class="warning" role="alert">请输入新密码</span>
+      </label>
+      <p v-if="!initial.hasSecret" class="options">
+        <LockKeyhole :size="14" aria-hidden="true" />填写后随主机加密保存
+      </p>
     </template>
-    <input
-      v-if="store"
-      :key="auth"
-      ref="secret"
-      type="password"
-      autocomplete="new-password"
-      :aria-label="auth === 'password' ? 'SSH 密码' : '私钥口令'"
-      :aria-invalid="!!error && auth === 'password'"
-      :placeholder="auth === 'password' ? '输入 SSH 密码' : '私钥口令（未加密可留空）'"
-      @input="error = ''"
-    />
+    <HostKey v-else-if="auth === 'key'" ref="key" :initial-path="initial.identityFile" />
+    <p v-else class="options">连接时由 SSH 客户端自动选择认证方式。</p>
     <div class="options" v-if="initial.hasSecret && !saved">
-      <span>{{ store ? '保存后替换原凭据' : '保存后移除原凭据' }}</span>
+      <span>{{ storing ? '保存后替换原凭据' : '保存后移除原凭据' }}</span>
       <button class="option" type="button" @click="undo">撤销</button>
     </div>
-    <span v-if="error" role="alert" class="warning">{{ error }}</span>
+    <p v-else-if="auth === 'key' && !saved" class="options">
+      <LockKeyhole v-if="storing" :size="14" aria-hidden="true" />
+      {{ storing ? '私钥随主机加密保存' : '只保存本机文件路径' }}
+    </p>
   </div>
 </template>
 
@@ -149,29 +122,32 @@ defineExpose({ prepare })
   gap: 6px;
 }
 .options {
-  min-height: 20px;
-}
-.options:not(:first-child),
-code {
   font-size: 13px;
   color: var(--muted);
+  min-height: 20px;
+}
+.stored .options {
+  color: var(--label);
+}
+.stored svg {
+  color: var(--accent);
 }
 code {
-  font-family: var(--mono);
+  display: block;
+  margin-top: var(--label-gap);
+  font: 12px/1.5 var(--mono);
   user-select: text;
   overflow-wrap: anywhere;
+  color: var(--muted);
 }
 .option {
-  padding-inline: 4px;
-  border-radius: 4px;
+  padding-inline: 6px;
+  min-height: 28px;
+  border-radius: 6px;
   color: var(--accent);
-  font-size: 13px;
 }
 .option:first-of-type {
   margin-left: auto;
-}
-.option[aria-pressed='false'] {
-  color: var(--muted);
 }
 .option.danger {
   color: var(--error);
@@ -179,19 +155,7 @@ code {
 .option:hover {
   background: var(--hover);
 }
-.file {
-  position: relative;
-}
-.file,
-.field > input {
-  margin-top: var(--label-gap);
-}
-.file input {
-  padding-right: 38px;
-}
-.file button {
-  position: absolute;
-  right: 4px;
-  top: 4px;
+.option.danger:hover {
+  background: var(--danger-soft);
 }
 </style>
