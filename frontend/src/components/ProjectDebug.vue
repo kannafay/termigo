@@ -122,7 +122,7 @@ watch(
   color: var(--code-string);
 }
 .status.paused {
-  color: var(--favorite);
+  color: var(--debug-paused);
 }
 .content {
   padding: 6px 0;
@@ -142,7 +142,7 @@ pre {
   padding-inline: 6px;
 }
 .reason {
-  color: var(--favorite);
+  color: var(--debug-paused);
 }
 .stack {
   width: 100%;

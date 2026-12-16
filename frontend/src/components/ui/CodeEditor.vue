@@ -145,7 +145,7 @@ defineExpose({ focus, replace, toggleBreakpoint: () => editor?.debug.toggle() })
   background: var(--error);
 }
 .surface :deep(.debug-line) {
-  background: color-mix(in srgb, var(--favorite) 14%, transparent);
+  background: color-mix(in srgb, var(--debug-paused) 14%, transparent);
 }
 .surface :deep(.debug-arrow::before) {
   content: '';
@@ -154,7 +154,7 @@ defineExpose({ focus, replace, toggleBreakpoint: () => editor?.debug.toggle() })
   margin: auto;
   width: 12px;
   height: 12px;
-  background: var(--favorite);
+  background: var(--debug-paused);
   clip-path: polygon(0 33%, 42% 33%, 42% 0, 100% 50%, 42% 100%, 42% 67%, 0 67%);
 }
 .surface :deep(.monaco-editor .monaco-hover),
