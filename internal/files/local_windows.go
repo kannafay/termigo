@@ -3,13 +3,81 @@ package files
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/sys/windows"
 )
 
 const computer = "此电脑"
+
+func validName(name string) bool {
+	// Device names with extensions are treated differently across Windows versions.
+	stem, _, _ := strings.Cut(name, ".")
+	if stem != "" && !filepath.IsLocal(strings.TrimRight(stem, " ")) {
+		return false
+	}
+	return utf8.ValidString(name) && filepath.IsLocal(name) &&
+		!strings.ContainsAny(name, "\\/:\"<>|?*") && !strings.HasSuffix(name, ".") && !strings.HasSuffix(name, " ") &&
+		!strings.ContainsFunc(name, func(r rune) bool { return r < 32 })
+}
+
+type localFolder struct{ root *os.Root }
+
+func ChangeLocal(ctx context.Context, c Change) error {
+	if !filepath.IsAbs(c.Path) || len(filepath.VolumeName(c.Path)) != 2 || filepath.Clean(c.Path) != c.Path {
+		return errors.New("无效的本地目录")
+	}
+	root, err := os.OpenRoot(c.Path)
+	if err != nil {
+		return changeError(err)
+	}
+	defer func() { _ = root.Close() }()
+	return c.apply(ctx, localFolder{root})
+}
+
+func (localFolder) valid(name string) bool { return validName(name) }
+
+func (d localFolder) stat(name string) (fs.FileInfo, error) { return d.root.Lstat(name) }
+
+func (d localFolder) create(name string, directory bool) error {
+	if directory {
+		return d.root.Mkdir(name, 0700)
+	}
+	file, err := d.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	return file.Close()
+}
+
+func (d localFolder) remove(_ context.Context, item Entry) error {
+	if item.Kind == "directory" {
+		return d.root.RemoveAll(item.Name)
+	}
+	return d.root.Remove(item.Name)
+}
+
+func (d localFolder) rename(old, name string) error {
+	return moveLocal(d.root, old, name)
+}
+
+func moveLocal(root *os.Root, old, name string) error {
+	// os.Rename replaces existing files on Windows. MoveFile fails if a
+	// different process created the destination in the meantime.
+	from, err := windows.UTF16PtrFromString(`\\?\` + filepath.Join(root.Name(), old))
+	if err != nil {
+		return err
+	}
+	to, err := windows.UTF16PtrFromString(`\\?\` + filepath.Join(root.Name(), name))
+	if err != nil {
+		return err
+	}
+	return windows.MoveFile(from, to)
+}
 
 // Local starts at the user's home. The parent of any drive root lists drives
 // without probing removable media or waiting for network volumes to respond.

@@ -1,0 +1,108 @@
+<script setup lang="ts">
+import { computed, shallowRef, useTemplateRef, watch } from 'vue'
+import { FilePlus2, FolderPlus, Pencil, Trash2 } from 'lucide-vue-next'
+import { deleteDescription, selectionEnd, type FileEdit } from '../composables/fileActions'
+import { Sessions, message } from '../desktop'
+import AppDialog from './ui/AppDialog.vue'
+import ConfirmDialog from './ui/ConfirmDialog.vue'
+
+const props = defineProps<{ edit?: FileEdit }>()
+const emit = defineEmits<{ close: []; changed: [name: string]; refresh: [] }>()
+const name = shallowRef('')
+const error = shallowRef('')
+const busy = shallowRef(false)
+const input = useTemplateRef('input')
+// Keep the previous content while the dialog fades out.
+const target = computed<FileEdit | undefined>((previous) => props.edit ?? previous)
+const deleting = computed(() => target.value?.action === 'delete')
+const renaming = computed(() => target.value?.action === 'rename')
+const folder = computed(() => target.value?.action === 'directory')
+const title = computed(() => (renaming.value ? '重命名' : folder.value ? '新建文件夹' : '新建文件'))
+const original = computed(() => target.value?.items[0])
+
+watch(
+  () => props.edit,
+  (edit) => {
+    if (!edit) return
+    name.value = edit.action === 'rename' ? edit.items[0]!.name : ''
+    error.value = ''
+  },
+)
+
+function highlight() {
+  if (renaming.value && original.value) input.value?.setSelectionRange(0, selectionEnd(original.value))
+}
+
+async function submit() {
+  const edit = props.edit
+  if (!edit || busy.value) return
+  if (!deleting.value && !name.value.trim()) {
+    error.value = '请输入名称'
+    input.value?.focus()
+    return
+  }
+  if (renaming.value && name.value === original.value?.name) return emit('close')
+  busy.value = true
+  error.value = ''
+  const { action, path, items, session } = edit
+  const request = { action, path, items, name: name.value }
+  try {
+    if (session === undefined) await Sessions.ChangeLocal(request)
+    else await Sessions.ChangeRemote(session, request)
+    emit('changed', request.name)
+  } catch (e) {
+    error.value = message(e)
+    if (deleting.value) emit('refresh')
+    else input.value?.focus()
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <ConfirmDialog
+    v-if="deleting && target"
+    :open="!!edit"
+    title="确认删除"
+    :icon="Trash2"
+    :description="deleteDescription(target)"
+    confirm-label="删除"
+    :error="error"
+    :busy="busy"
+    @close="emit('close')"
+    @confirm="submit"
+  />
+  <AppDialog
+    v-else
+    :open="!!edit"
+    :title="title"
+    :icon="renaming ? Pencil : folder ? FolderPlus : FilePlus2"
+    :busy="busy"
+    @close="emit('close')"
+  >
+    <form class="form" @submit.prevent="submit">
+      <label>
+        名称
+        <input
+          ref="input"
+          v-model="name"
+          autocomplete="off"
+          spellcheck="false"
+          data-autofocus
+          :readonly="busy"
+          :aria-invalid="!!error"
+          @focus.once="highlight"
+          @input="error = ''"
+        />
+        <span v-if="error" class="warning" role="alert">{{ error }}</span>
+      </label>
+      <div class="actions">
+        <button type="button" class="button" :disabled="busy" @click="emit('close')">取消</button>
+        <button type="submit" class="button primary" :disabled="busy">
+          {{ busy ? '处理中…' : renaming ? '重命名' : '新建' }}
+        </button>
+      </div>
+    </form>
+  </AppDialog>
+</template>

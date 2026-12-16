@@ -156,6 +156,13 @@ func TestSFTP(t *testing.T) {
 	if _, _, count := read(req.Remote); count != 1 {
 		t.Fatal("upload missing")
 	}
+	change := files.Change{Path: req.Remote, Action: "file", Name: "新建.txt"}
+	if err := s.ChangeRemote(t.Context(), result.ID, change); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, count := read(req.Remote); count != 2 {
+		t.Fatal("new file missing from the active session")
+	}
 	_ = peer.Close()
 	if err := s.WaitSFTP(t.Context(), result.ID); err != nil {
 		t.Fatal(err)
@@ -163,6 +170,10 @@ func TestSFTP(t *testing.T) {
 	s.Close(result.ID)
 	if _, err := s.Transfer(t.Context(), result.ID, req); err == nil {
 		t.Fatal("transferred on a closed session")
+	}
+	change.Name = "closed.txt"
+	if err := s.ChangeRemote(t.Context(), result.ID, change); err == nil {
+		t.Fatal("changed a directory on a closed session")
 	}
 	if _, err := s.RemoteDirectory(t.Context(), result.ID, ""); err == nil {
 		t.Fatal("accepted a closed session")

@@ -6,23 +6,38 @@ import {
   ChevronUp,
   Download,
   File,
+  FilePlus2,
   Folder,
   FolderOpen,
+  FolderPlus,
   HardDrive,
   Link2,
+  Pencil,
+  Trash2,
   Upload,
   X,
 } from 'lucide-vue-next'
 import type { Directory, Entry } from '../desktop'
+import { canEdit, type FileAction } from '../composables/fileActions'
 import { sortedEntries, type Column } from '../composables/useDirectory'
 import { transferable, useFileSelection } from '../composables/useFileSelection'
 import { useFileDrop } from '../composables/useFileDrop'
 import { transferKey } from '../composables/useTransfers'
 import AppTooltip from './ui/AppTooltip.vue'
+import ActionMenu from './ui/ActionMenu.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
-const props = defineProps<{ directory: Directory; label: string; loading: boolean; remote: boolean }>()
-const emit = defineEmits<{ open: [entry: Entry] }>()
+const props = defineProps<{
+  directory: Directory
+  label: string
+  loading: boolean
+  remote: boolean
+  blocked: boolean
+}>()
+const emit = defineEmits<{
+  open: [entry: Entry]
+  edit: [action: FileAction, items: Entry[], index: number]
+}>()
 const columns = { name: '名称', size: '大小', modified: '修改时间' }
 const column = shallowRef<Column>('name')
 const reverse = shallowRef(false)
@@ -37,6 +52,63 @@ const summary = computed(() => {
   return selection.value.size ? '已选 ' + selection.value.size + ' 项' : entries.value.length + ' 项'
 })
 const area = useTemplateRef('area')
+const list = useTemplateRef('list')
+const contextOpen = shallowRef(false)
+const optionsOpen = shallowRef(false)
+const selected = computed(() => entries.value.filter((entry) => selection.value.has(entry.name)))
+const locked = computed(
+  () => props.loading || props.blocked || busy.value || props.directory.path === '此电脑',
+)
+
+function edit(action: FileAction) {
+  if (locked.value || !canEdit(action, selected.value)) return
+  const items = action === 'rename' || action === 'delete' ? selected.value : []
+  const index = items.length ? entries.value.indexOf(items[0]!) : 0
+  emit('edit', action, items, index)
+}
+
+const actions = computed(() => {
+  const action = (kind: FileAction) => ({
+    disabled: locked.value || !canEdit(kind, selected.value),
+    run: () => edit(kind),
+  })
+  return [
+    { label: '新建文件', icon: FilePlus2, ...action('file') },
+    { label: '新建文件夹', icon: FolderPlus, shortcut: 'Ctrl+Shift+N', ...action('directory') },
+    { label: '重命名', icon: Pencil, shortcut: 'F2', separatorBefore: true, ...action('rename') },
+    { label: '删除', icon: Trash2, shortcut: 'Delete', danger: true, ...action('delete') },
+  ]
+})
+
+function context(event: MouseEvent) {
+  const option = (event.target as Element).closest('[role="option"]')
+  if (!option) {
+    if (event.button === 2) clear()
+    return
+  }
+  const index = Number(option.getAttribute('aria-posinset')) - 1
+  const item = entries.value[index]
+  if (item && !selection.value.has(item.name)) choose(index)
+}
+
+function shortcut(event: KeyboardEvent) {
+  if (event.repeat || event.isComposing || event.altKey || event.metaKey) return
+  if (event.ctrlKey && event.shiftKey && event.code === 'KeyN') {
+    event.preventDefault()
+    edit('directory')
+  } else if (!event.ctrlKey && !event.shiftKey && (event.key === 'Delete' || event.key === 'F2')) {
+    event.preventDefault()
+    edit(event.key === 'F2' ? 'rename' : 'delete')
+  }
+}
+
+function reveal(name: string, index: number) {
+  const position = name ? entries.value.findIndex((item) => item.name === name) : index
+  if (position >= 0 && entries.value.length) select(position)
+  else clear()
+  list.value?.focus({ preventScroll: true })
+}
+defineExpose({ reveal })
 const rowHeight = 36
 const rows = useVirtualizer(
   computed(() => ({
@@ -145,63 +217,68 @@ watch([() => props.directory.path, column, reverse], () => {
       </button>
     </div>
     <ScrollArea ref="area" padding="0 12px">
-      <div
-        class="rows"
-        role="listbox"
-        tabindex="0"
-        aria-multiselectable="true"
-        :aria-label="label + '文件列表'"
-        :aria-activedescendant="active"
-        :style="{ height: entries.length ? rows.getTotalSize() + 'px' : '100%' }"
-        @focus="focusList"
-        @keydown.down.exact.prevent="select(cursor + 1)"
-        @keydown.up.exact.prevent="select(cursor - 1)"
-        @keydown.shift.down.exact.prevent="select(cursor + 1, true)"
-        @keydown.shift.up.exact.prevent="select(cursor - 1, true)"
-        @keydown.home.prevent="select(0, $event.shiftKey)"
-        @keydown.end.prevent="select(entries.length - 1, $event.shiftKey)"
-        @keydown.page-down.prevent="select(cursor + page, $event.shiftKey)"
-        @keydown.page-up.prevent="select(cursor - page, $event.shiftKey)"
-        @keydown.ctrl.a.exact.prevent="all"
-        @keydown.esc.prevent="clear"
-        @keydown.enter.prevent="!$event.repeat && open(entries[Math.max(0, cursor)])"
-        @click.self="clear"
-      >
-        <div v-if="!entries.length" class="empty" role="status">
-          <FolderOpen :size="26" />
-          此目录为空
-        </div>
-        <AppTooltip
-          v-for="{ entry, index, start: top } in visible"
-          :key="entry.name"
-          :text="tooltip(entry)"
-          :disabled="!!dragging || over !== undefined"
+      <ActionMenu v-model:open="contextOpen" context :label="label + '文件操作'" :items="actions">
+        <div
+          ref="list"
+          class="rows"
+          role="listbox"
+          tabindex="0"
+          aria-multiselectable="true"
+          :aria-label="label + '文件列表'"
+          :aria-activedescendant="active"
+          :style="{ height: entries.length ? rows.getTotalSize() + 'px' : '100%' }"
+          @focus="focusList"
+          @contextmenu.capture="context"
+          @keydown="shortcut"
+          @keydown.down.exact.prevent="select(cursor + 1)"
+          @keydown.up.exact.prevent="select(cursor - 1)"
+          @keydown.shift.down.exact.prevent="select(cursor + 1, true)"
+          @keydown.shift.up.exact.prevent="select(cursor - 1, true)"
+          @keydown.home.prevent="select(0, $event.shiftKey)"
+          @keydown.end.prevent="select(entries.length - 1, $event.shiftKey)"
+          @keydown.page-down.prevent="select(cursor + page, $event.shiftKey)"
+          @keydown.page-up.prevent="select(cursor - page, $event.shiftKey)"
+          @keydown.ctrl.a.exact.prevent="all"
+          @keydown.esc.prevent="clear"
+          @keydown.enter.prevent="!$event.repeat && open(entries[Math.max(0, cursor)])"
+          @click.self="clear"
         >
-          <div
-            :id="id + '-' + index"
-            role="option"
-            class="line file-row"
-            :class="[entry.kind, { cursor: cursor === index, receiving: over === entry.name }]"
-            :style="{ top: top + 'px', height: rowHeight + 'px' }"
-            :aria-selected="selection.has(entry.name)"
-            :aria-posinset="index + 1"
-            :aria-setsize="entries.length"
-            :draggable="ready && transferable(entry)"
-            :data-folder="entry.kind === 'directory' ? entry.name : undefined"
-            :data-file-drop-target="external && entry.kind === 'directory' ? '' : undefined"
-            @dragstart="drag($event, index)"
-            @click="choose(index, $event.shiftKey, $event.ctrlKey)"
-            @dblclick="open(entry)"
-          >
-            <span class="name">
-              <component :is="icon(entry)" />
-              <bdi class="truncate">{{ entry.name }}</bdi>
-            </span>
-            <span class="size">{{ size(entry) }}</span>
-            <span class="modified">{{ modified(entry) }}</span>
+          <div v-if="!entries.length" class="empty" role="status">
+            <FolderOpen :size="26" />
+            此目录为空
           </div>
-        </AppTooltip>
-      </div>
+          <AppTooltip
+            v-for="{ entry, index, start: top } in visible"
+            :key="entry.name"
+            :text="tooltip(entry)"
+            :disabled="contextOpen || optionsOpen || !!dragging || over !== undefined"
+          >
+            <div
+              :id="id + '-' + index"
+              role="option"
+              class="line file-row"
+              :class="[entry.kind, { cursor: cursor === index, receiving: over === entry.name }]"
+              :style="{ top: top + 'px', height: rowHeight + 'px' }"
+              :aria-selected="selection.has(entry.name)"
+              :aria-posinset="index + 1"
+              :aria-setsize="entries.length"
+              :draggable="ready && transferable(entry)"
+              :data-folder="entry.kind === 'directory' ? entry.name : undefined"
+              :data-file-drop-target="external && entry.kind === 'directory' ? '' : undefined"
+              @dragstart="drag($event, index)"
+              @click="choose(index, $event.shiftKey, $event.ctrlKey)"
+              @dblclick="open(entry)"
+            >
+              <span class="name">
+                <component :is="icon(entry)" />
+                <bdi class="truncate">{{ entry.name }}</bdi>
+              </span>
+              <span class="size">{{ size(entry) }}</span>
+              <span class="modified">{{ modified(entry) }}</span>
+            </div>
+          </AppTooltip>
+        </div>
+      </ActionMenu>
     </ScrollArea>
     <footer>
       <AppTooltip :text="notice?.text ?? ''" :disabled="!notice" side="top">
@@ -220,6 +297,13 @@ watch([() => props.directory.path, column, reverse], () => {
           <component :is="remote ? Download : Upload" :size="14" />{{ verb }}
         </button>
       </template>
+      <ActionMenu
+        v-if="directory.path !== '此电脑'"
+        v-model:open="optionsOpen"
+        :label="label + '文件操作'"
+        tooltip="文件操作"
+        :items="actions"
+      />
     </footer>
   </div>
 </template>
@@ -271,6 +355,7 @@ watch([() => props.directory.path, column, reverse], () => {
 }
 .rows {
   position: relative;
+  min-height: 100%;
   outline: none;
   align-self: start;
 }

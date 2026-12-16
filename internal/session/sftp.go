@@ -108,14 +108,35 @@ func (s *Service) RemoteDirectory(ctx context.Context, id, name string) (files.D
 }
 
 func (s *Service) Transfer(ctx context.Context, id string, req files.TransferRequest) (files.TransferResult, error) {
+	var result files.TransferResult
+	err := s.withFileOperation(ctx, id, func(ctx context.Context, client *sftp.Client, activity func()) error {
+		var err error
+		result, err = files.Transfer(ctx, client, req, activity)
+		return err
+	})
+	return result, err
+}
+
+func (s *Service) ChangeLocal(ctx context.Context, change files.Change) error {
+	return files.ChangeLocal(ctx, change)
+}
+
+func (s *Service) ChangeRemote(ctx context.Context, id string, change files.Change) error {
+	return s.withFileOperation(ctx, id, func(ctx context.Context, client *sftp.Client, activity func()) error {
+		return files.ChangeRemote(ctx, client, change, activity)
+	})
+}
+
+// Changes and transfers cannot mutate the same workspace concurrently.
+func (s *Service) withFileOperation(ctx context.Context, id string, run func(context.Context, *sftp.Client, func()) error) error {
 	f, ok := s.get(id).(*fileSession)
 	if !ok {
-		return files.TransferResult{}, errors.New("SFTP 会话已关闭")
+		return errors.New("SFTP 会话已关闭")
 	}
 	f.mu.Lock()
 	if f.closing || f.cancel != nil {
 		f.mu.Unlock()
-		return files.TransferResult{}, errors.New("SFTP 会话正忙或已关闭")
+		return errors.New("SFTP 会话正忙或已关闭")
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	f.cancel = cancel
@@ -135,7 +156,7 @@ func (s *Service) Transfer(ctx context.Context, id string, req files.TransferReq
 	const idle = 60 * time.Second
 	expiry := time.AfterFunc(idle, f.disconnect)
 	defer expiry.Stop()
-	return files.Transfer(ctx, f.client, req, func() { expiry.Reset(idle) })
+	return run(ctx, f.client, func() { expiry.Reset(idle) })
 }
 
 func (s *Service) CancelTransfer(id string) {

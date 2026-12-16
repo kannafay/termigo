@@ -1,6 +1,7 @@
 import { Events } from '@wailsio/runtime'
 import { computed, inject, onScopeDispose, shallowRef, useId, watch } from 'vue'
 import { transferKey } from './useTransfers'
+import { useCoveredByDialog } from '../components/ui/dialogLayer'
 
 const mime = 'application/x-termigo-selection'
 
@@ -9,7 +10,8 @@ const mime = 'application/x-termigo-selection'
 export function useFileDrop(remote: boolean) {
   const { ready, remoteReady, dragging, run } = inject(transferKey)!
   const id = 'sftp-drop-' + useId()
-  const external = computed(() => remote && remoteReady.value)
+  const covered = useCoveredByDialog()
+  const external = computed(() => remote && remoteReady.value && !covered.value)
   const over = shallowRef<string>()
 
   function start(event: DragEvent, names: string[]) {

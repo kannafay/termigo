@@ -1,4 +1,4 @@
-// Package files browses and transfers local and remote files.
+// Package files manages local and remote directories and file transfers.
 package files
 
 import (

@@ -10,10 +10,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/pkg/sftp"
-	"golang.org/x/sys/windows"
 )
 
 // Local and Remote are the selected directories, never full file paths.
@@ -43,17 +41,6 @@ type transfer struct {
 type stagedEntry struct {
 	name      string
 	directory bool
-}
-
-func validName(name string) bool {
-	// Device names with extensions are treated differently across Windows versions.
-	stem, _, _ := strings.Cut(name, ".")
-	if stem != "" && !filepath.IsLocal(strings.TrimRight(stem, " ")) {
-		return false
-	}
-	return utf8.ValidString(name) && filepath.IsLocal(name) &&
-		!strings.ContainsAny(name, "\\/:\"<>|?*") && !strings.HasSuffix(name, ".") && !strings.HasSuffix(name, " ") &&
-		!strings.ContainsFunc(name, func(r rune) bool { return r < 32 })
 }
 
 // Transfer stages one selection, including its entire directory tree, beside
@@ -154,17 +141,7 @@ func (t *transfer) publish(dir, tmp, name string, replace fs.FileInfo) error {
 	if replace != nil {
 		return t.local.Rename(tmp, name)
 	}
-	// os.Rename replaces existing files on Windows. MoveFile fails if a
-	// different process created the destination during the transfer.
-	from, err := windows.UTF16PtrFromString(`\\?\` + filepath.Join(t.local.Name(), tmp))
-	if err != nil {
-		return err
-	}
-	to, err := windows.UTF16PtrFromString(`\\?\` + filepath.Join(t.local.Name(), name))
-	if err != nil {
-		return err
-	}
-	return windows.MoveFile(from, to)
+	return moveLocal(t.local, tmp, name)
 }
 
 // Remove only entries created by this operation, children first. A dropped

@@ -2,6 +2,7 @@
 import {
   computed,
   inject,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   shallowRef,
@@ -23,10 +24,12 @@ import {
 } from 'lucide-vue-next'
 import { Sessions, type Entry, type Host } from '../desktop'
 import { childPath, useDirectory } from '../composables/useDirectory'
+import type { FileAction, FileEdit } from '../composables/fileActions'
 import { transferKey } from '../composables/useTransfers'
 import { formatTarget } from '../composables/useHosts'
 import AppTooltip from './ui/AppTooltip.vue'
 import DirectoryList from './DirectoryList.vue'
+import FileChangeDialog from './FileChangeDialog.vue'
 
 const { remote, initialPath = '' } = defineProps<{
   remote?: { host: Host; id: string }
@@ -40,6 +43,27 @@ const { current, loading, error, canBack, canForward, navigate, back, forward, u
   useDirectory((path) => (remote ? Sessions.RemoteDirectory(remote.id, path) : Sessions.LocalDirectory(path)))
 
 const transfers = inject(transferKey)!
+const list = useTemplateRef('list')
+const edit = shallowRef<FileEdit>()
+
+function beginEdit(action: FileAction, items: Entry[], index: number) {
+  if (!current.value || loading.value || error.value || transfers.busy.value || edit.value) return
+  transfers.dismiss()
+  edit.value = { action, path: current.value.path, session: remote?.id, items, index }
+}
+
+async function changed(name: string) {
+  const original = edit.value
+  edit.value = undefined
+  if (!original || original.path !== current.value?.path) return
+  const before = current.value
+  await refresh()
+  await nextTick()
+  if (current.value !== before && current.value?.path === original.path) {
+    list.value?.reveal(name, original.index)
+  }
+}
+
 watchEffect(() => {
   if (!current.value) return
   const pane = { path: current.value.path, blocked: loading.value || !!error.value, refresh }
@@ -150,13 +174,17 @@ onMounted(() => void navigate(initialPath))
     </div>
     <DirectoryList
       v-if="current"
+      ref="list"
       :directory="current"
       :label="label"
       :loading="loading"
       :remote="!!remote"
+      :blocked="!!error || !!edit"
       @open="open"
+      @edit="beginEdit"
     />
     <p v-else-if="loading" class="loading" role="status">正在读取…</p>
+    <FileChangeDialog :edit="edit" @close="edit = undefined" @changed="changed" @refresh="refresh" />
   </section>
 </template>
 

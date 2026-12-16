@@ -50,7 +50,9 @@ const placement = computed(() => {
 function rememberTrigger(event: MouseEvent) {
   const root = event.currentTarget as HTMLElement
   const target = event.target as Element
-  trigger.value = target.closest('button') ?? root.querySelector<HTMLElement>('button, textarea')
+  trigger.value =
+    target.closest<HTMLElement>('button, [role="listbox"]') ??
+    root.querySelector<HTMLElement>('button, textarea')
 }
 
 function select(item: Action) {
