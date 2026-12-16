@@ -41,6 +41,19 @@ func (m *modeServer) Filecmd(r *sftp.Request) error {
 	return nil
 }
 
+func (m *modeServer) PosixRename(r *sftp.Request) error {
+	if path.Base(r.Target) == "locked" {
+		return sftp.ErrSSHFxPermissionDenied
+	}
+	if err := m.FileCmder.(sftp.PosixRenameFileCmder).PosixRename(r); err != nil {
+		return err
+	}
+	if mode, ok := m.modes.LoadAndDelete(r.Filepath); ok {
+		m.modes.Store(r.Target, mode)
+	}
+	return nil
+}
+
 type modeList struct {
 	sftp.ListerAt
 	parent string

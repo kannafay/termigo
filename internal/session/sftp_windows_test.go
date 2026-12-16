@@ -154,6 +154,10 @@ func TestSFTP(t *testing.T) {
 		home.Entries[1].Kind != "directory" {
 		t.Fatalf("entries: %+v", home.Entries)
 	}
+	doc, err := s.ReadRemoteText(t.Context(), result.ID, home.Path, ".示例")
+	if err != nil || doc.Text != "test" || doc.Revision == "" {
+		t.Fatalf("open remote file: %+v %v", doc, err)
+	}
 	if _, err := s.RemoteDirectory(t.Context(), result.ID, "/missing"); err == nil {
 		t.Fatal("read a missing directory")
 	}
@@ -189,6 +193,10 @@ func TestSFTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close(result.ID)
+	edit := files.TextEdit{Path: home.Path, Name: ".示例", Revision: doc.Revision, Text: "draft"}
+	if _, err := s.SaveRemoteText(t.Context(), result.ID, edit); err == nil {
+		t.Fatal("saved on a closed session")
+	}
 	if _, err := s.Transfer(t.Context(), result.ID, req); err == nil {
 		t.Fatal("transferred on a closed session")
 	}

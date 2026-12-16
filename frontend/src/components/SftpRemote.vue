@@ -4,12 +4,15 @@ import { LoaderCircle, RefreshCw, ServerOff } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import { message, Sessions, type Host, type Login, type OpenResult } from '../desktop'
 import DirectoryPane from './DirectoryPane.vue'
+import RemoteTextEditor from './RemoteTextEditor.vue'
+import type { TextTarget } from '../composables/useRemoteText'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
 const { host, active } = defineProps<{ host: Host; active: boolean }>()
 defineEmits<{ change: [] }>()
 const id = shallowRef('')
+const editor = shallowRef<TextTarget>()
 const failure = shallowRef('')
 const prompt = shallowRef<OpenResult>()
 let lastPath = ''
@@ -71,7 +74,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <DirectoryPane v-if="id" :remote="{ id, host }" :initial-path="lastPath" @navigate="lastPath = $event" />
+  <DirectoryPane
+    v-if="id"
+    :remote="{ id, host }"
+    :initial-path="lastPath"
+    @navigate="lastPath = $event"
+    @edit-text="editor = $event"
+  />
   <ScrollArea v-else padding="12px">
     <div class="connection" role="status">
       <ServerOff v-if="failure" :size="26" />
@@ -85,6 +94,7 @@ onBeforeUnmount(() => {
     </div>
   </ScrollArea>
   <SessionLogin v-if="active && prompt" :host="host" :prompt="prompt" @submit="connect" @close="cancel" />
+  <RemoteTextEditor :target="editor" :session="id" @close="editor = undefined" />
 </template>
 
 <style scoped>

@@ -25,6 +25,7 @@ import {
 import { Sessions, type Entry, type Host } from '../desktop'
 import { childPath, useDirectory } from '../composables/useDirectory'
 import type { FileAction, FileEdit } from '../composables/fileActions'
+import type { TextTarget } from '../composables/useRemoteText'
 import { transferKey } from '../composables/useTransfers'
 import { formatTarget } from '../composables/useHosts'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -35,7 +36,7 @@ const { remote, initialPath = '' } = defineProps<{
   remote?: { host: Host; id: string }
   initialPath?: string
 }>()
-const emit = defineEmits<{ navigate: [path: string] }>()
+const emit = defineEmits<{ navigate: [path: string]; editText: [target: TextTarget] }>()
 const label = computed(() => (remote ? '远程' : '本地'))
 const input = useTemplateRef('input')
 const address = shallowRef(initialPath)
@@ -94,6 +95,10 @@ const controls = computed(() => [
 ])
 
 function open(entry: Entry) {
+  if (remote && current.value && entry.kind === 'file') {
+    emit('editText', { session: remote.id, path: current.value.path, name: entry.name })
+    return
+  }
   if (current.value) void navigate(childPath(current.value.path, entry, !!remote))
 }
 function reset() {

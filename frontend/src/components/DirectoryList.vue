@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Download,
   File,
+  FilePenLine,
   FilePlus2,
   Folder,
   FolderOpen,
@@ -80,6 +81,17 @@ const actions = computed(() => {
     run: () => edit(kind),
   })
   return [
+    ...(props.remote
+      ? [
+          {
+            label: '编辑文件',
+            icon: FilePenLine,
+            shortcut: 'Enter',
+            disabled: locked.value || selected.value.length !== 1 || selected.value[0]?.kind !== 'file',
+            run: () => open(selected.value[0]),
+          },
+        ]
+      : []),
     { label: '新建文件', icon: FilePlus2, ...action('file') },
     { label: '新建文件夹', icon: FolderPlus, shortcut: 'Ctrl+Shift+N', ...action('directory') },
     { label: '重命名', icon: Pencil, shortcut: 'F2', separatorBefore: true, ...action('rename') },
@@ -179,6 +191,7 @@ function sort(key: Column) {
   column.value = key
 }
 function open(entry?: Entry) {
+  if (entry?.kind === 'file' && props.remote && !locked.value) return emit('open', entry)
   if (entry && ['directory', 'drive', 'link'].includes(entry.kind)) emit('open', entry)
 }
 
@@ -398,6 +411,7 @@ watch([() => props.directory.path, column, reverse], () => {
   background: var(--accent-soft);
   border-radius: var(--control-radius);
 }
+.remote .file-row.file,
 .file-row:is(.directory, .drive, .link) {
   cursor: pointer;
 }

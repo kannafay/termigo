@@ -141,23 +141,30 @@ type remoteFolder struct {
 	activity func()
 }
 
-func ChangeRemote(ctx context.Context, client *sftp.Client, c Change, activity func()) error {
+func (d remoteFolder) checkPath(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !path.IsAbs(c.Path) || path.Clean(c.Path) != c.Path || strings.ContainsAny(c.Path, "\\\x00") {
+	if !path.IsAbs(d.path) || path.Clean(d.path) != d.path || strings.ContainsAny(d.path, "\\\x00") {
 		return errors.New("无效的远程目录")
 	}
 	// The listing uses the server's canonical path. Refuse to act on a
 	// directory replaced with a symlink since the listing was read.
-	real, err := client.RealPath(c.Path)
+	real, err := d.client.RealPath(d.path)
 	if err != nil {
 		return changeError(err)
 	}
-	if path.Clean(real) != c.Path {
+	if path.Clean(real) != d.path {
 		return errChanged
 	}
+	return nil
+}
+
+func ChangeRemote(ctx context.Context, client *sftp.Client, c Change, activity func()) error {
 	dir := remoteFolder{client, c.Path, activity}
+	if err := dir.checkPath(ctx); err != nil {
+		return err
+	}
 	if c.Action == "permissions" {
 		return dir.chmod(ctx, c)
 	}

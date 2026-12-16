@@ -19,6 +19,7 @@ const props = defineProps<{
   title: string
   icon?: Component
   description?: string
+  wide?: boolean
   busy?: boolean
   error?: string
 }>()
@@ -72,6 +73,7 @@ function requestClose(open: boolean) {
       <DialogOverlay class="veil popup" />
       <DialogContent
         class="dialog popup popup-surface"
+        :class="{ wide }"
         v-bind="description ? {} : { 'aria-describedby': undefined }"
         :aria-busy="busy"
         :inert="!open"
@@ -127,6 +129,9 @@ function requestClose(open: boolean) {
   --dialog-inset: 24px;
   --field-gap: 16px;
   --label-gap: 6px;
+}
+.dialog.wide {
+  width: min(940px, 92vw);
 }
 .dialog-scroll {
   --scrollbar-inset: 8px;

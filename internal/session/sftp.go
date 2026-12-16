@@ -130,6 +130,26 @@ func (s *Service) ChangeRemote(ctx context.Context, id string, change files.Chan
 	})
 }
 
+func (s *Service) ReadRemoteText(ctx context.Context, id, dir, name string) (files.TextDocument, error) {
+	var result files.TextDocument
+	err := s.withFileOperation(ctx, id, "", nil, func(ctx context.Context, client *sftp.Client, activity func()) error {
+		var err error
+		result, err = files.ReadText(ctx, client, dir, name, activity)
+		return err
+	})
+	return result, err
+}
+
+func (s *Service) SaveRemoteText(ctx context.Context, id string, edit files.TextEdit) (string, error) {
+	var revision string
+	err := s.withFileOperation(ctx, id, "", nil, func(ctx context.Context, client *sftp.Client, activity func()) error {
+		var err error
+		revision, err = files.SaveText(ctx, client, edit, activity)
+		return err
+	})
+	return revision, err
+}
+
 // Changes and transfers cannot mutate the same workspace concurrently.
 func (s *Service) withFileOperation(ctx context.Context, id, task string, meter *files.Meter, run func(context.Context, *sftp.Client, func()) error) error {
 	f, ok := s.get(id).(*fileSession)

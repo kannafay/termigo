@@ -3,6 +3,8 @@ export type {
   Directory,
   Entry,
   Progress,
+  TextDocument,
+  TextEdit,
   TransferRequest,
   TransferResult,
 } from '../bindings/github.com/kannafay/termigo/internal/files'
