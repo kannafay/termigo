@@ -2,37 +2,64 @@
 import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import type { createEditor } from '../../editor/monaco'
 
-const props = defineProps<{ name: string; readOnly: boolean }>()
+const props = withDefaults(
+  defineProps<{
+    name: string
+    readOnly: boolean
+    documentId?: number | null
+    openIds?: readonly number[]
+    active?: boolean
+  }>(),
+  { documentId: 0, active: true },
+)
 const text = defineModel<string>({ required: true })
 const host = useTemplateRef('host')
 const scroll = useTemplateRef('scroll')
 const state = shallowRef<'loading' | 'ready' | 'error'>('loading')
 let editor: ReturnType<typeof createEditor> | undefined
 
+function select() {
+  editor?.select(props.documentId, props.name, text.value)
+}
+
+function focus() {
+  if (props.active && props.documentId !== null) editor?.focus()
+}
+
 async function open() {
   state.value = 'loading'
   try {
     const { createEditor } = await import('../../editor/monaco')
     if (!host.value || !scroll.value) return
-    editor = createEditor(host.value, scroll.value, props.name, text.value, props.readOnly, (value) => {
+    editor = createEditor(host.value, scroll.value, (value) => {
       text.value = value
     })
+    select()
+    editor.setReadOnly(props.readOnly)
     state.value = 'ready'
-    editor.focus()
+    focus()
   } catch (e) {
     console.error('无法加载代码编辑器', e)
     state.value = 'error'
   }
 }
 
-watch(text, (value) => editor?.setText(value))
+watch([() => props.documentId, text], select)
 watch(
   () => props.readOnly,
   (value) => editor?.setReadOnly(value),
 )
+watch(
+  () => props.openIds,
+  (ids) => {
+    if (ids) editor?.keep(ids)
+  },
+  { flush: 'post' },
+)
+watch(() => props.documentId, focus, { flush: 'post' })
 onMounted(open)
 onBeforeUnmount(() => editor?.dispose())
-defineExpose({ focus: () => editor?.focus() })
+defineExpose({ focus })
 </script>
 
 <template>

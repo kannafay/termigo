@@ -34,6 +34,8 @@ import { formatTarget } from '../composables/useHosts'
 import AppTooltip from './ui/AppTooltip.vue'
 import DirectoryList from './DirectoryList.vue'
 import ProjectPath from './ProjectPath.vue'
+import type { ProjectFiles } from '../composables/useProjectFiles'
+import ProjectEditor from './ProjectEditor.vue'
 import ProjectTree from './ProjectTree.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 import FileChangeDialog from './FileChangeDialog.vue'
@@ -43,11 +45,15 @@ const {
   initialPath = '',
   project,
   projectWidth = 0,
+  files,
+  active = false,
 } = defineProps<{
   remote?: { host: Host; id: string }
   initialPath?: string
   project?: Project
   projectWidth?: number
+  files?: ProjectFiles
+  active?: boolean
 }>()
 const emit = defineEmits<{
   navigate: [path: string]
@@ -55,21 +61,39 @@ const emit = defineEmits<{
   project: [directory: Directory]
 }>()
 const projectRoot = project?.root
+const editor = useTemplateRef('editor')
+const offline = computed(() => !!files && !remote?.id)
+const selectedFile = computed(() => files?.selected.value)
 const label = computed(() => (projectRoot ? '项目' : remote ? '远程' : '本地'))
 const editingPath = shallowRef(false)
 const input = useTemplateRef('input')
 const address = shallowRef(initialPath)
-const { current, loading, error, canBack, canForward, inspect, navigate, back, forward, up, refresh, retry } =
-  useDirectory(
-    (path) => (remote ? Sessions.RemoteDirectory(remote.id, path) : Sessions.LocalDirectory(path)),
-    projectRoot,
-    project?.takeInitial?.(),
-  )
+const {
+  current,
+  loading,
+  error,
+  canBack,
+  canForward,
+  inspect,
+  navigate,
+  back,
+  forward,
+  up,
+  refresh,
+  retry,
+  suspend,
+} = useDirectory(
+  (path) => (remote ? Sessions.RemoteDirectory(remote.id, path) : Sessions.LocalDirectory(path)),
+  projectRoot,
+  project?.takeInitial?.(),
+)
 
 const compact = computed(() => projectWidth < 520)
 const wideTree = shallowRef(true)
 const compactTree = shallowRef(false)
-const showTree = computed(() => !!projectRoot && (compact.value ? compactTree.value : wideTree.value))
+const showTree = computed(
+  () => !!projectRoot && !offline.value && (compact.value ? compactTree.value : wideTree.value),
+)
 const treeLabel = computed(() => (showTree.value ? '隐藏项目文件树' : '显示项目文件树'))
 const treeSize = shallowRef<number>()
 const preview = shallowRef<number>()
@@ -150,16 +174,24 @@ function openProject(entry?: Entry) {
 }
 
 function editText(path: string, name: string) {
-  if (remote && !loading.value && !error.value && !edit.value && !transfers.busy.value) {
+  if (remote?.id && !loading.value && !error.value && !edit.value && !transfers.busy.value) {
+    compactTree.value = false
     emit('editText', { session: remote.id, path, name })
+    void nextTick(() => editor.value?.focus())
   }
+}
+
+function browse(path: string) {
+  files?.select()
+  compactTree.value = false
+  void navigate(path)
 }
 
 function open(entry: Entry) {
   if (remote && current.value && entry.kind === 'file') {
     return editText(current.value.path, entry.name)
   }
-  if (current.value) void navigate(childPath(current.value.path, entry, !!remote))
+  if (current.value) browse(childPath(current.value.path, entry, !!remote))
 }
 function reset() {
   editingPath.value = false
@@ -168,7 +200,7 @@ function reset() {
 }
 function submit() {
   if (!address.value) return reset()
-  void navigate(address.value)
+  browse(address.value)
 }
 async function focusAddress() {
   editingPath.value = true
@@ -177,8 +209,36 @@ async function focusAddress() {
   input.value?.select()
 }
 
-watch(current, (dir) => {
+watch(selectedFile, (file, previous) => {
+  if (
+    !file &&
+    previous &&
+    !files?.tabs.value.length &&
+    active &&
+    !offline.value &&
+    previous.path === current.value?.path
+  ) {
+    void nextTick(() => list.value?.reveal(previous.name, -1))
+  }
+})
+watch(
+  () => remote?.id,
+  (id) => {
+    if (!files) return
+    if (!id) {
+      suspend()
+      compactTree.value = false
+      editingPath.value = false
+      edit.value = undefined
+    } else void refresh()
+  },
+)
+watch(current, (dir, previous) => {
   if (!dir) return
+  if (previous && dir.path !== previous.path) {
+    files?.select()
+    compactTree.value = false
+  }
   editingPath.value = false
   address.value = dir.path
   emit('navigate', dir.path)
@@ -193,11 +253,12 @@ onMounted(() => {
     class="directory"
     :aria-label="label + '目录'"
     :aria-busy="loading"
-    @keydown.alt.left.exact.prevent="back"
-    @keydown.alt.right.exact.prevent="forward"
-    @keydown.alt.up.exact.prevent="up"
-    @keydown.f5.prevent="!loading && refresh()"
-    @keydown.ctrl.l.exact.prevent="focusAddress"
+    @keydown.capture="editor?.shortcut($event)"
+    @keydown.alt.left.exact.prevent="!offline && back()"
+    @keydown.alt.right.exact.prevent="!offline && forward()"
+    @keydown.alt.up.exact.prevent="!offline && up()"
+    @keydown.f5.prevent="!offline && !loading && refresh()"
+    @keydown.ctrl.l.exact.prevent="!offline && focusAddress()"
   >
     <div class="toolbar">
       <AppTooltip
@@ -209,41 +270,44 @@ onMounted(() => {
           <span class="truncate">{{ remote?.host.name ?? '本地' }}</span>
         </h2>
       </AppTooltip>
-      <AppTooltip v-if="projectRoot" :text="treeLabel">
-        <button class="icon-btn" :aria-label="treeLabel" :aria-pressed="showTree" @click="toggleTree">
-          <ListTree />
-        </button>
-      </AppTooltip>
-      <AppTooltip v-if="remote && projectRoot === undefined" text="以工作区打开当前目录">
-        <button
-          class="icon-btn"
-          aria-label="以工作区打开当前目录"
-          :disabled="!canOpenProject"
-          @click="openProject()"
-        >
-          <FolderCode />
-        </button>
-      </AppTooltip>
-      <AppTooltip v-for="control in controls" :key="control.text" :text="control.text">
-        <button
-          class="icon-btn"
-          :aria-label="label + control.text"
-          :disabled="control.disabled"
-          @click="control.run()"
-        >
-          <component :is="control.icon" :class="{ spinning: loading && control.icon === RefreshCw }" />
-        </button>
-      </AppTooltip>
+      <slot v-if="offline" name="offline" />
+      <template v-else>
+        <AppTooltip v-if="projectRoot" :text="treeLabel">
+          <button class="icon-btn" :aria-label="treeLabel" :aria-pressed="showTree" @click="toggleTree">
+            <ListTree />
+          </button>
+        </AppTooltip>
+        <AppTooltip v-if="remote && projectRoot === undefined" text="以工作区打开当前目录">
+          <button
+            class="icon-btn"
+            aria-label="以工作区打开当前目录"
+            :disabled="!canOpenProject"
+            @click="openProject()"
+          >
+            <FolderCode />
+          </button>
+        </AppTooltip>
+        <AppTooltip v-for="control in controls" :key="control.text" :text="control.text">
+          <button
+            class="icon-btn"
+            :aria-label="label + control.text"
+            :disabled="control.disabled"
+            @click="control.run()"
+          >
+            <component :is="control.icon" :class="{ spinning: loading && control.icon === RefreshCw }" />
+          </button>
+        </AppTooltip>
+      </template>
     </div>
     <ProjectPath
-      v-if="projectRoot && !editingPath"
+      v-if="projectRoot && !editingPath && !offline"
       class="path"
       :root="projectRoot"
       :path="current?.path ?? initialPath"
-      @navigate="navigate"
+      @navigate="browse"
       @edit="focusAddress"
     />
-    <form v-else class="form path" @submit.prevent="submit">
+    <form v-else-if="!offline" class="form path" @submit.prevent="submit">
       <FolderOpen />
       <input
         ref="input"
@@ -260,7 +324,7 @@ onMounted(() => {
         <button class="icon-btn" type="submit" :aria-label="'前往' + label + '目录'"><ArrowRight /></button>
       </AppTooltip>
     </form>
-    <div v-if="error" class="failure" role="alert">
+    <div v-if="error && !offline" class="failure" role="alert">
       <p class="warning">{{ error }}</p>
       <button class="link" @click="retry">重试</button>
       <AppTooltip v-if="current" text="收起提示">
@@ -269,14 +333,15 @@ onMounted(() => {
     </div>
     <div v-if="current" class="directory-body">
       <ProjectTree
-        v-if="projectRoot && remote"
+        v-if="projectRoot && remote?.id"
+        :selected-file="selectedFile?.fullPath"
         v-show="showTree"
         :root="projectRoot"
         :current="current"
         :session="remote.id"
         :visible="showTree"
         :style="{ width: compact ? '100%' : treeWidth + 'px' }"
-        @navigate="navigate"
+        @navigate="browse"
         @edit="editText"
       />
       <ResizeHandle
@@ -288,20 +353,29 @@ onMounted(() => {
         @preview="preview = $event"
         @change="treeSize = $event"
       />
-      <DirectoryList
-        v-show="!compact || !showTree"
-        ref="list"
-        :directory="current"
-        :label="label"
-        :loading="loading"
-        :remote="!!remote"
-        :blocked="!!error || !!edit"
-        :project-root="projectRoot"
-        :can-open-project="!!canOpenProject"
-        @project="openProject"
-        @open="open"
-        @edit="beginEdit"
-      />
+      <div class="directory-main" v-show="!compact || !showTree">
+        <ProjectEditor
+          v-if="files && files.tabs.value.length"
+          ref="editor"
+          :files="files"
+          :active="active && (!compact || !showTree)"
+          :offline="offline"
+        />
+        <DirectoryList
+          v-show="!selectedFile && !offline"
+          ref="list"
+          :directory="current"
+          :label="label"
+          :loading="loading"
+          :remote="!!remote"
+          :blocked="!!error || !!edit"
+          :project-root="projectRoot"
+          :can-open-project="!!canOpenProject"
+          @project="openProject"
+          @open="open"
+          @edit="beginEdit"
+        />
+      </div>
     </div>
     <p v-else-if="loading" class="loading" role="status">正在读取…</p>
     <FileChangeDialog :edit="edit" @close="edit = undefined" @changed="changed" @refresh="refresh" />
@@ -318,6 +392,11 @@ onMounted(() => {
   padding-top: 14px;
   position: relative;
 }
+.directory-main {
+  min-width: 0;
+  flex-direction: column;
+}
+.directory-main,
 .directory-body {
   display: flex;
   flex: 1;

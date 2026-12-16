@@ -86,6 +86,11 @@ export function useDirectory(read: Read, root = '', initial?: Directory) {
     canBack,
     canForward,
     inspect,
+    suspend() {
+      cancel()
+      loading.value = false
+      retry = undefined
+    },
     navigate,
     back: () => move(-1),
     forward: () => move(1),

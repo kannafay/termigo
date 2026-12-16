@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
-import { Application, Events, Window } from '@wailsio/runtime'
+import { Events, Window } from '@wailsio/runtime'
 import { AppWindow, Power, RotateCw } from 'lucide-vue-next'
 import ActionMenu from './ui/ActionMenu.vue'
 
@@ -9,7 +9,13 @@ const nativeBackdrop = shallowRef(false)
 const items = [
   { label: '显示 Termigo', icon: AppWindow, run: () => Events.Emit('tray:show') },
   { label: '重启 Termigo', icon: RotateCw, run: () => Events.Emit('tray:restart') },
-  { label: '退出 Termigo', icon: Power, danger: true, separatorBefore: true, run: () => Application.Quit() },
+  {
+    label: '退出 Termigo',
+    icon: Power,
+    danger: true,
+    separatorBefore: true,
+    run: () => Events.Emit('tray:quit'),
+  },
 ]
 
 // Use the actual CSS transition, including reversals and reduced motion, as

@@ -1,0 +1,242 @@
+<script setup lang="ts">
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
+import { Clipboard } from '@wailsio/runtime'
+import { Check, Copy, RefreshCw, Save } from 'lucide-vue-next'
+import { message } from '../desktop'
+import type { ProjectFile, ProjectFiles } from '../composables/useProjectFiles'
+import ProjectFileTabs from './ProjectFileTabs.vue'
+import CodeEditor from './ui/CodeEditor.vue'
+import AppTooltip from './ui/AppTooltip.vue'
+import AppDialog from './ui/AppDialog.vue'
+import { useCoveredByDialog } from './ui/dialogLayer'
+
+const { files, active, offline } = defineProps<{ files: ProjectFiles; active: boolean; offline: boolean }>()
+const { tabs, selected: file, select, close } = files
+const covered = useCoveredByDialog()
+const input = useTemplateRef('input')
+const hasDocument = computed(() => tabs.value.some((tab) => !!tab.source.value))
+const ids = computed(() => tabs.value.map((tab) => tab.id))
+const copied = shallowRef<ProjectFile>()
+const confirm = shallowRef<{ file: ProjectFile; action: 'close' | 'reload' }>()
+const pending = computed(() => confirm.value?.file)
+const ready = computed(() => (file.value?.source.value ? file.value : undefined))
+const notice = computed(() => file.value?.error.value || file.value?.source.value?.readOnly)
+
+function focus() {
+  if (active && !covered.value && ready.value) input.value?.focus()
+}
+function request(target: ProjectFile, action: 'close' | 'reload' = 'close') {
+  if (target.saving.value || confirm.value) return
+  if (target.dirty.value) confirm.value = { file: target, action }
+  else if (action === 'close') close(target)
+  else void target.reload()
+}
+function discard() {
+  const choice = confirm.value
+  if (!choice || choice.file.saving.value) return
+  confirm.value = undefined
+  if (choice.action === 'close') close(choice.file, true)
+  else void choice.file.reload()
+}
+async function saveAndClose() {
+  const target = pending.value
+  if (!target?.canSave.value) return
+  await target.save()
+  if (pending.value !== target) return
+  confirm.value = undefined
+  if (target.dirty.value) select(target)
+  else close(target)
+}
+async function copy(target: ProjectFile) {
+  const text = target.draft.value
+  try {
+    await Clipboard.SetText(text)
+    if (target === file.value && text === target.draft.value) copied.value = target
+  } catch (e) {
+    target.error.value = message(e)
+  }
+}
+watch([file, () => file.value?.draft.value], () => {
+  copied.value = undefined
+})
+watch(
+  () => file.value?.loading.value,
+  (loading, wasLoading) => {
+    if (wasLoading && !loading && !file.value?.error.value) void nextTick(focus)
+  },
+)
+watch(
+  () => active,
+  (show) => {
+    if (show) void nextTick(focus)
+  },
+)
+
+function shortcut(event: KeyboardEvent) {
+  if (
+    !active ||
+    event.isComposing ||
+    !event.ctrlKey ||
+    event.altKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    covered.value
+  )
+    return
+  const target = file.value
+  if (event.code === 'KeyS' && target) {
+    if (!event.repeat) void target.save()
+  } else if (event.code === 'KeyW' && target) {
+    if (!event.repeat) request(target)
+  } else if (event.code === 'PageDown' || event.code === 'PageUp') {
+    files.cycle(event.code === 'PageDown' ? 1 : -1)
+  } else return
+  event.preventDefault()
+  event.stopPropagation()
+}
+defineExpose({ shortcut, focus })
+</script>
+
+<template>
+  <div class="project-editor" :class="{ editing: file }">
+    <ProjectFileTabs :files="files" :offline="offline" @close="request" @focus="focus" />
+    <div v-show="file" class="page" @keydown.stop>
+      <CodeEditor
+        v-if="hasDocument"
+        v-show="ready"
+        ref="input"
+        :document-id="ready?.id ?? null"
+        :open-ids="ids"
+        :active="active && !covered"
+        :name="ready?.name ?? ''"
+        :model-value="ready?.draft.value ?? ''"
+        :read-only="!ready || !!ready.source.value?.readOnly || ready.loading.value || ready.saving.value"
+        @update:model-value="ready && (ready.draft.value = $event)"
+      />
+      <p v-if="file && !ready" class="empty" role="status">
+        {{ file.loading.value ? '正在读取…' : offline ? '等待重新连接' : notice }}
+      </p>
+      <p v-if="ready && notice" class="warning" role="alert">{{ notice }}</p>
+      <footer v-if="file">
+        <AppTooltip :text="file.fullPath" side="top"
+          ><bdi class="truncate">{{ file.fullPath }}</bdi></AppTooltip
+        >
+        <span v-if="ready" class="format"
+          >UTF-8{{ ready.source.value?.bom ? ' BOM' : '' }} · {{ ready.source.value?.ending }}</span
+        >
+        <AppTooltip v-if="ready" :text="copied === file ? '已复制' : '复制全文'" side="top">
+          <button class="icon-btn" aria-label="复制全文" @click="copy(file)">
+            <component :is="copied === file ? Check : Copy" :size="15" />
+          </button>
+        </AppTooltip>
+        <AppTooltip text="重新加载" side="top">
+          <button
+            class="icon-btn"
+            aria-label="重新加载"
+            :disabled="offline || file.loading.value || file.saving.value"
+            @click="request(file, 'reload')"
+          >
+            <RefreshCw :size="15" />
+          </button>
+        </AppTooltip>
+        <AppTooltip v-if="ready && !ready.source.value?.readOnly" text="保存 (Ctrl+S)" side="top">
+          <button
+            class="icon-btn save"
+            aria-label="保存"
+            :disabled="!ready.canSave.value"
+            @click="ready.save()"
+          >
+            <Save :size="15" />
+          </button>
+        </AppTooltip>
+      </footer>
+    </div>
+    <AppDialog
+      :open="!!confirm"
+      :title="confirm?.action === 'reload' ? '重新加载文件？' : '保存修改？'"
+      :description="
+        confirm?.action === 'reload'
+          ? '远程版本将替换「' + pending?.name + '」的草稿。'
+          : '「' + pending?.fullPath + '」有未保存的修改。'
+      "
+      :busy="pending?.saving.value"
+      @close="confirm = undefined"
+    >
+      <div class="actions">
+        <button class="button" data-autofocus :disabled="pending?.saving.value" @click="confirm = undefined">
+          取消
+        </button>
+        <button class="button delete" :disabled="pending?.saving.value" @click="discard">
+          {{ confirm?.action === 'reload' ? '放弃并重新加载' : '放弃修改' }}
+        </button>
+        <button
+          v-if="confirm?.action === 'close' && pending?.connected.value && !pending.source.value?.readOnly"
+          class="button primary"
+          :disabled="!pending.canSave.value"
+          @click="saveAndClose"
+        >
+          {{ pending.saving.value ? '保存中…' : '保存并关闭' }}
+        </button>
+      </div>
+    </AppDialog>
+  </div>
+</template>
+
+<style scoped>
+.project-editor,
+.page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.project-editor.editing,
+.page,
+.empty,
+.code-editor {
+  flex: 1;
+}
+.page {
+  padding: 10px 14px 0;
+  container-type: inline-size;
+}
+.empty {
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.warning {
+  margin-top: 6px;
+}
+footer {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  gap: 4px;
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+footer bdi {
+  margin-right: auto;
+  user-select: text;
+}
+.format {
+  white-space: nowrap;
+  margin-inline: 6px;
+}
+.save:enabled {
+  color: var(--accent);
+}
+@container (width<410px) {
+  .format {
+    display: none;
+  }
+}
+.actions {
+  flex-wrap: wrap;
+}
+</style>

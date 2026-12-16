@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, shallowRef, useTemplateRef } from 'vue'
 import { Files, Upload } from 'lucide-vue-next'
+import type { EditStatus } from '../composables/useProjectFiles'
 import type { Project } from '../composables/sftpConnection'
 import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
@@ -12,7 +13,7 @@ import AppDialog from './ui/AppDialog.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 
 const props = defineProps<{ host: Host | null; hosts: Host[]; active: boolean; project?: Project }>()
-defineEmits<{ choose: [host: Host | null]; project: [project: Project] }>()
+defineEmits<{ choose: [host: Host | null]; edits: [status: EditStatus]; project: [project: Project] }>()
 const transfers = useTransfers(Sessions, () => props.active && !props.project)
 provide(transferKey, transfers)
 const { prompt, answer } = transfers
@@ -77,6 +78,7 @@ onBeforeUnmount(() => observer.disconnect())
         :host="host"
         :project="project"
         :project-width="project?.root ? width : 0"
+        @edits="$emit('edits', $event)"
         @project="$emit('project', $event)"
         @change="$emit('choose', null)"
       />

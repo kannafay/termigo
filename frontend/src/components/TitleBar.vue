@@ -36,7 +36,7 @@ const emit = defineEmits<{
   local: []
   toggle: []
 }>()
-const { actions, confirming, request, confirmClose } = useTabActions(
+const { actions, confirming, request, unsaved, saving, description, closeOne, confirmClose } = useTabActions(
   () => props.tabs,
   closeFromMenu,
   (key) => emit('select', key),
@@ -95,6 +95,9 @@ const labels = computed(() => {
 })
 // Wails serves these URLs directly from the Windows icon group.
 const iconURL = (size: number) => `/icons/${size}/termigo.png`
+function closeTab(key: number) {
+  closeOne(key, (key) => emit('close', key))
+}
 async function closeFromMenu(keys: number | number[]) {
   emit('close', keys)
   await nextTick()
@@ -220,7 +223,7 @@ watch(labels, measureSessions, { flush: 'post' })
             @click.capture="afterDrag"
             @contextmenu.capture="dragging && $event.preventDefault()"
             @mousedown.middle.prevent
-            @auxclick.middle="$emit('close', tab.key)"
+            @auxclick.middle="closeTab(tab.key)"
           >
             <span class="tab-surface" aria-hidden="true" />
             <ActionMenu
@@ -254,7 +257,7 @@ watch(labels, measureSessions, { flush: 'post' })
                       class="icon-btn"
                       :aria-label="'关闭 ' + tab.detail"
                       @mousedown.left.prevent
-                      @click="$emit('close', tab.key)"
+                      @click="closeTab(tab.key)"
                     >
                       <X :size="14" />
                     </button>
@@ -297,8 +300,9 @@ watch(labels, measureSessions, { flush: 'post' })
   <ConfirmDialog
     :open="confirming"
     :title="request.title"
-    :description="request.description"
-    confirm-label="关闭会话"
+    :description="description"
+    :busy="saving"
+    :confirm-label="unsaved ? '放弃修改并关闭' : '关闭会话'"
     @close="confirming = false"
     @confirm="confirmClose"
   />

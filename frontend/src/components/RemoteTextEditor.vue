@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { Clipboard } from '@wailsio/runtime'
 import { Check, Copy, FilePenLine, RefreshCw } from 'lucide-vue-next'
 import { Sessions, message } from '../desktop'
-import { transferKey } from '../composables/useTransfers'
 import { useRemoteText, type TextTarget } from '../composables/useRemoteText'
 import CodeEditor from './ui/CodeEditor.vue'
 import AppDialog from './ui/AppDialog.vue'
@@ -11,8 +10,7 @@ import ConfirmDialog from './ui/ConfirmDialog.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
 const props = defineProps<{ target?: TextTarget; session: string }>()
-const emit = defineEmits<{ close: [] }>()
-const { remote } = inject(transferKey)!
+const emit = defineEmits<{ close: []; saved: [file: TextTarget] }>()
 const input = useTemplateRef('input')
 const confirm = shallowRef<'close' | 'reload'>()
 const copied = shallowRef(false)
@@ -23,10 +21,7 @@ const { source, draft, error, loading, saving, dirty, connected, canSave, reload
   Sessions,
   () => props.target,
   () => props.session,
-  (file) => {
-    const pane = remote.value
-    if (pane?.id === file.session && pane.path === file.path) pane.refresh()
-  },
+  (file) => emit('saved', file),
 )
 const notice = computed(() => (!connected.value ? 'SFTP 连接已断开' : error.value || source.value?.readOnly))
 function request(action: 'close' | 'reload') {

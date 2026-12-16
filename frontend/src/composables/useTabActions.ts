@@ -1,4 +1,4 @@
-import { shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 import {
   ArrowRightToLine,
   Columns2,
@@ -42,6 +42,21 @@ export function useTabActions(
   const confirming = shallowRef(false)
   const request = shallowRef({ title: '', description: '', keys: [] as number[] })
 
+  const affected = computed(() => tabs().filter((tab) => request.value.keys.includes(tab.key)))
+  const unsaved = computed(() => affected.value.reduce((n, tab) => n + (tab.edits?.dirty ?? 0), 0))
+  const saving = computed(() => affected.value.some((tab) => tab.edits?.saving))
+  const description = computed(
+    () =>
+      request.value.description + (unsaved.value ? ' 将丢弃 ' + unsaved.value + ' 个文件的未保存修改。' : ''),
+  )
+
+  function closeOne(key: number, onClose: (key: number) => void = close) {
+    const tab = tabs().find((tab) => tab.key === key)
+    if (!tab?.edits?.dirty && !tab?.edits?.saving) return onClose(key)
+    request.value = { title: '关闭项目', description: '关闭「' + tab.title + '」？', keys: [key] }
+    confirming.value = true
+  }
+
   function actions(key: number, label: string, index: number) {
     const tab = tabs()[index]
     if (!tab) return []
@@ -77,7 +92,7 @@ export function useTabActions(
         : []),
       ...(host && layout ? [{ label: '打开远程项目', icon: FolderCode, run: () => project(host) }] : []),
       ...(layout ? splitActions(layout, layout.current, () => select(key)) : []),
-      { label: '关闭', icon: X, separatorBefore: true, run: () => close(key) },
+      { label: '关闭', icon: X, separatorBefore: true, run: () => closeOne(key) },
       {
         label: titles.others,
         icon: FoldHorizontal,
@@ -95,10 +110,10 @@ export function useTabActions(
   }
 
   function confirmClose() {
-    if (!confirming.value) return
+    if (!confirming.value || saving.value) return
     confirming.value = false
     close(request.value.keys)
   }
 
-  return { actions, confirming, request, confirmClose }
+  return { actions, confirming, request, unsaved, saving, description, closeOne, confirmClose }
 }

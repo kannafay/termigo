@@ -1,5 +1,6 @@
 import { computed, shallowRef } from 'vue'
 import type { Host } from '../desktop'
+import type { EditStatus } from './useProjectFiles'
 import type { Project } from './sftpConnection'
 import { createPaneLayout, type PaneLayout } from '../terminal/layout'
 
@@ -7,6 +8,7 @@ export type Tab = {
   key: number
   host: Host | null
   title: string
+  edits?: EditStatus
 } & (
   | { kind: 'terminal'; layout: PaneLayout; skipForwards: boolean }
   | { kind: 'sftp' }
@@ -101,11 +103,17 @@ export function useTabs() {
     )
   }
 
+  function setEdits(key: number, edits: EditStatus) {
+    tabs.value = tabs.value.map((tab) =>
+      tab.key === key && tab.kind === 'project' ? { ...tab, edits } : tab,
+    )
+  }
+
   function duplicate(key: number) {
     const index = tabs.value.findIndex((tab) => tab.key === key)
     const tab = tabs.value[index]
     if (tab?.kind === 'sftp') files(tab.host, index + 1)
-    else if (tab?.kind === 'project') insert({ ...tab, key: next++ }, index + 1)
+    else if (tab?.kind === 'project') insert({ ...tab, key: next++, edits: undefined }, index + 1)
     else if (tab) open(tab.host, index + 1, true)
   }
 
@@ -140,6 +148,7 @@ export function useTabs() {
     chooseProject,
     openProject,
     setTarget,
+    setEdits,
     close,
     duplicate,
     move,

@@ -1,5 +1,5 @@
 // Load the locale before Monaco registers command labels. Only import features
-// used by the single-file editor; language tokenizers are loaded on demand.
+// used by the editors. Language tokenizers are loaded on demand.
 import 'monaco-editor/nls/lang/zh-cn'
 import { editor, languages } from 'monaco-editor/editor'
 import 'monaco-editor/editor/browser/coreCommands'
@@ -70,14 +70,7 @@ function languageFor(name: string) {
   )
 }
 
-export function createEditor(
-  host: HTMLElement,
-  scroll: HTMLElement,
-  name: string,
-  value: string,
-  readOnly: boolean,
-  change: (text: string) => void,
-) {
+export function createEditor(host: HTMLElement, scroll: HTMLElement, change: (text: string) => void) {
   const style = getComputedStyle(host)
   const token = (key: string) => style.getPropertyValue('--' + key).trim()
   editor.defineTheme('termigo', {
@@ -101,12 +94,8 @@ export function createEditor(
       'editor.findMatchHighlightBackground': token('accent-soft'),
     },
   })
-  // The editor owns this anonymous model. Closing the file releases its text
-  // and undo history, even when the same path exists on another server.
   const view = editor.create(host, {
-    value,
-    readOnly,
-    language: languageFor(name),
+    model: null,
     theme: 'termigo',
     ariaLabel: '远程文件内容',
     automaticLayout: true,
@@ -137,5 +126,6 @@ export function createEditor(
     matchBrackets: 'always',
   })
   view.onDidDispose(bindScrollbars(view, scroll))
-  return bindDocument(view, value, change)
+  // Anonymous models keep identical remote paths on different hosts isolated.
+  return bindDocument(view, (text, name) => editor.createModel(text, languageFor(name)), change)
 }

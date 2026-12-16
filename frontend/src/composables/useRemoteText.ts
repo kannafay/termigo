@@ -2,7 +2,7 @@ import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import type { TextDocument, TextEdit } from '../desktop'
 
 export type TextTarget = { session: string; path: string; name: string }
-type TextAPI = {
+export type TextAPI = {
   ReadRemoteText: (
     session: string,
     path: string,
@@ -16,6 +16,7 @@ export function useRemoteText(
   target: () => TextTarget | undefined,
   session: () => string,
   refreshed: (file: TextTarget) => void,
+  keepOnReconnect = false,
 ) {
   const source = shallowRef<TextDocument>()
   const draft = shallowRef('')
@@ -84,14 +85,25 @@ export function useRemoteText(
 
   watch(
     target,
-    (file) => {
+    (file, previous) => {
       cancelRead()
+      // A project stays bound to one host. Keep its draft and revision across
+      // sessions; only an explicit save may publish it after reconnecting.
+      if (
+        keepOnReconnect &&
+        source.value &&
+        file &&
+        previous &&
+        file.path === previous.path &&
+        file.name === previous.name
+      )
+        return
       error.value = ''
       source.value = undefined
       draft.value = ''
       if (file) void reload()
     },
-    { immediate: true },
+    { immediate: true, flush: 'sync' },
   )
   onScopeDispose(() => {
     disposed = true

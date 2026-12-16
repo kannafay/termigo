@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, shallowRef } from 'vue'
+import { inject, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { LoaderCircle, RefreshCw, ServerOff } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import { Sessions, type Directory, type Host } from '../desktop'
 import { createProject, createSftpConnection, type Project } from '../composables/sftpConnection'
 import DirectoryPane from './DirectoryPane.vue'
 import RemoteTextEditor from './RemoteTextEditor.vue'
+import { useProjectFiles, type EditStatus } from '../composables/useProjectFiles'
+import { transferKey } from '../composables/useTransfers'
 import type { TextTarget } from '../composables/useRemoteText'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
@@ -16,11 +18,26 @@ const { host, active, project, projectWidth } = defineProps<{
   project?: Project
   projectWidth: number
 }>()
-const emit = defineEmits<{ change: []; project: [project: Project] }>()
+const emit = defineEmits<{ change: []; edits: [status: EditStatus]; project: [project: Project] }>()
 const connection = project?.connection ?? createSftpConnection(Sessions, host)
 const { id, prompt, failure, cancel, connect } = connection
 const editor = shallowRef<TextTarget>()
 let lastPath = project?.root ?? ''
+const { remote } = inject(transferKey)!
+const files = useProjectFiles(Sessions, () => id.value, refreshFile)
+function refreshFile(file: TextTarget) {
+  const pane = remote.value
+  if (pane?.id === file.session && pane.path === file.path && !pane.blocked) void pane.refresh()
+}
+watch([files.dirty, files.saving], ([dirty, saving]) => emit('edits', { dirty, saving }), { flush: 'sync' })
+watch(id, (session) => {
+  if (!session && !files.selected.value) files.select(files.tabs.value[0])
+})
+
+function editFile(target: TextTarget) {
+  if (project?.root) files.open(target)
+  else editor.value = target
+}
 
 function openProject(directory: Directory) {
   if (project) lastPath = directory.path
@@ -33,7 +50,9 @@ onBeforeUnmount(connection.detach)
 
 <template>
   <DirectoryPane
-    v-if="id"
+    v-if="id || files.tabs.value.length"
+    :files="project?.root ? files : undefined"
+    :active="active"
     :key="project?.root"
     :remote="{ id, host }"
     :initial-path="lastPath"
@@ -41,8 +60,15 @@ onBeforeUnmount(connection.detach)
     :project-width="projectWidth"
     @project="openProject"
     @navigate="lastPath = $event"
-    @edit-text="editor = $event"
-  />
+    @edit-text="editFile"
+  >
+    <template #offline>
+      <div class="offline" role="status">
+        <span class="truncate">{{ failure || (prompt ? '等待验证' : '正在连接…') }}</span>
+        <button v-if="failure" class="link" @click="connect()">重新连接</button>
+      </div>
+    </template>
+  </DirectoryPane>
   <ScrollArea v-else padding="12px">
     <div class="connection" role="status">
       <ServerOff v-if="failure" :size="26" />
@@ -56,10 +82,27 @@ onBeforeUnmount(connection.detach)
     </div>
   </ScrollArea>
   <SessionLogin v-if="active && prompt" :host="host" :prompt="prompt" @submit="connect" @close="cancel" />
-  <RemoteTextEditor :target="editor" :session="id" @close="editor = undefined" />
+  <RemoteTextEditor
+    v-if="!project?.root"
+    :target="editor"
+    @saved="refreshFile"
+    :session="id"
+    @close="editor = undefined"
+  />
 </template>
 
 <style scoped>
+.offline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  min-width: 0;
+  color: var(--muted);
+}
+.offline button {
+  flex: none;
+}
 .connection {
   display: grid;
   justify-items: center;

@@ -5,27 +5,25 @@ import {
   ChevronRight,
   ChevronsDownUp,
   CircleAlert,
-  File,
-  FileCode2,
-  FileJson,
-  FileText,
   Folder,
   FolderOpen,
   Link2,
   LoaderCircle,
   LocateFixed,
 } from 'lucide-vue-next'
+import { projectFileIcon } from './projectFileIcon'
 import { Sessions, type Directory } from '../desktop'
 import { childPath, sortedEntries } from '../composables/useDirectory'
 import { useProjectTree, type TreeRow } from '../composables/useProjectTree'
 import AppTooltip from './ui/AppTooltip.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
-const { root, session, current, visible } = defineProps<{
+const { root, session, current, visible, selectedFile } = defineProps<{
   root: string
   session: string
   current: Directory
   visible: boolean
+  selectedFile?: string
 }>()
 const emit = defineEmits<{ navigate: [path: string]; edit: [parent: string, name: string] }>()
 const { rows, expanded, loading, failures, empty, update, expand, collapse, reveal, load } = useProjectTree(
@@ -116,7 +114,7 @@ function activate(row: TreeRow) {
   if (row.kind === 'file') emit('edit', row.parent, row.name)
   else if (row.kind === 'link') emit('navigate', row.path)
   else if (row.kind === 'directory') {
-    if (row.path === current.path) toggle(row)
+    if (row.path === current.path && !selectedFile) toggle(row)
     else emit('navigate', row.path)
   }
 }
@@ -169,10 +167,7 @@ function onKey(event: KeyboardEvent) {
 function icon(row: TreeRow) {
   if (row.kind === 'directory') return expanded.has(row.path) ? FolderOpen : Folder
   if (row.kind === 'link') return Link2
-  if (/\.jsonc?$/i.test(row.name)) return FileJson
-  if (/\.(md|txt|log)$/i.test(row.name)) return FileText
-  if (/\.(vue|[cm]?[jt]sx?|html|css|go|py|rs|php|sh|java)$/i.test(row.name)) return FileCode2
-  return File
+  return projectFileIcon(row.name)
 }
 </script>
 
@@ -215,7 +210,7 @@ function icon(row: TreeRow) {
             :aria-posinset="row.position"
             :aria-setsize="row.count"
             :aria-expanded="row.kind === 'directory' ? expanded.has(row.path) : undefined"
-            :aria-current="row.path === current.path ? 'location' : undefined"
+            :aria-current="row.path === (selectedFile ?? current.path) ? 'location' : undefined"
             :aria-busy="loading.has(row.path) || undefined"
             :class="['node', { cursor: index === i, folder: row.kind === 'directory' }]"
             :style="{ top: start + 'px', height: height + 'px', '--depth': row.depth }"

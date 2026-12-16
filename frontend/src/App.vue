@@ -9,8 +9,8 @@ import {
   useTemplateRef,
   watch,
 } from 'vue'
-import { Events } from '@wailsio/runtime'
-import { FolderInput, FolderPlus, Pencil, RotateCw, Server, Settings2, Trash2 } from 'lucide-vue-next'
+import { Application, Events } from '@wailsio/runtime'
+import { FolderInput, FolderPlus, Pencil, Power, RotateCw, Server, Settings2, Trash2 } from 'lucide-vue-next'
 import TitleBar from './components/TitleBar.vue'
 import HostLibrary from './components/HostLibrary.vue'
 import HomeView from './components/HomeView.vue'
@@ -39,6 +39,7 @@ const {
   chooseProject,
   openProject,
   setTarget,
+  setEdits,
   close,
   duplicate,
   move,
@@ -52,7 +53,9 @@ const panes = useTemplateRef('panes')
 const profile = shallowRef<Profile>()
 const initError = shallowRef('')
 const modal = shallowRef<Modal>()
-const confirmRestart = shallowRef(false)
+type ExitAction = 'quit' | 'restart'
+const confirmExit = shallowRef<ExitAction>()
+const savingFiles = computed(() => tabs.value.some((tab) => tab.edits?.saving))
 const draft = shallowRef<Host>(emptyHost())
 const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
 const fontSize = shallowRef(Math.min(24, Math.max(11, Number(localStorage.getItem('fontSize')) || 15)))
@@ -120,17 +123,13 @@ async function deleteHost() {
   library.value?.focus()
 }
 function shortcuts(e: KeyboardEvent) {
+  if (modal.value || confirmExit.value || e.isComposing || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey)
+    return
   if (
-    modal.value ||
-    confirmRestart.value ||
-    e.isComposing ||
-    !e.ctrlKey ||
-    e.altKey ||
-    e.metaKey ||
-    e.shiftKey
+    e.target instanceof Element &&
+    e.target.closest('.pane, .project-editor, [role="menu"], [role="dialog"]')
   )
     return
-  if (e.target instanceof Element && e.target.closest('.pane, [role="menu"], [role="dialog"]')) return
   switch (e.code) {
     case 'KeyT':
       if (!e.repeat) open(null)
@@ -160,18 +159,25 @@ function shortcuts(e: KeyboardEvent) {
   e.stopPropagation()
 }
 
-function restart() {
-  confirmRestart.value = false
-  void Events.Emit('app:restart')
+function finish(action = confirmExit.value) {
+  if (!action || savingFiles.value) return
+  confirmExit.value = undefined
+  if (action === 'restart') void Events.Emit('app:restart')
+  else void Application.Quit()
 }
 
-const stopRestart = Events.On('tray:restart', ({ sender }) => {
+function requestExit(action: ExitAction, sender?: string) {
   if (sender !== 'tray') return
-  if (!tabs.value.length && !modal.value) return restart()
+  const confirm =
+    action === 'restart'
+      ? tabs.value.length || modal.value
+      : tabs.value.some((tab) => tab.edits?.dirty || tab.edits?.saving)
+  if (!confirm) return finish(action)
   void Events.Emit('tray:show')
-  confirmRestart.value = true
-})
-onBeforeUnmount(stopRestart)
+  confirmExit.value = action
+}
+onBeforeUnmount(Events.On('tray:restart', ({ sender }) => requestExit('restart', sender)))
+onBeforeUnmount(Events.On('tray:quit', ({ sender }) => requestExit('quit', sender)))
 
 watch(fontSize, (value) => localStorage.setItem('fontSize', String(value)))
 watch(autoReconnect, (value) => localStorage.setItem('autoReconnect', String(value)))
@@ -253,6 +259,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
             :hosts="hosts ?? []"
             :active="active === tab.key"
             @choose="setTarget(tab.key, $event)"
+            @edits="setEdits(tab.key, $event)"
             @project="openProject(tab.key, $event)"
           />
           <TerminalWorkspace
@@ -326,13 +333,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
     <p v-else>{{ initError || '正在读取配置…' }}</p>
   </AppDialog>
   <ConfirmDialog
-    :open="confirmRestart"
-    title="重启 Termigo"
-    :icon="RotateCw"
-    description="重启会关闭所有会话，未保存的更改将丢失。"
-    confirm-label="重启"
-    :busy="busy"
-    @confirm="restart"
-    @close="confirmRestart = false"
+    :open="!!confirmExit"
+    :title="confirmExit === 'quit' ? '退出 Termigo' : '重启 Termigo'"
+    :icon="confirmExit === 'quit' ? Power : RotateCw"
+    description="所有会话将关闭，未保存的更改将丢失。"
+    :confirm-label="confirmExit === 'quit' ? '退出' : '重启'"
+    :busy="busy || savingFiles"
+    @confirm="finish()"
+    @close="confirmExit = undefined"
   />
 </template>
