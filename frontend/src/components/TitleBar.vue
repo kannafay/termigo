@@ -38,7 +38,7 @@ const emit = defineEmits<{
   local: []
   toggle: []
 }>()
-const { actions, confirming, request, unsaved, saving, description, closeOne, confirmClose } = useTabActions(
+const { actions, confirming, request, impact, description, closeOne, confirmClose } = useTabActions(
   () => props.tabs,
   closeFromMenu,
   (key) => emit('select', key),
@@ -306,8 +306,8 @@ watch(labels, measureSessions, { flush: 'post' })
     :open="confirming"
     :title="request.title"
     :description="description"
-    :busy="saving"
-    :confirm-label="unsaved ? t('放弃修改并关闭') : t('关闭会话')"
+    :confirm-disabled="impact.blocked"
+    :confirm-label="impact.dirty ? t('放弃修改并关闭') : t('关闭会话')"
     @close="confirming = false"
     @confirm="confirmClose"
   />

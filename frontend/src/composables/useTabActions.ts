@@ -12,7 +12,8 @@ import {
   X,
 } from 'lucide-vue-next'
 import type { Host } from '../desktop'
-import { shortcutLabel } from '../shortcuts'
+import { shortcutLabel } from '../shortcuts.ts'
+import { closeImpact } from './useExitProtection.ts'
 import type { Tab } from './useTabs'
 import type { Axis, PaneLayout } from '../terminal/layout'
 
@@ -59,17 +60,18 @@ export function useTabActions(
   const request = shallowRef({ title: '', description: '', keys: [] as number[] })
 
   const affected = computed(() => tabs().filter((tab) => request.value.keys.includes(tab.key)))
-  const unsaved = computed(() => affected.value.reduce((n, tab) => n + (tab.edits?.dirty ?? 0), 0))
-  const saving = computed(() => affected.value.some((tab) => tab.edits?.saving))
-  const description = computed(
-    () =>
-      request.value.description + (unsaved.value ? t(' 将丢弃 {0} 个文件的未保存修改。', unsaved.value) : ''),
-  )
+  const impact = computed(() => closeImpact(affected.value))
+  const description = computed(() => impact.value.describe(request.value.description))
 
   function closeOne(key: number, onClose: (key: number) => void = close) {
     const tab = tabs().find((tab) => tab.key === key)
-    if (!tab?.edits?.dirty && !tab?.edits?.saving) return onClose(key)
-    request.value = { title: t('关闭项目'), description: t('关闭「{0}」？', tab.title), keys: [key] }
+    if (!tab) return
+    if (!closeImpact([tab]).needsConfirmation) return onClose(key)
+    request.value = {
+      title: tab.kind === 'project' ? t('关闭项目') : t('关闭会话'),
+      description: t('关闭「{0}」？', tab.title),
+      keys: [key],
+    }
     confirming.value = true
   }
 
@@ -126,10 +128,10 @@ export function useTabActions(
   }
 
   function confirmClose() {
-    if (!confirming.value || saving.value) return
+    if (!confirming.value || impact.value.blocked) return
     confirming.value = false
     close(request.value.keys)
   }
 
-  return { actions, confirming, request, unsaved, saving, description, closeOne, confirmClose }
+  return { actions, confirming, request, impact, description, closeOne, confirmClose }
 }

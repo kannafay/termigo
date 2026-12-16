@@ -7,7 +7,8 @@ import { Sessions, type Directory, type Host } from '../desktop'
 import { createProject, createSftpConnection, type Project } from '../composables/sftpConnection'
 import DirectoryPane from './DirectoryPane.vue'
 import RemoteTextEditor from './RemoteTextEditor.vue'
-import { useProjectFiles, type EditStatus } from '../composables/useProjectFiles'
+import { useProjectFiles } from '../composables/useProjectFiles'
+import { watchEdits, type EditStatus } from '../composables/useExitProtection'
 import { transferKey } from '../composables/useTransfers'
 import type { TextTarget } from '../composables/useRemoteText'
 import SessionLogin from './SessionLogin.vue'
@@ -30,7 +31,7 @@ function refreshFile(file: TextTarget) {
   const pane = remote.value
   if (pane?.id === file.session && pane.path === file.path && !pane.blocked) void pane.refresh()
 }
-watch([files.dirty, files.saving], ([dirty, saving]) => emit('edits', { dirty, saving }), { flush: 'sync' })
+watchEdits(files, (edits) => emit('edits', edits))
 watch(id, (session) => {
   if (!session && !files.selected.value) files.select(files.tabs.value[0])
 })
@@ -86,6 +87,7 @@ onBeforeUnmount(connection.detach)
   <RemoteTextEditor
     v-if="!project?.root"
     :target="editor"
+    @edits="emit('edits', $event)"
     @saved="refreshFile"
     :session="id"
     @close="editor = undefined"

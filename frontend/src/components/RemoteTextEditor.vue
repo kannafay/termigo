@@ -7,13 +7,14 @@ import { Clipboard } from '@wailsio/runtime'
 import { Check, Copy, FilePenLine, RefreshCw } from 'lucide-vue-next'
 import { Sessions } from '../desktop'
 import { useRemoteText, type TextTarget } from '../composables/useRemoteText'
+import { watchEdits, type EditStatus } from '../composables/useExitProtection'
 import CodeEditor from './ui/CodeEditor.vue'
 import AppDialog from './ui/AppDialog.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
 const props = defineProps<{ target?: TextTarget; session: string }>()
-const emit = defineEmits<{ close: []; saved: [file: TextTarget] }>()
+const emit = defineEmits<{ close: []; saved: [file: TextTarget]; edits: [status: EditStatus] }>()
 const input = useTemplateRef('input')
 const confirm = shallowRef<'close' | 'reload'>()
 const copied = shallowRef(false)
@@ -55,6 +56,7 @@ async function copy() {
   }
 }
 
+watchEdits({ dirty, saving }, (edits) => emit('edits', edits))
 watch(draft, () => {
   copied.value = false
 })

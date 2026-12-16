@@ -31,6 +31,7 @@ import { emptyHost, useHosts } from './composables/useHosts'
 import { useSidebar } from './composables/useSidebar'
 import { useRecentConnections } from './composables/useRecentConnections'
 import { useTabs } from './composables/useTabs'
+import { useExitProtection, type ExitAction } from './composables/useExitProtection'
 import { useUpdates } from './composables/useUpdates'
 import { Config, Updates, message, type CredentialEdit, type Host, type Profile } from './desktop'
 
@@ -46,7 +47,6 @@ const {
   chooseProject,
   openProject,
   setTarget,
-  setEdits,
   close,
   duplicate,
   move,
@@ -60,10 +60,21 @@ const panes = useTemplateRef('panes')
 const profile = shallowRef<Profile>()
 const initError = shallowRef('')
 const modal = shallowRef<Modal>()
-type ExitAction = 'quit' | 'restart'
-const confirmExit = shallowRef<ExitAction>()
-const savingFiles = computed(() => tabs.value.some((tab) => tab.edits?.saving))
-const updates = useUpdates(Updates, localStorage, () => savingFiles.value || busy.value)
+const { pending: confirmExit, impact, description, request, confirm } = useExitProtection(
+  () => tabs.value,
+  () => busy.value,
+  () => !!modal.value,
+  finish,
+)
+const updates = useUpdates(Updates, localStorage, () => impact.value.blocked)
+const exitTitle = computed(() => {
+  if (confirmExit.value === 'update') return t('更新到 v{0}？', updates.offered.value)
+  return confirmExit.value === 'quit' ? t('退出 Termigo') : t('重启 Termigo')
+})
+const exitLabel = computed(() => {
+  if (confirmExit.value === 'update') return t('重启并更新')
+  return confirmExit.value === 'quit' ? t('退出') : t('重启')
+})
 onBeforeUnmount(Events.On('wails:updater:download-progress', ({ data }) => updates.progress(data)))
 const draft = shallowRef<Host>(emptyHost())
 const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
@@ -180,22 +191,16 @@ function shortcuts(e: KeyboardEvent) {
   }
 }
 
-function finish(action = confirmExit.value) {
-  if (!action || savingFiles.value) return
-  confirmExit.value = undefined
-  if (action === 'restart') void Events.Emit('app:restart')
+function finish(action: ExitAction) {
+  if (action === 'update') void updates.install()
+  else if (action === 'restart') void Events.Emit('app:restart')
   else void Application.Quit()
 }
 
-function requestExit(action: ExitAction, sender?: string) {
-  if (sender !== 'tray') return
-  const confirm =
-    action === 'restart'
-      ? tabs.value.length || modal.value
-      : tabs.value.some((tab) => tab.edits?.dirty || tab.edits?.saving)
-  if (!confirm) return finish(action)
-  void Events.Emit('tray:show')
-  confirmExit.value = action
+function requestExit(action: 'quit' | 'restart', sender?: string) {
+  if (sender !== 'tray' || updates.phase.value === 'installing') return
+  request(action)
+  if (confirmExit.value) void Events.Emit('tray:show')
 }
 onBeforeUnmount(Events.On('tray:restart', ({ sender }) => requestExit('restart', sender)))
 onBeforeUnmount(Events.On('tray:quit', ({ sender }) => requestExit('quit', sender)))
@@ -291,7 +296,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
             :hosts="hosts ?? []"
             :active="active === tab.key"
             @choose="setTarget(tab.key, $event)"
-            @edits="setEdits(tab.key, $event)"
+            @edits="tab.activity.edits = $event"
+            @transfers="tab.activity.transfers = $event"
             @project="openProject(tab.key, $event)"
           />
           <TerminalWorkspace
@@ -360,7 +366,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
       v-model:auto-reconnect="autoReconnect"
       :profile="profile"
       :updates="updates"
-      :saving="savingFiles || busy"
+      :saving="impact.blocked"
+      @install="request('update')"
     >
       <ConfigurationTransfer v-model:busy="busy" :hosts="hosts" :groups="groups" @imported="imported" />
     </Preferences>
@@ -368,12 +375,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
   </AppDialog>
   <ConfirmDialog
     :open="!!confirmExit"
-    :title="confirmExit === 'quit' ? t('退出 Termigo') : t('重启 Termigo')"
+    :title="exitTitle"
     :icon="confirmExit === 'quit' ? Power : RotateCw"
-    :description="t('所有会话将关闭，未保存的更改将丢失。')"
-    :confirm-label="confirmExit === 'quit' ? t('退出') : t('重启')"
-    :busy="busy || savingFiles"
-    @confirm="finish()"
+    :description="description"
+    :confirm-label="exitLabel"
+    :confirm-disabled="impact.blocked"
+    :primary="confirmExit === 'update' && !impact.needsConfirmation"
+    @confirm="confirm"
     @close="confirmExit = undefined"
   />
 </template>

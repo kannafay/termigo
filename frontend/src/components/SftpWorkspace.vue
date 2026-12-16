@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, onBeforeUnmount, onMounted, provide, shallowRef, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, shallowRef, useTemplateRef, watch } from 'vue'
 import { Files, Upload } from 'lucide-vue-next'
-import type { EditStatus } from '../composables/useProjectFiles'
+import type { EditStatus } from '../composables/useExitProtection'
 import type { Project } from '../composables/sftpConnection'
 import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
@@ -14,9 +14,15 @@ import AppDialog from './ui/AppDialog.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 
 const props = defineProps<{ host: Host | null; hosts: Host[]; active: boolean; project?: Project }>()
-defineEmits<{ choose: [host: Host | null]; edits: [status: EditStatus]; project: [project: Project] }>()
+const emit = defineEmits<{
+  choose: [host: Host | null]
+  edits: [status: EditStatus]
+  transfers: [count: number]
+  project: [project: Project]
+}>()
 const transfers = useTransfers(Sessions, () => props.active && !props.project)
 provide(transferKey, transfers)
+watch(transfers.pending, (count) => emit('transfers', count), { flush: 'sync' })
 const { prompt, answer } = transfers
 const surface = useTemplateRef('surface')
 const width = shallowRef(0)

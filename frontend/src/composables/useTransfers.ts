@@ -57,7 +57,8 @@ export function useTransfers(api: Transport, active: () => boolean) {
   const history = shallowRef<TransferJob[]>([])
   const current = shallowRef<TransferJob>()
   const paused = shallowRef(false)
-  const busy = computed(() => !!current.value || waiting.value.length > 0)
+  const pending = computed(() => waiting.value.length + (current.value ? 1 : 0))
+  const busy = computed(() => pending.value > 0)
   const stopping = shallowRef(false)
   const remoteReady = computed(() => active() && !prompt.value && !!remote.value && !remote.value.blocked)
   const ready = computed(
@@ -330,6 +331,7 @@ export function useTransfers(api: Transport, active: () => boolean) {
     prompt,
     answer,
     busy,
+    pending,
     stopping,
     downloadCopy,
     run,

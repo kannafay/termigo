@@ -10,6 +10,7 @@ defineProps<{
   icon?: Component
   description: string
   confirmLabel: string
+  confirmDisabled?: boolean
   primary?: boolean
   busy?: boolean
   error?: string
@@ -32,7 +33,7 @@ defineEmits<{ close: []; confirm: [] }>()
       <button
         class="button"
         :class="primary ? 'primary' : 'delete'"
-        :disabled="busy"
+        :disabled="busy || confirmDisabled"
         @click="$emit('confirm')"
       >
         {{ busy ? t('处理中…') : confirmLabel }}

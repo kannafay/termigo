@@ -5,7 +5,6 @@ import { replaceFile, type Replacement, type Match } from '../editor/projectSear
 import { useRemoteText, type TextAPI, type TextTarget } from './useRemoteText.ts'
 
 type Location = Pick<Match, 'line' | 'column' | 'value'>
-export type EditStatus = { dirty: number; saving: boolean }
 export type ProjectFile = ReturnType<typeof createFile>
 export type ProjectFiles = ReturnType<typeof useProjectFiles>
 

@@ -5,11 +5,10 @@ import type { Updates } from '../composables/useUpdates'
 import { t } from '../i18n'
 import CrashLogs from './CrashLogs.vue'
 import AppSwitch from './ui/AppSwitch.vue'
-import ConfirmDialog from './ui/ConfirmDialog.vue'
 
 const props = defineProps<{ version: string; updates: Updates; saving: boolean }>()
+defineEmits<{ install: [] }>()
 const { phase, offered, failure, percent, disabled, automatic, background } = props.updates
-const confirming = shallowRef(false)
 const logs = shallowRef(false)
 const status = computed(() => {
   if (props.version === 'dev') return t('开发版不参与自动更新')
@@ -23,12 +22,6 @@ const status = computed(() => {
     default: return t('稳定版')
   }
 })
-
-function confirm() {
-  if (props.saving) return
-  confirming.value = false
-  void props.updates.install()
-}
 </script>
 
 <template>
@@ -42,7 +35,7 @@ function confirm() {
         <ArrowDownToLine :size="15" />{{ t('下载更新') }}
       </button>
       <button v-else-if="phase === 'downloading'" class="button" @click="updates.cancel">{{ t('取消') }}</button>
-      <button v-else-if="phase === 'ready'" class="button primary" :disabled="saving" @click="confirming = true">
+      <button v-else-if="phase === 'ready'" class="button primary" :disabled="saving" @click="$emit('install')">
         <RotateCw :size="15" />{{ t('重启并更新') }}
       </button>
       <button v-else class="button" :disabled="disabled" @click="updates.check()">
@@ -68,17 +61,6 @@ function confirm() {
       </button>
     </div>
     <CrashLogs v-if="logs" @close="logs = false" />
-    <ConfirmDialog
-      :open="confirming"
-      :title="t('更新到 v{0}？', offered)"
-      :icon="RotateCw"
-      :description="t('所有会话将关闭，未保存的更改将丢失。')"
-      :confirm-label="t('重启并更新')"
-      :busy="saving"
-      primary
-      @confirm="confirm"
-      @close="confirming = false"
-    />
   </section>
 </template>
 

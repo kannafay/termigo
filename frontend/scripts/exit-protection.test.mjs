@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { setImmediate } from 'node:timers/promises'
+import { effectScope, shallowRef, watch } from 'vue'
+import { closeImpact, useExitProtection, watchEdits } from '../src/composables/useExitProtection.ts'
+import { useRemoteText } from '../src/composables/useRemoteText.ts'
+import { useTabActions } from '../src/composables/useTabActions.ts'
+import { useTabs } from '../src/composables/useTabs.ts'
+import { useTransfers } from '../src/composables/useTransfers.ts'
+
+const host = { id: 'A', name: 'Server' }
+
+function setup(t) {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const busy = shallowRef(false)
+  const dialog = shallowRef(false)
+  const finished = []
+  const state = useTabs()
+  const tabs = () => state.tabs.value
+  const exit = useExitProtection(tabs, () => busy.value, () => dialog.value, (action) => finished.push(action))
+  const actions = useTabActions(tabs, state.close)
+  return { ...state, tabs, actions, exit, busy, dialog, finished, scope }
+}
+
+test('tray quit, restart and update all protect a standalone draft, even when saving fails', async (t) => {
+  const { files, tabs, scope, exit, finished } = setup(t)
+  files(host)
+  const { activity } = tabs()[0]
+  const file = shallowRef({ session: 'A', path: '/', name: 'demo.txt' })
+  const writing = Promise.withResolvers()
+  const editor = scope.run(() => {
+    const model = useRemoteText({
+      ReadRemoteText: async () => ({ text: 'original', revision: '1' }),
+      SaveRemoteText: () => writing.promise,
+    }, () => file.value, () => 'A', () => {})
+    watchEdits(model, (value) => { activity.edits = value })
+    return model
+  })
+  await setImmediate()
+  assert.equal(exit.impact.value.needsConfirmation, false)
+  editor.draft.value = 'keep me'
+  for (const action of ['quit', 'restart', 'update']) {
+    exit.request(action)
+    assert.equal(exit.pending.value, action)
+    assert.match(exit.description.value, /1 个文件/)
+    exit.pending.value = undefined
+    exit.confirm()
+    assert.equal(editor.draft.value, 'keep me')
+  }
+  const saving = editor.save()
+  exit.request('quit')
+  exit.confirm()
+  assert.equal(exit.impact.value.blocked, true)
+  assert.deepEqual(finished, [])
+  writing.reject(Error('conflict'))
+  await saving
+  assert.equal(exit.impact.value.blocked, false)
+  assert.equal(exit.impact.value.dirty, 1)
+  exit.pending.value = undefined
+  file.value = undefined
+  exit.request('quit')
+  assert.deepEqual(finished, ['quit'])
+})
+
+test('count running, paused and conflicting jobs once, ignore history and preserve work on cancel', async (t) => {
+  const { files, tabs, scope, exit, actions, finished } = setup(t)
+  files(host)
+  const { key, activity } = tabs()[0]
+  const copy = Promise.withResolvers()
+  const queue = scope.run(() => {
+    const state = useTransfers({
+      Transfer: () => copy.promise,
+      TransferProgress: async () => null,
+      CancelTransfer: async () => assert.fail('dismissal must not cancel any transfer'),
+    }, () => true)
+    watch(state.pending, (count) => { activity.transfers = count }, { flush: 'sync' })
+    return state
+  })
+  queue.local.value = { path: 'local' }
+  queue.remote.value = { id: 'A', path: '/' }
+  const running = queue.run(true, ['one', 'two'])
+  queue.togglePause()
+  actions.closeOne(key)
+  assert.equal(actions.confirming.value, true)
+  assert.match(actions.description.value, /2 项未完成/)
+  actions.confirming.value = false
+  actions.confirmClose()
+  assert.equal(tabs().length, 1)
+  copy.resolve({ conflict: true })
+  await setImmediate()
+  assert.equal(queue.current.value.state, 'conflict')
+  exit.request('quit')
+  assert.match(exit.description.value, /2 项未完成/)
+  exit.pending.value = undefined
+  queue.answer('skip')
+  await running
+  assert.equal(queue.paused.value, true)
+  for (const action of ['quit', 'restart', 'update']) {
+    exit.request(action)
+    assert.match(exit.description.value, /1 项未完成/)
+    exit.pending.value = undefined
+  }
+  assert.deepEqual(finished, [])
+  queue.cancel()
+  assert.equal(queue.history.value.length, 2)
+  assert.equal(exit.impact.value.needsConfirmation, false)
+  actions.closeOne(key)
+  assert.equal(tabs().length, 0)
+})
+
+test('batch close uses the original targets and rechecks writes, including background projects', (t) => {
+  const { open, files, openProject, tabs, duplicate, actions, exit } = setup(t)
+  files(host)
+  const source = tabs()[0]
+  openProject(source.key, { root: '/project' })
+  const project = tabs()[1]
+  project.activity.edits = { dirty: 2, saving: false }
+  project.activity.transfers = 1
+  duplicate(project.key)
+  assert.equal(closeImpact(tabs()).dirty, 2)
+  assert.equal(closeImpact(tabs()).transfers, 1)
+  source.activity.transfers = 3
+  open(null)
+  actions.actions(source.key, source.title, 0).find((a) => a.label === '关闭右边').run()
+  assert.match(actions.description.value, /2 个文件/)
+  assert.match(actions.description.value, /1 项未完成/)
+  assert.equal(exit.impact.value.transfers, 4)
+  files(host)
+  const late = tabs().at(-1)
+  late.activity.edits = { dirty: 1, saving: true }
+  project.activity.edits = { dirty: 2, saving: true }
+  actions.confirmClose()
+  assert.equal(tabs().length, 5)
+  project.activity.edits = { dirty: 0, saving: false }
+  assert.doesNotMatch(actions.description.value, /未保存/)
+  actions.confirmClose()
+  assert.deepEqual(tabs(), [source, late])
+  assert.equal(exit.impact.value.blocked, true)
+})
+
+test('clean single tabs close directly, restart and update confirmations cannot be replayed or replaced', (t) => {
+  const { open, tabs, actions, busy, dialog, exit, finished } = setup(t)
+  open(null)
+  exit.request('restart')
+  assert.equal(exit.pending.value, 'restart')
+  exit.pending.value = undefined
+  actions.closeOne(tabs()[0].key)
+  assert.equal(tabs().length, 0)
+  dialog.value = true
+  exit.request('restart')
+  assert.equal(exit.pending.value, 'restart')
+  exit.pending.value = undefined
+  dialog.value = false
+  exit.request('update')
+  exit.request('quit')
+  busy.value = true
+  exit.confirm()
+  assert.deepEqual(finished, [])
+  busy.value = false
+  exit.confirm()
+  exit.confirm()
+  assert.deepEqual(finished, ['update'])
+  busy.value = true
+  exit.request('quit')
+  exit.confirm()
+  assert.equal(exit.pending.value, 'quit')
+  assert.deepEqual(finished, ['update'])
+})

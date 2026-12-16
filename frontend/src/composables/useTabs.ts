@@ -1,19 +1,25 @@
 import { t } from '../i18n.ts'
-import { computed, shallowRef } from 'vue'
+import { computed, shallowReactive, shallowRef } from 'vue'
 import type { Host } from '../desktop'
-import type { EditStatus } from './useProjectFiles'
+import type { EditStatus } from './useExitProtection'
 import type { Project } from './sftpConnection'
-import { createPaneLayout, type PaneLayout } from '../terminal/layout'
+import { createPaneLayout, type PaneLayout } from '../terminal/layout.ts'
+
+type Activity = { edits?: EditStatus; transfers: number }
+
+// Queue and editor changes must not rebuild the tab strip or trigger layout measurements.
+function createActivity() {
+  return shallowReactive<Activity>({ transfers: 0 })
+}
 
 export type Tab = {
   key: number
   host: Host | null
   title: string
-  edits?: EditStatus
 } & (
   | { kind: 'terminal'; layout: PaneLayout; skipForwards: boolean }
-  | { kind: 'sftp' }
-  | { kind: 'project'; host: Host; project: Project }
+  | { kind: 'sftp'; activity: Activity }
+  | { kind: 'project'; host: Host; project: Project; activity: Activity }
 )
 
 function fileTitle(host: Host | null) {
@@ -63,12 +69,19 @@ export function useTabs() {
   }
 
   function files(host: Host | null, index = tabs.value.length) {
-    insert({ key: next++, kind: 'sftp', host, title: fileTitle(host) }, index)
+    insert({ key: next++, kind: 'sftp', host, title: fileTitle(host), activity: createActivity() }, index)
   }
 
   function chooseProject(host: Host) {
     insert(
-      { key: next++, kind: 'project', host, get title() { return t('打开远程项目') }, project: { root: '' } },
+      {
+        key: next++,
+        kind: 'project',
+        host,
+        get title() { return t('打开远程项目') },
+        project: { root: '' },
+        activity: createActivity(),
+      },
       tabs.value.length,
     )
   }
@@ -94,7 +107,7 @@ export function useTabs() {
     if (source.kind === 'project') {
       tabs.value = tabs.value.map((tab) => (tab.key === key ? { ...source, title, project } : tab))
     } else {
-      insert({ key: next++, kind: 'project', host, title, project }, index + 1, select)
+      insert({ key: next++, kind: 'project', host, title, project, activity: createActivity() }, index + 1, select)
     }
   }
 
@@ -104,17 +117,11 @@ export function useTabs() {
     )
   }
 
-  function setEdits(key: number, edits: EditStatus) {
-    tabs.value = tabs.value.map((tab) =>
-      tab.key === key && tab.kind === 'project' ? { ...tab, edits } : tab,
-    )
-  }
-
   function duplicate(key: number) {
     const index = tabs.value.findIndex((tab) => tab.key === key)
     const tab = tabs.value[index]
     if (tab?.kind === 'sftp') files(tab.host, index + 1)
-    else if (tab?.kind === 'project') insert({ ...tab, key: next++, edits: undefined }, index + 1)
+    else if (tab?.kind === 'project') insert({ ...tab, key: next++, activity: createActivity() }, index + 1)
     else if (tab) open(tab.host, index + 1, true)
   }
 
@@ -149,7 +156,6 @@ export function useTabs() {
     chooseProject,
     openProject,
     setTarget,
-    setEdits,
     close,
     duplicate,
     move,

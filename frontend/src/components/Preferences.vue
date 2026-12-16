@@ -11,6 +11,7 @@ import ShortcutPreferences from './ShortcutPreferences.vue'
 import AppTabs from './ui/AppTabs.vue'
 
 const props = defineProps<{ profile: Profile; updates: Updates; saving: boolean }>()
+defineEmits<{ install: [] }>()
 const autoReconnect = defineModel<boolean>('autoReconnect', { required: true })
 const pages = [
   { value: 'general', get label() { return t('常规') }, icon: SlidersHorizontal },
@@ -28,7 +29,13 @@ const page = shallowRef<(typeof pages)[number]['value']>(props.updates.offered.v
       <GeneralPreferences v-if="value === 'general'" v-model:auto-reconnect="autoReconnect" :profile="profile" />
       <TerminalPreferences v-else-if="value === 'terminal'" />
       <ShortcutPreferences v-else-if="value === 'shortcuts'" />
-      <AboutPreferences v-else-if="value === 'about'" :version="profile.version" :updates="updates" :saving="saving" />
+      <AboutPreferences
+        v-else-if="value === 'about'"
+        :version="profile.version"
+        :updates="updates"
+        :saving="saving"
+        @install="$emit('install')"
+      />
       <slot v-else />
     </template>
   </AppTabs>
