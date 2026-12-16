@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
-import { ArrowDownToLine, RefreshCw, RotateCw } from 'lucide-vue-next'
+import { ArrowDownToLine, FileWarning, RefreshCw, RotateCw } from 'lucide-vue-next'
 import type { Updates } from '../composables/useUpdates'
 import { t } from '../i18n'
+import CrashLogs from './CrashLogs.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 
 const props = defineProps<{ version: string; updates: Updates; saving: boolean }>()
 const { phase, offered, failure, percent, disabled, automatic, background } = props.updates
 const confirming = shallowRef(false)
+const logs = shallowRef(false)
 const status = computed(() => {
   if (props.version === 'dev') return t('开发版不参与自动更新')
   switch (phase.value) {
@@ -56,6 +58,16 @@ function confirm() {
       <span>{{ t('自动下载更新') }}</span>
       <AppSwitch v-model="background" :aria-label="t('自动下载更新')" :disabled="version === 'dev' || !automatic" />
     </div>
+    <div class="row logs">
+      <div>
+        <h3>{{ t('崩溃日志') }}</h3>
+        <p>{{ t('仅在本机保留最近 10 条记录') }}</p>
+      </div>
+      <button class="button" @click="logs = true">
+        <FileWarning :size="15" />{{ t('查看日志') }}
+      </button>
+    </div>
+    <CrashLogs v-if="logs" @close="logs = false" />
     <ConfirmDialog
       :open="confirming"
       :title="t('更新到 v{0}？', offered)"
@@ -87,11 +99,16 @@ h3 {
   font-weight: 600;
   margin-bottom: 5px;
 }
-.version p,
+.logs {
+  border-top: 1px solid var(--separator);
+  padding-top: 20px;
+  margin-top: 12px;
+}
+.row p,
 .row > span {
   color: var(--muted);
 }
-.version p {
+.row p {
   font-size: 13px;
 }
 </style>

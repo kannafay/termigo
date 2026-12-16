@@ -193,6 +193,12 @@ HTTP 使用 [CONNECT](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6)
 
 发布 Windows x64 版本时，先同步 `build/windows/info.json` 中的版本号，再执行 `.\build.ps1 package`。将安装程序、便携 ZIP 和 `Termigo-<版本>-windows-amd64-update.exe` 一同上传到 [GitHub Releases](https://github.com/kannafay/termigo/releases) 的公开稳定版，标签如 `v0.1.1`。更新程序需能匿名访问最新版本及其 SHA-256 摘要。它只替换 Termigo 主程序，保留原有数据和便携标记。
 
+## 崩溃日志
+
+在「设置 → 关于 → 查看日志」展开记录、复制单条日志或确认清空。当前数据目录的 `crashes.json` 最多保存最近 10 条，不上传，也不随配置导出。便携版日志随数据目录保存在移动设备上。
+
+记录包含时间、版本、异常来源、类型和最多 16 个代码位置，不保存原始异常消息、完整路径或调用参数。覆盖 Go 运行时崩溃、Wails 捕获的异常、Vue 错误和未处理的 JavaScript 异常。一个无窗口的 Termigo 子进程负责接收 Go 崩溃信息，正常退出时一起结束。强制结束进程或断电可能没有记录。
+
 ## 开发
 
 前端开发与验收遵循[前端设计规范](docs/frontend-design-standards-zh.md)。组件封装、工作区布局和终端交互的具体做法见 [Termigo 前端实现细则](docs/frontend-implementation-zh.md)。
@@ -208,7 +214,7 @@ HTTP 使用 [CONNECT](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6)
 | `.\build.ps1 build` | 生成 `bin/Termigo.exe` |
 | `.\build.ps1 package` | 测试并输出便携 ZIP、安装程序和更新文件，需要 NSIS 3 |
 
-桌面入口在 `cmd/termigo`，启动时手动组装 `internal/config`、`internal/host`、`internal/session` 和 `internal/update`。前端采用 Vue 3、TypeScript、Reka UI、Tailwind CSS 和 xterm.js。Wails 生成的接口位于 `frontend/bindings`。
+桌面入口在 `cmd/termigo`，启动时手动组装 `internal/config`、`internal/host`、`internal/session`、`internal/update` 和 `internal/crash`。前端采用 Vue 3、TypeScript、Reka UI、Tailwind CSS 和 xterm.js。Wails 生成的接口位于 `frontend/bindings`。
 
 应用图标使用正方形透明母版 `build/icons/master/termigo.png`。替换后运行 `.\build.ps1 icons`，提交母版和生成的 `build/windows/termigo.ico`。ICO 包含 19 个尺寸，供顶栏、托盘和网页标签按需读取。常规构建会自动检查并补齐图标。
 

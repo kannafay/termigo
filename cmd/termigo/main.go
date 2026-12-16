@@ -13,6 +13,7 @@ import (
 
 	"github.com/kannafay/termigo/frontend"
 	"github.com/kannafay/termigo/internal/config"
+	"github.com/kannafay/termigo/internal/crash"
 	"github.com/kannafay/termigo/internal/host"
 	"github.com/kannafay/termigo/internal/session"
 	"github.com/kannafay/termigo/internal/update"
@@ -25,6 +26,7 @@ func main() {
 	// Run a swap helper before reading flags, credentials or WebView data.
 	updater.HandleHelperMode()
 	portable := flag.Bool("portable", update.TakePortable(), "将用户数据保存在程序旁的 data 目录")
+	monitor := flag.Bool("crash-monitor", false, "读取崩溃诊断管道")
 	flag.Parse()
 	if err := waitForPreviousInstance(); err != nil {
 		log.Fatalf("等待 Termigo 退出失败: %v", err)
@@ -38,6 +40,15 @@ func main() {
 	profile, err := config.Resolve(exe, *portable)
 	if err != nil {
 		log.Fatal(err)
+	}
+
+	logs := crash.New(profile.Directory, profile.Version)
+	if *monitor {
+		crash.Monitor(logs, os.Stdin)
+		return
+	}
+	if err := crash.Watch(exe, profile.Portable); err != nil {
+		log.Print("无法启动崩溃日志监视器")
 	}
 
 	hosts := host.New(profile.Directory)
@@ -56,13 +67,17 @@ func main() {
 		Name:        "Termigo",
 		Description: "Termigo SSH Client",
 		LogLevel:    slog.LevelWarn, // Debug RPC traces may contain form arguments.
-		Windows:     application.WindowsOptions{WebviewUserDataPath: filepath.Join(profile.Directory, "WebView2")},
+		PanicHandler: func(details *application.PanicDetails) {
+			crash.Wails(logs, details.StackTrace)
+		},
+		Windows: application.WindowsOptions{WebviewUserDataPath: filepath.Join(profile.Directory, "WebView2")},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(frontend.Assets),
 			Middleware: icons.Middleware,
 		},
 		Services: []application.Service{
 			application.NewService(config.New(profile, chooseBackup)),
+			application.NewService(logs),
 			application.NewService(hosts),
 			application.NewService(sessions),
 		},
@@ -115,6 +130,7 @@ func main() {
 		app.Quit()
 	})
 	if err := app.Run(); err != nil {
+		crash.Startup(logs)
 		log.Fatal(err)
 	}
 	if restarting.Load() && devRunner {

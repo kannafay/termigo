@@ -1,0 +1,139 @@
+// Package crash stores bounded local diagnostics, never raw exception text.
+package crash
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"regexp"
+	"slices"
+	"sync"
+	"time"
+)
+
+const (
+	filename   = "crashes.json"
+	maxReports = 10
+	maxFrames  = 16
+)
+
+type Entry struct {
+	At      int64    `json:"at"`
+	Version string   `json:"version"`
+	Source  string   `json:"source"`
+	Kind    string   `json:"kind"`
+	Frames  []string `json:"frames"`
+}
+
+type Service struct {
+	mu                 sync.Mutex
+	directory, version string
+	lastReport         time.Time
+}
+
+func New(directory, version string) *Service {
+	return &Service{directory: directory, version: version}
+}
+
+var (
+	frame    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}\.(go|js|ts|vue):[0-9]{1,8}(:[0-9]{1,8})?$`)
+	sources  = []string{"vue", "script", "promise", "startup"}
+	kinds    = []string{"Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError", "URIError", "AggregateError"}
+	errRead  = errors.New("无法读取崩溃日志")
+	errClear = errors.New("无法清空崩溃日志")
+)
+
+// Report accepts only prefiltered browser diagnostics. Revalidate on the Go
+// side so the RPC cannot be used as a free-form file writer.
+func (s *Service) Report(source, kind string, frames []string) {
+	if !slices.Contains(sources, source) || !slices.Contains(kinds, kind) || len(frames) > maxFrames {
+		return
+	}
+	for _, f := range frames {
+		if !frame.MatchString(f) {
+			return
+		}
+	}
+	s.record(source, kind, frames)
+}
+
+func (s *Service) record(source, kind string, frames []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	// A single bad render may produce many exceptions in the same tick.
+	if slices.Contains(sources, source) {
+		if now.Sub(s.lastReport) < time.Second {
+			return
+		}
+		s.lastReport = now
+	}
+	root, err := os.OpenRoot(s.directory)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	previous, _ := read(root)
+	entry := Entry{At: now.UnixMilli(), Version: s.version, Source: source, Kind: kind, Frames: frames}
+	entries := append([]Entry{entry}, previous[:min(len(previous), maxReports-1)]...)
+	// Keep a valid prior file if the disk fills or a portable drive is removed.
+	name := ".crashes-" + rand.Text() + ".tmp"
+	out, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+	if err != nil {
+		return
+	}
+	defer root.Remove(name)
+	err = json.NewEncoder(out).Encode(entries)
+	if err == nil {
+		err = out.Sync()
+	}
+	if closeErr := out.Close(); err == nil && closeErr == nil {
+		_ = root.Rename(name, filename)
+	}
+}
+
+func read(root *os.Root) ([]Entry, error) {
+	file, err := root.Open(filename)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errRead
+	}
+	defer file.Close()
+	const limit = 64 << 10
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	var entries []Entry
+	if err != nil || len(data) > limit || json.Unmarshal(data, &entries) != nil || len(entries) > maxReports {
+		return nil, errRead
+	}
+	return entries, nil
+}
+
+func (s *Service) List() ([]Entry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	root, err := os.OpenRoot(s.directory)
+	if err != nil {
+		return nil, errRead
+	}
+	defer root.Close()
+	return read(root)
+}
+
+func (s *Service) Clear() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	root, err := os.OpenRoot(s.directory)
+	if err != nil {
+		return errClear
+	}
+	defer root.Close()
+	if err := root.Remove(filename); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errClear
+	}
+	s.lastReport = time.Time{}
+	return nil
+}
