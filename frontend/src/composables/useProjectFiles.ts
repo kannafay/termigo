@@ -2,6 +2,7 @@ import { computed, effectScope, onScopeDispose, shallowRef } from 'vue'
 import { replaceFile, type Replacement, type Match } from '../editor/projectSearch.ts'
 import { useRemoteText, type TextAPI, type TextTarget } from './useRemoteText.ts'
 
+type Location = Pick<Match, 'line' | 'column' | 'value'>
 export type EditStatus = { dirty: number; saving: boolean }
 export type ProjectFile = ReturnType<typeof createFile>
 export type ProjectFiles = ReturnType<typeof useProjectFiles>
@@ -25,7 +26,7 @@ function createFile(
     id,
     path,
     name,
-    location: shallowRef<Match>(),
+    location: shallowRef<Location>(),
     fullPath: path.replace(/\/$/, '') + '/' + name,
     ...state,
     dispose: () => scope.stop(),
@@ -128,7 +129,7 @@ export function useProjectFiles(
     }
   }
 
-  function open({ path, name, session: id }: TextTarget, location?: Match) {
+  function open({ path, name, session: id }: TextTarget, location?: Location) {
     if (!id || id !== session()) return
     let file = lookup(path, name)
     if (!file) {

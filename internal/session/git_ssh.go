@@ -93,14 +93,17 @@ func (f *fileSession) runGit(ctx context.Context, script, input string) (string,
 	return stdout.String(), nil
 }
 
+func validProjectRoot(root string) bool {
+	return path.IsAbs(root) && path.Clean(root) == root && !strings.ContainsAny(root, "\x00\r\n")
+}
+
 func (s *Service) withGit(
 	ctx context.Context,
 	id string,
 	root string,
 	action func(gitRepo) error,
 ) error {
-	canonical := path.IsAbs(root) && path.Clean(root) == root
-	if !canonical || strings.ContainsAny(root, "\x00\r\n") {
+	if !validProjectRoot(root) {
 		return errors.New("无效的项目路径")
 	}
 	f, ok := s.get(id).(*fileSession)

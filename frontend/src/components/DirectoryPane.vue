@@ -378,11 +378,12 @@ onMounted(() => {
       />
       <div class="directory-main" v-show="!compact || !showTree">
         <ProjectEditor
-          v-if="files && files.tabs.value.length"
+          v-if="files && projectRoot && files.tabs.value.length"
           ref="editor"
+          :root="projectRoot"
+          :session="remote?.id ?? ''"
           :files="files"
           :active="active && (!compact || !showTree)"
-          :offline="offline"
         />
         <DirectoryList
           v-show="!selectedFile && !offline"

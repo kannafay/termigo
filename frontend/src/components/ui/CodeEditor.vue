@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import type { EditorLanguage } from '../../editor/lsp'
 import type { createEditor } from '../../editor/monaco'
 
 const props = withDefaults(
@@ -8,6 +9,7 @@ const props = withDefaults(
     readOnly: boolean
     documentId?: number | null
     location?: { line: number; column: number; value: string }
+    language?: EditorLanguage
     openIds?: readonly number[]
     active?: boolean
   }>(),
@@ -47,6 +49,7 @@ async function open() {
       text.value = value
     })
     select()
+    editor.language(props.language)
     editor.setReadOnly(props.readOnly)
     state.value = 'ready'
     focus()
@@ -58,6 +61,9 @@ async function open() {
 }
 
 watch([() => props.documentId, text], select)
+watch([() => props.documentId, () => props.language], () => editor?.language(props.language), {
+  flush: 'post',
+})
 watch(
   () => props.readOnly,
   (value) => editor?.setReadOnly(value),
@@ -112,6 +118,7 @@ defineExpose({ focus, replace })
   inset: 0 var(--scrollbar-space) var(--scrollbar-space) 8px;
   user-select: text;
 }
+.surface :deep(.monaco-editor .monaco-hover),
 .surface :deep(.monaco-editor .suggest-widget) {
   border-radius: var(--control-radius);
   box-shadow: var(--menu-shadow);

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { Clipboard } from '@wailsio/runtime'
-import { Check, Copy, RefreshCw, Save } from 'lucide-vue-next'
+import { Check, CodeXml, Copy, LoaderCircle, RefreshCw, Save } from 'lucide-vue-next'
+import { Sessions } from '../desktop'
+import { useProjectLanguage } from '../composables/useProjectLanguage'
 import type { ProjectFile, ProjectFiles } from '../composables/useProjectFiles'
 import ProjectFileTabs from './ProjectFileTabs.vue'
 import CodeEditor from './ui/CodeEditor.vue'
@@ -9,7 +11,22 @@ import AppTooltip from './ui/AppTooltip.vue'
 import AppDialog from './ui/AppDialog.vue'
 import { useCoveredByDialog } from './ui/dialogLayer'
 
-const { files, active, offline } = defineProps<{ files: ProjectFiles; active: boolean; offline: boolean }>()
+const { files, active, session, root } = defineProps<{
+  files: ProjectFiles
+  active: boolean
+  session: string
+  root: string
+}>()
+const offline = computed(() => !session)
+const {
+  name: server,
+  language,
+  enabled,
+  busy,
+  label,
+  warning,
+  toggle,
+} = useProjectLanguage(root, () => session, files, Sessions)
 const { tabs, selected: file, select, close } = files
 const covered = useCoveredByDialog()
 const input = useTemplateRef('input')
@@ -116,6 +133,7 @@ defineExpose({ shortcut, focus, replace })
         v-show="ready"
         ref="input"
         :document-id="ready?.id ?? null"
+        :language="language"
         :location="ready?.location.value"
         @revealed="revealed"
         :open-ids="ids"
@@ -134,6 +152,7 @@ defineExpose({ shortcut, focus, replace })
         {{ file.loading.value ? '正在读取…' : offline ? '等待重新连接' : notice }}
       </p>
       <p v-if="ready && notice" class="warning" role="alert">{{ notice }}</p>
+      <p v-else-if="ready && warning" class="warning truncate" role="status">{{ warning }}</p>
       <footer v-if="file">
         <AppTooltip :text="file.fullPath" side="top"
           ><bdi class="truncate">{{ file.fullPath }}</bdi></AppTooltip
@@ -141,6 +160,21 @@ defineExpose({ shortcut, focus, replace })
         <span v-if="ready" class="format"
           >UTF-8{{ ready.source.value?.bom ? ' BOM' : '' }} · {{ ready.source.value?.ending }}</span
         >
+        <AppTooltip
+          v-if="ready && server"
+          :text="label + ' · ' + server + (enabled ? '\n转到定义 (F12)' : '')"
+          side="top"
+        >
+          <button
+            class="icon-btn language"
+            :aria-label="label"
+            :aria-pressed="enabled"
+            :disabled="offline"
+            @click="toggle"
+          >
+            <component :is="busy ? LoaderCircle : CodeXml" :class="{ 'animate-spin': busy }" :size="16" />
+          </button>
+        </AppTooltip>
         <AppTooltip v-if="ready" :text="copied === file ? '已复制' : '复制全文'" side="top">
           <button class="icon-btn" aria-label="复制全文" @click="copy(file)">
             <component :is="copied === file ? Check : Copy" :size="15" />
@@ -245,6 +279,7 @@ footer bdi {
   white-space: nowrap;
   margin-inline: 6px;
 }
+.language[aria-pressed='true'],
 .save:enabled {
   color: var(--accent);
 }

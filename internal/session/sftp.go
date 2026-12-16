@@ -21,17 +21,22 @@ type fileSession struct {
 	client    *sftp.Client
 	done      chan struct{}
 
-	mu      sync.Mutex
-	cancel  context.CancelFunc
-	closing bool
-	task    string
-	meter   *files.Meter
+	mu        sync.Mutex
+	cancel    context.CancelFunc
+	closing   bool
+	task      string
+	meter     *files.Meter
+	languages map[string]*languagePipe
 }
 
 // Let a cancelled transfer discard its staging files before closing SSH.
 func (f *fileSession) stop() {
 	f.mu.Lock()
 	f.closing = true
+	for _, pipe := range f.languages {
+		pipe.cancel()
+	}
+	f.languages = nil
 	cancel := f.cancel
 	f.mu.Unlock()
 	if cancel != nil {
