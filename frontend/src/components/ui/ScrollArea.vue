@@ -6,6 +6,7 @@ import { createScrollbar } from '../../scrollbar'
 const props = defineProps<{ fade?: boolean; padding?: string }>()
 const host = useTemplateRef('host')
 const viewport = useTemplateRef('viewport')
+defineExpose({ viewport })
 const content = useTemplateRef('content')
 let instance: ReturnType<typeof createScrollbar> | undefined
 

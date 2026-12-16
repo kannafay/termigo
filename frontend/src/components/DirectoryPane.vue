@@ -1,0 +1,249 @@
+<script setup lang="ts">
+import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  FolderOpen,
+  HardDrive,
+  House,
+  Monitor,
+  RefreshCw,
+  Server,
+  X,
+} from 'lucide-vue-next'
+import { Sessions, type Entry, type Host } from '../desktop'
+import { childPath, useDirectory } from '../composables/useDirectory'
+import { formatTarget } from '../composables/useHosts'
+import AppTooltip from './ui/AppTooltip.vue'
+import DirectoryList from './DirectoryList.vue'
+
+const { remote, initialPath = '' } = defineProps<{
+  remote?: { host: Host; id: string }
+  initialPath?: string
+}>()
+const emit = defineEmits<{ navigate: [path: string] }>()
+const label = computed(() => (remote ? '远程' : '本地'))
+const input = useTemplateRef('input')
+const address = shallowRef(initialPath)
+const { current, loading, error, canBack, canForward, navigate, back, forward, up, refresh, retry } =
+  useDirectory((path) => (remote ? Sessions.RemoteDirectory(remote.id, path) : Sessions.LocalDirectory(path)))
+
+const controls = computed(() => [
+  { icon: ArrowLeft, text: '后退', run: back, disabled: !canBack.value },
+  { icon: ArrowRight, text: '前进', run: forward, disabled: !canForward.value },
+  { icon: ArrowUp, text: '上一级', run: up, disabled: !current.value?.parent },
+  ...(!remote
+    ? [
+        {
+          icon: HardDrive,
+          text: '此电脑',
+          run: () => navigate('此电脑'),
+          disabled: current.value?.path === '此电脑',
+        },
+      ]
+    : []),
+  { icon: House, text: '主目录', run: () => navigate('') },
+  { icon: RefreshCw, text: '刷新', run: refresh, disabled: loading.value },
+])
+
+function open(entry: Entry) {
+  if (current.value) void navigate(childPath(current.value.path, entry, !!remote))
+}
+function reset() {
+  address.value = current.value?.path ?? ''
+  if (current.value) error.value = ''
+}
+function submit() {
+  if (!address.value) return reset()
+  void navigate(address.value)
+}
+function focusAddress() {
+  input.value?.focus()
+  input.value?.select()
+}
+
+watch(current, (dir) => {
+  if (!dir) return
+  address.value = dir.path
+  emit('navigate', dir.path)
+})
+onMounted(() => void navigate(initialPath))
+</script>
+
+<template>
+  <section
+    class="directory"
+    :aria-label="label + '目录'"
+    :aria-busy="loading"
+    @keydown.alt.left.exact.prevent="back"
+    @keydown.alt.right.exact.prevent="forward"
+    @keydown.alt.up.exact.prevent="up"
+    @keydown.f5.prevent="!loading && refresh()"
+    @keydown.ctrl.l.exact.prevent="focusAddress"
+  >
+    <div class="toolbar">
+      <AppTooltip
+        :text="remote ? remote.host.name + '\n' + formatTarget(remote.host) : '本地'"
+        :disabled="!remote"
+      >
+        <h2>
+          <component :is="remote ? Server : Monitor" />
+          <span class="truncate">{{ remote?.host.name ?? '本地' }}</span>
+        </h2>
+      </AppTooltip>
+      <AppTooltip v-for="control in controls" :key="control.text" :text="control.text">
+        <button
+          class="icon-btn"
+          :aria-label="label + control.text"
+          :disabled="control.disabled"
+          @click="control.run()"
+        >
+          <component :is="control.icon" :class="{ spinning: loading && control.icon === RefreshCw }" />
+        </button>
+      </AppTooltip>
+    </div>
+    <form class="form path" @submit.prevent="submit">
+      <FolderOpen />
+      <input
+        ref="input"
+        v-model="address"
+        :aria-label="label + '路径'"
+        autocomplete="off"
+        spellcheck="false"
+        :placeholder="loading ? '正在读取…' : '输入目录路径'"
+        @focus="input?.select()"
+        @keydown.esc.prevent="reset"
+      />
+      <AppTooltip v-if="address && address !== current?.path" text="前往目录">
+        <button class="icon-btn" type="submit" :aria-label="'前往' + label + '目录'"><ArrowRight /></button>
+      </AppTooltip>
+    </form>
+    <div v-if="error" class="failure" role="alert">
+      <p class="warning">{{ error }}</p>
+      <button class="link" @click="retry">重试</button>
+      <AppTooltip v-if="current" text="收起提示">
+        <button class="icon-btn" aria-label="收起提示" @click="reset"><X /></button>
+      </AppTooltip>
+    </div>
+    <DirectoryList v-if="current" :directory="current" :label="label" :loading="loading" @open="open" />
+    <p v-else-if="loading" class="loading" role="status">正在读取…</p>
+  </section>
+</template>
+
+<style scoped>
+.directory {
+  container-type: size;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: 14px;
+  position: relative;
+}
+.toolbar,
+.toolbar h2,
+.failure {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.toolbar,
+.path,
+.failure {
+  flex: none;
+  margin-inline: 14px;
+}
+.toolbar h2 {
+  margin-right: auto;
+  padding-right: 8px;
+  font-weight: 600;
+  gap: 8px;
+}
+h2 svg {
+  color: var(--accent);
+}
+.path {
+  position: relative;
+  margin-block: 10px;
+}
+.path input {
+  background: var(--quick);
+  border-color: var(--search-border);
+  font-size: 13px;
+  padding-inline: 36px;
+  text-overflow: ellipsis;
+}
+.path input:focus {
+  text-overflow: clip;
+  border-color: var(--accent);
+}
+.path > svg {
+  pointer-events: none;
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  color: var(--muted);
+}
+.path:focus-within > svg,
+.path button {
+  color: var(--accent);
+}
+.path button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.failure {
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.failure p {
+  margin-right: auto;
+}
+.failure button {
+  flex: none;
+}
+.loading {
+  position: absolute;
+  bottom: 0;
+  right: 14px;
+  padding: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  background: var(--canvas);
+}
+@container (width < 284px) {
+  .toolbar {
+    margin-inline: 10px;
+  }
+  .toolbar h2 {
+    gap: 4px;
+    padding-right: 2px;
+  }
+}
+@container (width < 488px) and (height < 600px) {
+  .directory {
+    padding-top: 5px;
+  }
+}
+@container (height < 300px) {
+  .path {
+    margin-block: 4px;
+  }
+  .failure {
+    margin-bottom: 2px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spinning {
+    animation: spin 900ms linear infinite;
+  }
+  @keyframes spin {
+    to {
+      rotate: 1turn;
+    }
+  }
+}
+</style>

@@ -29,7 +29,8 @@ import { Config, message, type CredentialEdit, type Host, type Profile } from '.
 
 type Modal = 'editor' | 'group' | 'delete' | 'settings' | 'recent'
 const TerminalWorkspace = defineAsyncComponent(() => import('./components/TerminalWorkspace.vue'))
-const { active, tabs, workspaces, open, close, duplicate, move } = useTabs()
+const SftpWorkspace = defineAsyncComponent(() => import('./components/SftpWorkspace.vue'))
+const { active, tabs, workspaces, open, files, setTarget, close, duplicate, move } = useTabs()
 const { hosts, load, save, remove, groups, createGroup, removeEmptyGroup, busy, error, loadError } =
   useHosts()
 const home = useTemplateRef('home')
@@ -183,6 +184,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
       @select="selectTab"
       @local="open(null)"
       @duplicate="duplicate"
+      @files="files"
       @move="move"
       @close="close"
       @toggle="sidebar = !sidebar"
@@ -198,6 +200,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
         :mode="mode"
         :error="loadError || (!modal ? error : '')"
         @connect="open"
+        @files="files"
         @create="show('editor', $event)"
         @create-group="show('group')"
         @remove-empty-group="forgetGroup"
@@ -223,23 +226,32 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts, true))
           v-show="!active"
           ref="home"
           @connect="open"
+          @files="files"
           @local="open(null)"
           @recent="show('recent')"
           @create="show('editor', $event)"
         />
-        <TerminalWorkspace
-          v-for="tab in workspaces"
-          ref="panes"
-          :layout="tab.layout"
-          :key="tab.key"
-          :host="tab.host"
-          :skip-forwards="tab.skipForwards"
-          :auto-reconnect="autoReconnect"
-          :size="fontSize"
-          :active="active === tab.key"
-          @connected="recent.record"
-          @close="close(tab.key)"
-        />
+        <template v-for="tab in workspaces" :key="tab.key">
+          <SftpWorkspace
+            v-if="tab.kind === 'sftp'"
+            :host="tab.host"
+            :hosts="hosts ?? []"
+            :active="active === tab.key"
+            @choose="setTarget(tab.key, $event)"
+          />
+          <TerminalWorkspace
+            v-else
+            ref="panes"
+            :layout="tab.layout"
+            :host="tab.host"
+            :skip-forwards="tab.skipForwards"
+            :auto-reconnect="autoReconnect"
+            :size="fontSize"
+            :active="active === tab.key"
+            @connected="recent.record"
+            @close="close(tab.key)"
+          />
+        </template>
       </main>
     </div>
   </div>

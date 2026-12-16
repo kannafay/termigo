@@ -1,5 +1,15 @@
 import { shallowRef } from 'vue'
-import { ArrowRightToLine, Columns2, CopyPlus, FoldHorizontal, ListX, Rows2, X } from 'lucide-vue-next'
+import {
+  ArrowRightToLine,
+  Columns2,
+  CopyPlus,
+  FolderOpen,
+  FoldHorizontal,
+  ListX,
+  Rows2,
+  X,
+} from 'lucide-vue-next'
+import type { Host } from '../desktop'
 import type { Tab } from './useTabs'
 import type { Axis, PaneLayout } from '../terminal/layout'
 
@@ -25,13 +35,16 @@ export function useTabActions(
   close: (keys: number | number[]) => void,
   select: (key: number) => void,
   duplicate: (key: number) => void,
+  files: (host: Host) => void,
 ) {
   const confirming = shallowRef(false)
   const request = shallowRef({ title: '', description: '', keys: [] as number[] })
 
   function actions(key: number, label: string, index: number) {
-    const layout = tabs()[index]?.layout
-    if (!layout) return []
+    const tab = tabs()[index]
+    if (!tab) return []
+    const { host } = tab
+    const layout = tab.kind === 'terminal' ? tab.layout : undefined
     const prepare = (scope: Scope) => {
       const current = tabs()
       const target = current.findIndex((tab) => tab.key === key)
@@ -42,7 +55,8 @@ export function useTabActions(
         .map((tab) => tab.key)
       if (!keys.length) return
       const total = current.reduce(
-        (n, tab) => n + (keys.includes(tab.key) ? tab.layout.geometry.panes.length : 0),
+        (n, tab) =>
+          n + (keys.includes(tab.key) ? (tab.kind === 'sftp' ? 1 : tab.layout.geometry.panes.length) : 0),
         0,
       )
       const descriptions = {
@@ -56,7 +70,8 @@ export function useTabActions(
 
     return [
       { label: '复制会话', icon: CopyPlus, run: () => duplicate(key) },
-      ...splitActions(layout, layout.current, () => select(key)),
+      ...(host && layout ? [{ label: '打开 SFTP', icon: FolderOpen, run: () => files(host) }] : []),
+      ...(layout ? splitActions(layout, layout.current, () => select(key)) : []),
       { label: '关闭', icon: X, separatorBefore: true, run: () => close(key) },
       {
         label: titles.others,

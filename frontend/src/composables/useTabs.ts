@@ -6,8 +6,10 @@ export type Tab = {
   key: number
   host: Host | null
   title: string
-  layout: PaneLayout
-  skipForwards: boolean
+} & ({ kind: 'terminal'; layout: PaneLayout; skipForwards: boolean } | { kind: 'sftp' })
+
+function fileTitle(host: Host | null) {
+  return host ? 'SFTP · ' + host.name : 'SFTP'
 }
 
 export function useTabs() {
@@ -17,29 +19,42 @@ export function useTabs() {
   // Moving a focused textarea in the DOM blurs it. Only reorder the header.
   const workspaces = computed(() => [...tabs.value].sort((a, b) => a.key - b.key))
 
-  function insert(host: Host | null, index: number, skipForwards: boolean) {
-    const key = next++
-    const tab = {
-      key,
-      host,
-      title: host?.name || 'PowerShell',
-      layout: createPaneLayout(),
-      skipForwards,
-    }
+  function insert(tab: Tab, index: number) {
     const updated = [...tabs.value]
     updated.splice(index, 0, tab)
     tabs.value = updated
-    active.value = key
+    active.value = tab.key
   }
 
-  function open(host: Host | null) {
-    insert(host, tabs.value.length, false)
+  function open(host: Host | null, index = tabs.value.length, skipForwards = false) {
+    insert(
+      {
+        key: next++,
+        kind: 'terminal',
+        host,
+        title: host?.name || 'PowerShell',
+        layout: createPaneLayout(),
+        skipForwards,
+      },
+      index,
+    )
+  }
+
+  function files(host: Host | null, index = tabs.value.length) {
+    insert({ key: next++, kind: 'sftp', host, title: fileTitle(host) }, index)
+  }
+
+  function setTarget(key: number, host: Host | null) {
+    tabs.value = tabs.value.map((tab) =>
+      tab.key === key && tab.kind === 'sftp' ? { ...tab, host, title: fileTitle(host) } : tab,
+    )
   }
 
   function duplicate(key: number) {
     const index = tabs.value.findIndex((tab) => tab.key === key)
     const tab = tabs.value[index]
-    if (tab) insert(tab.host, index + 1, true)
+    if (tab?.kind === 'sftp') files(tab.host, index + 1)
+    else if (tab) open(tab.host, index + 1, true)
   }
 
   function move(key: number, index: number) {
@@ -64,5 +79,5 @@ export function useTabs() {
     tabs.value = remaining
   }
 
-  return { active, tabs, workspaces, open, close, duplicate, move }
+  return { active, tabs, workspaces, open, files, setTarget, close, duplicate, move }
 }

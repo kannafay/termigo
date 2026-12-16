@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { FolderInput, Pencil, Server, Star, Trash2 } from 'lucide-vue-next'
+import { FolderInput, FolderOpen, Pencil, Server, Star, Trash2 } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import type { Host } from '../desktop'
 import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
 const { host } = defineProps<{ host: Host; selected: boolean; inFavorites: boolean }>()
-const emit = defineEmits<{ connect: []; edit: []; move: []; favorite: []; remove: [] }>()
+const emit = defineEmits<{ connect: []; files: []; edit: []; move: []; favorite: []; remove: [] }>()
 const actions = computed(() => [
-  { label: '编辑主机', icon: Pencil, run: () => emit('edit') },
+  { label: '打开 SFTP', icon: FolderOpen, run: () => emit('files') },
+  { label: '编辑主机', icon: Pencil, separatorBefore: true, run: () => emit('edit') },
   { label: '移动到分组', icon: FolderInput, run: () => emit('move') },
   { label: host.favorite ? '取消收藏' : '收藏主机', icon: Star, run: () => emit('favorite') },
   { label: '删除主机', icon: Trash2, danger: true, separatorBefore: true, run: () => emit('remove') },

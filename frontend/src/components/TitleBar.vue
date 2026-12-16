@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { Events, System, Window } from '@wailsio/runtime'
-import { Copy, House, Minus, PanelLeft, Plus, Square, SquareTerminal, Terminal, X } from 'lucide-vue-next'
+import { Copy, FolderOpen, House, Minus, PanelLeft, Plus, Square, SquareTerminal, Terminal, X } from 'lucide-vue-next'
+import type { Host } from '../desktop'
 import type { Tab } from '../composables/useTabs'
 import { useTabActions } from '../composables/useTabActions'
 import { useTabDrag } from '../composables/useTabDrag'
@@ -17,6 +18,7 @@ const emit = defineEmits<{
   close: [keys: number | number[]]
   move: [key: number, index: number]
   duplicate: [key: number]
+  files: [host: Host]
   local: []
   toggle: []
 }>()
@@ -25,6 +27,7 @@ const { actions, confirming, request, confirmClose } = useTabActions(
   closeFromMenu,
   (key) => emit('select', key),
   (key) => emit('duplicate', key),
+  (host) => emit('files', host),
 )
 const brand = useTemplateRef('brand')
 const folding = shallowRef(false)
@@ -56,14 +59,15 @@ const labels = computed(() => {
     if (names.has(title)) duplicates.add(title)
     names.add(title)
   }
-  return props.tabs.map(({ key, host, title }) => {
+  return props.tabs.map(({ key, host, title, kind }) => {
+    const icon = kind === 'sftp' ? FolderOpen : host ? SquareTerminal : Terminal
     const duplicate = duplicates.has(title)
     if (!host) {
-      return { key, host, label: title, duplicate, detail: duplicate ? `${title} ${key}` : title }
+      return { key, host, icon, label: title, duplicate, detail: duplicate ? `${title} ${key}` : title }
     }
     const target = formatTarget(host)
     const label = duplicate ? `${key} · ${target}` : title
-    return { key, host, label, detail: `${title} · ${target}`, tooltip: `${title}\n${target}` }
+    return { key, host, icon, label, detail: `${title} · ${target}`, tooltip: `${title}\n${target}` }
   })
 })
 // Wails serves these URLs directly from the Windows icon group.
@@ -209,7 +213,7 @@ watch(labels, measureSessions, { flush: 'post' })
                       @keydown.ctrl.shift.left.exact.prevent="moveByKey($event, tab.key, index - 1)"
                       @keydown.ctrl.shift.right.exact.prevent="moveByKey($event, tab.key, index + 1)"
                     >
-                      <component :is="tab.host ? SquareTerminal : Terminal" />
+                      <component :is="tab.icon" />
                       <span class="truncate">
                         {{ tab.label }}
                         <span v-if="!tab.host" class="tab-number" :aria-hidden="!tab.duplicate">

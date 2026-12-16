@@ -1,4 +1,4 @@
-// Package session connects each terminal pane to its own pseudo-terminal.
+// Package session manages terminal and SFTP connections.
 package session
 
 import (
@@ -21,12 +21,14 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
+type connection interface{ stop() }
+
 type Service struct {
 	mu        sync.Mutex
 	trustMu   sync.Mutex
 	book      *host.Service
 	directory string
-	tabs      map[string]*terminal
+	tabs      map[string]connection
 	pending   map[string]context.CancelFunc
 	stopped   bool
 }
@@ -34,7 +36,7 @@ type Service struct {
 func New(book *host.Service, directory string) *Service {
 	return &Service{
 		book: book, directory: directory,
-		tabs: make(map[string]*terminal), pending: make(map[string]context.CancelFunc),
+		tabs: make(map[string]connection), pending: make(map[string]context.CancelFunc),
 	}
 }
 
@@ -123,6 +125,7 @@ func (s *Service) command(target *host.Host, localPort int) (string, []string, e
 }
 
 type Login struct {
+	Secret        string     `json:"secret,omitempty"`
 	SkipForwards  bool       `json:"skipForwards,omitempty"`
 	Confirmed     string     `json:"confirmed,omitempty"`
 	ProxyPassword string     `json:"proxyPassword,omitempty"`
@@ -141,6 +144,15 @@ type OpenResult struct {
 
 // Open starts a local shell or SSH session. Pending prompts have no live socket.
 func (s *Service) Open(ctx context.Context, target *host.Host, cols, rows int, login Login) (OpenResult, error) {
+	return s.open(ctx, target, login, func(ctx context.Context, h, jump *host.Host, login Login) (connection, error) {
+		return s.connect(ctx, h, jump, cols, rows, login)
+	})
+}
+
+type connectFunc func(context.Context, *host.Host, *host.Host, Login) (connection, error)
+
+// Both session types share route validation, login challenges and cancellation.
+func (s *Service) open(ctx context.Context, target *host.Host, login Login, connect connectFunc) (OpenResult, error) {
 	h, err := s.resolve(target)
 	if err != nil {
 		return OpenResult{}, err
@@ -188,7 +200,7 @@ func (s *Service) Open(ctx context.Context, target *host.Host, cols, rows int, l
 		delete(s.pending, id)
 		s.mu.Unlock()
 	}()
-	t, err := s.connect(ctx, h, jump, cols, rows, login)
+	t, err := connect(ctx, h, jump, login)
 	if err != nil {
 		var challenge *unknownHost
 		var offline *dialFailure
@@ -201,7 +213,9 @@ func (s *Service) Open(ctx context.Context, target *host.Host, cols, rows int, l
 				step = "trustJump"
 			}
 			return OpenResult{Step: step, Jump: jump, Fingerprint: challenge.fingerprint}, nil
-		case errors.Is(err, errJumpLogin), errors.Is(err, host.ErrPassphrase):
+		case errors.Is(err, errFileLogin):
+			return OpenResult{Step: "sftp", Jump: jump}, nil
+		case errors.Is(err, errPasswordRequired), errors.Is(err, host.ErrPassphrase):
 			return OpenResult{Step: "jump", Jump: jump}, nil
 		case errors.Is(err, host.ErrLocked):
 			return OpenResult{Step: "unlock", Jump: jump}, nil
@@ -246,7 +260,7 @@ func (s *Service) openNative(h *host.Host, cols, rows, localPort int) (*terminal
 	return term, nil
 }
 
-func (s *Service) get(id string) *terminal {
+func (s *Service) get(id string) connection {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.tabs[id]
@@ -259,7 +273,7 @@ type ReadResult struct {
 
 // An empty chunk is EOF. Only a lost, authenticated SSH transport permits retry.
 func (s *Service) Read(ctx context.Context, id string) (ReadResult, error) {
-	t := s.get(id)
+	t, _ := s.get(id).(*terminal)
 	if t == nil {
 		return ReadResult{}, nil
 	}
@@ -273,7 +287,7 @@ func (s *Service) Read(ctx context.Context, id string) (ReadResult, error) {
 }
 
 func (s *Service) Write(id, input string) error {
-	t := s.get(id)
+	t, _ := s.get(id).(*terminal)
 	if t == nil {
 		return errors.New("会话已关闭")
 	}
@@ -282,7 +296,7 @@ func (s *Service) Write(id, input string) error {
 }
 
 func (s *Service) Resize(id string, cols, rows int) error {
-	t := s.get(id)
+	t, _ := s.get(id).(*terminal)
 	if t == nil {
 		return nil
 	}
@@ -312,7 +326,7 @@ func (s *Service) Shutdown() {
 		cancel()
 	}
 	tabs := s.tabs
-	s.tabs = make(map[string]*terminal)
+	s.tabs = make(map[string]connection)
 	s.mu.Unlock()
 	for _, t := range tabs {
 		t.stop()

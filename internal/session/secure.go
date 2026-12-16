@@ -107,8 +107,8 @@ func (s *Service) sshClient(ctx context.Context, conn net.Conn, h host.Host, con
 			return nil, host.ErrLocked
 		case errors.Is(err, host.ErrInvalidCredential):
 			return nil, host.ErrInvalidCredential
-		case errors.Is(err, errJumpLogin):
-			return nil, errJumpLogin
+		case errors.Is(err, errPasswordRequired):
+			return nil, errPasswordRequired
 		case errors.Is(err, host.ErrPassphrase):
 			return nil, host.ErrPassphrase
 		}

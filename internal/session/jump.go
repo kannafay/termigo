@@ -11,7 +11,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-var errJumpLogin = errors.New("请输入跳板机密码")
+var errPasswordRequired = errors.New("请输入 SSH 密码")
 
 // A response to a prompt is valid only for the same saved jump host.
 func (s *Service) resolveJump(target *host.Host, login Login) (*host.Host, error) {
@@ -31,7 +31,7 @@ func (s *Service) resolveJump(target *host.Host, login Login) (*host.Host, error
 	return &jump, nil
 }
 
-func (s *Service) jumpAuth(h host.Host, password string) ssh.AuthMethod {
+func (s *Service) authentication(h host.Host, password string) ssh.AuthMethod {
 	switch {
 	case h.HasSecret:
 		return host.Authentication(s.book, h)
@@ -40,7 +40,7 @@ func (s *Service) jumpAuth(h host.Host, password string) ssh.AuthMethod {
 	default:
 		return ssh.PasswordCallback(func() (string, error) {
 			if password == "" {
-				return "", errJumpLogin
+				return "", errPasswordRequired
 			}
 			return password, nil
 		})
@@ -64,7 +64,7 @@ func (s *Service) dialRoute(ctx context.Context, target host.Host, jump *host.Ho
 	if err != nil {
 		return nil, fmt.Errorf("跳板机连接失败：%w", err)
 	}
-	client, err := s.sshClient(ctx, c, *jump, login.JumpConfirmed, s.jumpAuth(*jump, login.JumpSecret))
+	client, err := s.sshClient(ctx, c, *jump, login.JumpConfirmed, s.authentication(*jump, login.JumpSecret))
 	if err != nil {
 		var challenge *unknownHost
 		if errors.As(err, &challenge) {

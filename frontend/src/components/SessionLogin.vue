@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId, useTemplateRef } from 'vue'
-import { Fingerprint, Network } from 'lucide-vue-next'
+import { Fingerprint, FolderOpen, Network } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import type { Host, Login, OpenResult } from '../desktop'
 import AppDialog from './ui/AppDialog.vue'
@@ -13,10 +13,13 @@ const missing = shallowRef(false)
 const errorId = useId()
 const proxy = computed(() => (prompt.jump ?? host).proxy)
 const jumpLogin = computed(() => prompt.step === 'jump')
+const fileLogin = computed(() => prompt.step === 'sftp')
 const trustJump = computed(() => prompt.step === 'trustJump')
-const secretLabel = computed(() =>
-  jumpLogin.value ? (prompt.jump?.auth === 'key' ? '私钥口令' : '跳板机密码') : '代理密码',
-)
+const secretLabel = computed(() => {
+  if (fileLogin.value) return host.auth === 'key' ? '私钥口令' : 'SSH 密码'
+  if (jumpLogin.value) return prompt.jump?.auth === 'key' ? '私钥口令' : '跳板机密码'
+  return '代理密码'
+})
 const endpoint = computed(() => {
   if (prompt.step === 'proxy' && proxy.value)
     return proxy.value.type.toUpperCase() + ' · ' + formatTarget(proxy.value)
@@ -29,10 +32,8 @@ function submitPassword() {
     return
   }
   missing.value = false
-  emit(
-    'submit',
-    jumpLogin.value ? { jumpSecret: password.value.value } : { proxyPassword: password.value.value },
-  )
+  const field = fileLogin.value ? 'secret' : jumpLogin.value ? 'jumpSecret' : 'proxyPassword'
+  emit('submit', { [field]: password.value.value })
 }
 function confirm() {
   emit('submit', trustJump.value ? { jumpConfirmed: prompt.fingerprint } : { confirmed: prompt.fingerprint })
@@ -42,10 +43,10 @@ function confirm() {
 <template>
   <VaultDialog v-if="prompt.step === 'unlock'" @unlocked="emit('submit', {})" @close="emit('close')" />
   <AppDialog
-    v-else-if="prompt.step === 'proxy' || jumpLogin"
+    v-else-if="prompt.step === 'proxy' || jumpLogin || fileLogin"
     open
-    :icon="Network"
-    :title="jumpLogin ? '跳板机认证' : '代理认证'"
+    :icon="fileLogin ? FolderOpen : Network"
+    :title="fileLogin ? 'SFTP 认证' : jumpLogin ? '跳板机认证' : '代理认证'"
     :description="endpoint"
     @close="emit('close')"
   >

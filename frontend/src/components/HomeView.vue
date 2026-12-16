@@ -1,22 +1,30 @@
 <script setup lang="ts">
 import { shallowRef, useId, useTemplateRef } from 'vue'
-import { ArrowRight, History, Plus, SquareTerminal, Terminal } from 'lucide-vue-next'
+import { ArrowRight, FolderOpen, History, Plus, SquareTerminal, Terminal } from 'lucide-vue-next'
 import { message, type Host } from '../desktop'
 import { parseTarget } from '../composables/useHosts'
 import AppTooltip from './ui/AppTooltip.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
-const emit = defineEmits<{ connect: [target: Host]; create: [prefill?: Host]; local: []; recent: [] }>()
+const emit = defineEmits<{
+  connect: [target: Host]
+  files: [target: Host | null]
+  create: [prefill?: Host]
+  local: []
+  recent: []
+}>()
 const quick = useTemplateRef('quick')
 const target = shallowRef('')
 const error = shallowRef('')
 const errorId = useId()
 
-function connect() {
-  if (!target.value.trim()) return quick.value?.focus()
+function connect(files = false) {
+  if (!target.value.trim()) return files ? emit('files', null) : quick.value?.focus()
   error.value = ''
   try {
-    emit('connect', parseTarget(target.value))
+    const host = parseTarget(target.value)
+    if (files) emit('files', host)
+    else emit('connect', host)
   } catch (e) {
     error.value = message(e)
     quick.value?.focus()
@@ -63,7 +71,7 @@ defineExpose({ focus: () => quick.value?.focus(), create })
         </div>
         <h1>快速连接</h1>
       </div>
-      <form class="quick input-group" :class="{ invalid: error }" @submit.prevent="connect">
+      <form class="quick input-group" :class="{ invalid: error }" @submit.prevent="connect()">
         <label @pointerdown.left.self.prevent="quick?.focus()">
           <Terminal class="prompt" :size="21" />
           <input
@@ -101,6 +109,10 @@ defineExpose({ focus: () => quick.value?.focus(), create })
           <SquareTerminal />
           本地终端
           <kbd>Ctrl T</kbd>
+        </button>
+        <button class="text-action" @click="connect(true)">
+          <FolderOpen />
+          SFTP
         </button>
       </div>
     </section>
@@ -242,6 +254,11 @@ h1 {
 }
 .shortcuts kbd {
   font-size: 11px;
+}
+@container (max-width: 550px) {
+  .shortcuts kbd {
+    display: none;
+  }
 }
 @container (max-width: 400px) {
   .quick kbd {

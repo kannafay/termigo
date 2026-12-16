@@ -147,8 +147,8 @@ func importIdentity(path, passphrase string) ([]byte, string, error) {
 	return pem.EncodeToMemory(block), ssh.FingerprintSHA256(signer.PublicKey()), nil
 }
 
-// FileAuthentication reads a referenced key only when the jump host offers
-// public-key authentication and its host key has already been verified.
+// FileAuthentication reads a referenced key only when the verified server offers
+// public-key authentication.
 func FileAuthentication(h Host, passphrase string) ssh.AuthMethod {
 	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
 		key, err := readIdentity(h.IdentityFile, passphrase)
