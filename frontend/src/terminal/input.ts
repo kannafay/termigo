@@ -31,6 +31,27 @@ export function bindTerminalInput(
     queue = queue.then(() => clipboard.SetText(selection)).catch(() => warn('无法复制到剪贴板'))
   }
 
+  function selectAll() {
+    const buffer = terminal.buffer.active
+    const cols = terminal.cols
+    let first = 0
+    while (first < buffer.length && !buffer.getLine(first)?.translateToString(true, 0, cols).trim()) first++
+    // xterm.selectAll includes the unused screen. Count terminal cells so a
+    // trailing wide glyph or combining sequence is selected in full.
+    for (let row = buffer.length - 1; row >= first; row--) {
+      const line = buffer.getLine(row)
+      if (!line?.translateToString(true, 0, cols).trim()) continue
+      for (let col = Math.min(line.length, cols) - 1; col >= 0; col--) {
+        const cell = line.getCell(col)
+        if (cell?.getChars().trim()) {
+          terminal.select(0, first, (row - first) * cols + Math.min(cols, col + cell.getWidth()))
+          return
+        }
+      }
+    }
+    terminal.clearSelection()
+  }
+
   function paste(value?: string) {
     const key = session()
     if (!key) return
@@ -64,7 +85,7 @@ export function bindTerminalInput(
     } else if ((ctrl && code === 'KeyV') || (!ctrl && shift && code === 'Insert')) {
       action = paste
     } else if (ctrl && shift && code === 'KeyA') {
-      action = () => terminal.selectAll()
+      action = selectAll
     } else if (ctrl && shift && code === 'KeyF') {
       action = search
     } else {
@@ -74,5 +95,5 @@ export function bindTerminalInput(
     if (!event.repeat) action()
     return false
   })
-  return { copy, paste }
+  return { copy, paste, selectAll }
 }

@@ -161,8 +161,8 @@ function select(item: Action) {
   --item-highlight: var(--danger-soft);
   color: var(--error);
 }
-/* A system-tray click is outside the WebView, so it can retain keyboard modality. */
-.standalone .menu-item:hover {
+/* The terminal textarea and tray can retain :focus-visible during pointer use. */
+.menu-item:hover {
   outline: none;
 }
 </style>

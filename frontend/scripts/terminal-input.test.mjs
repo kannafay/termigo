@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { bindTerminalInput } from '../src/terminal/input.ts'
 
-function pane() {
+function pane(output = []) {
   const state = { id: 'first', selection: '', searches: 0, writes: [], copies: [] }
   const read = Promise.withResolvers()
   const textarea = { ownerDocument: {} }
@@ -12,6 +12,25 @@ function pane() {
   const actions = bindTerminalInput(
     {
       textarea,
+      cols: 8,
+      buffer: {
+        active: {
+          length: output.length,
+          getLine(index) {
+            const cells = output[index]
+            return {
+              length: cells.length,
+              translateToString: () => cells.join(''),
+              getCell: (col) => ({
+                getChars: () => cells[col],
+                getWidth: () => (cells[col] === '界' ? 2 : 1),
+              }),
+            }
+          },
+        },
+      },
+      select: (...range) => (state.range = range),
+      clearSelection: () => (state.range = null),
       onData: (handler) => (data = handler),
       attachCustomKeyEventHandler: (handler) => (keydown = handler),
       getSelection: () => state.selection,
@@ -31,6 +50,18 @@ function pane() {
   }
   return { state, press, actions, data, read, textarea }
 }
+
+test('select all keeps scrollback and inner blank lines, excluding unused rows and trailing cells', () => {
+  const { state, press, actions } = pane([[], [' ', 'a'], [], ['é', '界', '', ' '], [' '], []])
+  assert.equal(press('KeyA', { shiftKey: true }), false)
+  assert.deepEqual(state.range, [0, 1, 19])
+  state.range = null
+  actions.selectAll()
+  assert.deepEqual(state.range, [0, 1, 19])
+  const empty = pane([[], [' ']])
+  empty.actions.selectAll()
+  assert.equal(empty.state.range, null)
+})
 
 test('terminal shortcuts preserve Ctrl+F and Ctrl+C without a selection', async () => {
   const { state, press, actions } = pane()

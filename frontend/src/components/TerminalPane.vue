@@ -124,7 +124,7 @@ function actions(): Action[] {
   return [
     { label: '复制', icon: Copy, shortcut: 'Ctrl+C', disabled: !hasSelection.value, run: input.copy },
     { label: '粘贴', icon: ClipboardPaste, shortcut: 'Ctrl+V', disabled: !id.value, run: input.paste },
-    { label: '全选', icon: SquareDashed, shortcut: 'Ctrl+Shift+A', run: () => terminal.selectAll() },
+    { label: '全选', icon: SquareDashed, shortcut: 'Ctrl+Shift+A', run: input.selectAll },
     { label: '搜索终端', icon: Search, shortcut: 'Ctrl+Shift+F', separatorBefore: true, run: search },
     { label: '命令片段', icon: SquareTerminal, disabled: !id.value, run: openSnippets },
     ...props.paneActions().map((action, index) => ({ ...action, separatorBefore: index === 0 })),
