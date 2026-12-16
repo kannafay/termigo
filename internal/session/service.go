@@ -367,19 +367,17 @@ func start(program string, args []string, cols, rows int) (*terminal, error) {
 		console.Close()
 		return nil, err
 	}
-	cmd := console.Command(program, args...)
-	cmd.Dir, err = os.UserHomeDir()
-	if err == nil {
-		err = cmd.Start()
-	}
+	process, err := startConsoleProcess(console.Fd(), program, args)
 	if err != nil {
 		console.Close()
 		return nil, err
 	}
-	t := newTerminal(console, cmd.Process.Kill)
+	t := newTerminal(console, process.Kill)
 	go t.pump(console)
 	go func() {
-		_ = cmd.Wait()
+		if _, err := process.Wait(); err != nil {
+			_ = process.Release()
+		}
 		t.mu.Lock()
 		t.exited = true
 		t.mu.Unlock()
