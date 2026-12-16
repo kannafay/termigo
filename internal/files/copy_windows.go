@@ -28,68 +28,41 @@ func (t *transfer) source(local, remote string) (fs.FileInfo, error) {
 	return info, nil
 }
 
-func (t *transfer) copy(ctx context.Context, local, remote string, info fs.FileInfo) error {
+func (t *transfer) copy(ctx context.Context, local, remote string, node sourceTree) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !info.IsDir() {
-		if err := t.copyFile(ctx, local, remote, info.Size()); err != nil {
-			return fmt.Errorf("传输「%s」失败，%w", info.Name(), err)
+	// The source may have changed since the preflight scan.
+	info, err := t.source(local, remote)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() != node.directory || (!node.directory && info.Size() != node.size) {
+		return errors.New("源文件已变化，请刷新后重试")
+	}
+	if !node.directory {
+		if err := t.copyFile(ctx, local, remote, node.size); err != nil {
+			return fmt.Errorf("传输「%s」失败，%w", node.name, err)
 		}
 		return nil
 	}
-
-	names, err := t.directory(ctx, local, remote)
-	if err != nil {
-		return fmt.Errorf("无法复制目录「%s」，%w", info.Name(), err)
+	target := local
+	if t.upload {
+		target = remote
+		err = t.remote.Mkdir(remote)
+	} else {
+		err = t.local.Mkdir(local, 0700)
 	}
-	for _, name := range names {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !validName(name) {
-			return fmt.Errorf("Windows 不支持文件名「%s」", name)
-		}
-		child, other := filepath.Join(local, name), path.Join(remote, name)
-		item, err := t.source(child, other)
-		if err != nil {
-			return err
-		}
-		if err := t.copy(ctx, child, other, item); err != nil {
+	if err != nil {
+		return fmt.Errorf("无法复制目录「%s」，%w", node.name, err)
+	}
+	t.created = append(t.created, stagedEntry{target, true})
+	for _, child := range node.children {
+		if err := t.copy(ctx, filepath.Join(local, child.name), path.Join(remote, child.name), child); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func (t *transfer) directory(ctx context.Context, local, remote string) ([]string, error) {
-	var names []string
-	if t.upload {
-		entries, err := fs.ReadDir(t.local.FS(), filepath.ToSlash(local))
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range entries {
-			names = append(names, item.Name())
-		}
-		if err := t.remote.Mkdir(remote); err != nil {
-			return nil, err
-		}
-		t.created = append(t.created, stagedEntry{remote, true})
-	} else {
-		entries, err := t.remote.ReadDirContext(ctx, remote)
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range entries {
-			names = append(names, item.Name())
-		}
-		if err := t.local.Mkdir(local, 0700); err != nil {
-			return nil, err
-		}
-		t.created = append(t.created, stagedEntry{local, true})
-	}
-	return names, nil
 }
 
 // Keep pkg/sftp's pipelined reads and writes. Only a bounded number of
@@ -114,7 +87,9 @@ func (t *transfer) copyFile(ctx context.Context, local, remote string, size int6
 				return 0, err
 			}
 			t.activity()
-			return src.Read(p)
+			count, e := src.Read(p)
+			t.meter.bytes.Add(int64(count))
+			return count, e
 		}), 16)
 		closeErr = dst.Close()
 	} else {
@@ -133,7 +108,9 @@ func (t *transfer) copyFile(ctx context.Context, local, remote string, size int6
 				return 0, err
 			}
 			t.activity()
-			return dst.Write(p)
+			count, e := dst.Write(p)
+			t.meter.bytes.Add(int64(count))
+			return count, e
 		}))
 		closeErr = dst.Close()
 	}

@@ -6,6 +6,7 @@ import { Sessions, type Host } from '../desktop'
 import DirectoryPane from './DirectoryPane.vue'
 import SftpPicker from './SftpPicker.vue'
 import SftpRemote from './SftpRemote.vue'
+import TransferQueue from './TransferQueue.vue'
 import AppDialog from './ui/AppDialog.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 
@@ -45,31 +46,34 @@ onBeforeUnmount(() => observer.disconnect())
 </script>
 
 <template>
-  <div
-    ref="surface"
-    class="file-browser"
-    :class="{ stacked }"
-    :style="{ '--split': split + 'px' }"
-    :inert="!active"
-  >
-    <DirectoryPane />
-    <ResizeHandle
-      v-if="available > 0"
-      aria-label="调整文件面板大小"
-      :split="stacked ? 'y' : 'x'"
-      :style="
-        stacked
-          ? { top: 'var(--split)', width: '100%', height: '8px' }
-          : { left: 'var(--split)', height: '100%', width: '8px' }
-      "
-      :min="min"
-      :max="max"
-      :size="split"
-      @preview="preview = $event"
-      @change="change"
-    />
-    <SftpRemote v-if="host" :active="active" :host="host" @change="$emit('choose', null)" />
-    <SftpPicker v-else :hosts="hosts" @choose="$emit('choose', $event)" />
+  <div class="workspace-files" :inert="!active">
+    <div
+      ref="surface"
+      class="file-browser"
+      :class="{ stacked }"
+      :style="{ '--split': split + 'px' }"
+      :inert="!active"
+    >
+      <DirectoryPane />
+      <ResizeHandle
+        v-if="available > 0"
+        aria-label="调整文件面板大小"
+        :split="stacked ? 'y' : 'x'"
+        :style="
+          stacked
+            ? { top: 'var(--split)', width: '100%', height: '8px' }
+            : { left: 'var(--split)', height: '100%', width: '8px' }
+        "
+        :min="min"
+        :max="max"
+        :size="split"
+        @preview="preview = $event"
+        @change="change"
+      />
+      <SftpRemote v-if="host" :active="active" :host="host" @change="$emit('choose', null)" />
+      <SftpPicker v-else :hosts="hosts" @choose="$emit('choose', $event)" />
+    </div>
+    <TransferQueue />
   </div>
   <AppDialog
     :open="active && !!prompt"
@@ -93,18 +97,26 @@ onBeforeUnmount(() => observer.disconnect())
 </template>
 
 <style scoped>
-.file-browser {
-  container-type: size;
+.workspace-files {
   position: absolute;
   inset: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: size;
+}
+.workspace-files[inert] {
+  visibility: hidden;
+}
+.file-browser {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  container-type: size;
   display: grid;
   grid-template: minmax(0, 1fr) / var(--split) minmax(0, 1fr);
   gap: 8px;
 }
 .file-browser.stacked {
   grid-template: var(--split) minmax(0, 1fr) / minmax(0, 1fr);
-}
-.file-browser[inert] {
-  visibility: hidden;
 }
 </style>

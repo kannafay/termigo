@@ -39,7 +39,7 @@ func fileClient(t *testing.T, handlers sftp.Handlers) *sftp.Client {
 
 func send(t *testing.T, client *sftp.Client, req TransferRequest) TransferResult {
 	t.Helper()
-	result, err := Transfer(t.Context(), client, req, func() {})
+	result, err := Transfer(t.Context(), client, req, &Meter{}, func() {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestTransferCancelAndDisconnect(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		ticks := 0
-		_, err := Transfer(ctx, client, req, func() {
+		_, err := Transfer(ctx, client, req, &Meter{}, func() {
 			ticks++
 			if ticks == 6 {
 				cancel()
@@ -167,7 +167,7 @@ func TestTransferCancelAndDisconnect(t *testing.T) {
 	req.Upload, req.Conflict = false, "replace"
 	cancelMidCopy()
 	ticks := 0
-	_, err := Transfer(t.Context(), client, req, func() {
+	_, err := Transfer(t.Context(), client, req, &Meter{}, func() {
 		ticks++
 		if ticks == 6 {
 			client.Close()
@@ -203,7 +203,7 @@ func TestTransferRejectsInvalidChildren(t *testing.T) {
 	if err := client.Symlink("/tree", "/tree/loop"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Transfer(t.Context(), client, req, func() {}); err == nil {
+	if _, err := Transfer(t.Context(), client, req, &Meter{}, func() {}); err == nil {
 		t.Fatal("followed symlink")
 	}
 	if err := client.Remove("/tree/loop"); err != nil {
@@ -212,7 +212,7 @@ func TestTransferRejectsInvalidChildren(t *testing.T) {
 	if err := client.Mkdir("/tree/bad:stream"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Transfer(t.Context(), client, req, func() {}); err == nil {
+	if _, err := Transfer(t.Context(), client, req, &Meter{}, func() {}); err == nil {
 		t.Fatal("accepted a path component")
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
@@ -232,7 +232,7 @@ func TestTransferDoesNotReplaceLateArrival(t *testing.T) {
 	send(t, client, req)
 	req.Local, req.Upload = t.TempDir(), false
 	target := filepath.Join(req.Local, req.Name)
-	_, err := Transfer(t.Context(), client, req, func() {
+	_, err := Transfer(t.Context(), client, req, &Meter{}, func() {
 		if files, _ := filepath.Glob(filepath.Join(req.Local, "*.part")); len(files) > 0 {
 			if err := os.WriteFile(target, []byte("concurrent"), 0600); err != nil {
 				t.Fatal(err)

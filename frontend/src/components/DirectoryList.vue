@@ -50,7 +50,7 @@ const column = shallowRef<Column>('name')
 const reverse = shallowRef(false)
 const entries = computed(() => sortedEntries(props.directory.entries ?? [], column.value, reverse.value))
 const { cursor, selection, names, clear, choose, all, canSend } = useFileSelection(entries)
-const { ready, run, busy, cancel, stopping, status, dismiss } = inject(transferKey)!
+const { ready, run, busy, cancel, current, stopping, status, dismiss } = inject(transferKey)!
 const { id, external, dragging, over, start, dragOver, leave, drop } = useFileDrop(props.remote)
 const verb = computed(() => (props.remote ? '下载' : '上传'))
 const notice = computed(() => (status.value?.upload === !props.remote ? status.value : undefined))
@@ -302,17 +302,17 @@ watch([() => props.directory.path, column, reverse], () => {
           notice?.text ?? summary
         }}</span>
       </AppTooltip>
-      <button v-if="notice && busy" class="transfer" :disabled="stopping" @click="cancel">
-        <X :size="14" />{{ stopping ? '取消中' : '取消' }}
-      </button>
-      <template v-else>
-        <AppTooltip v-if="notice?.error" text="收起提示">
-          <button class="icon-btn" aria-label="收起传输提示" @click="dismiss"><X /></button>
-        </AppTooltip>
-        <button class="transfer" :disabled="!ready || !canSend" @click="run(!remote, names)">
-          <component :is="remote ? Download : Upload" :size="14" />{{ verb }}
+      <AppTooltip v-if="current && current.request.upload === !remote" text="取消当前传输">
+        <button class="icon-btn" aria-label="取消" :disabled="stopping" @click="cancel(current)">
+          <X />
         </button>
-      </template>
+      </AppTooltip>
+      <AppTooltip v-if="notice?.error" text="收起提示">
+        <button class="icon-btn" aria-label="收起传输提示" @click="dismiss"><X /></button>
+      </AppTooltip>
+      <button class="transfer" :disabled="!ready || !canSend" @click="run(!remote, names)">
+        <component :is="remote ? Download : Upload" :size="14" />{{ verb }}
+      </button>
       <ActionMenu
         v-if="directory.path !== '此电脑'"
         v-model:open="optionsOpen"

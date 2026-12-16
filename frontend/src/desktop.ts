@@ -2,6 +2,7 @@ export { Service as Config, type Profile } from '../bindings/github.com/kannafay
 export type {
   Directory,
   Entry,
+  Progress,
   TransferRequest,
   TransferResult,
 } from '../bindings/github.com/kannafay/termigo/internal/files'

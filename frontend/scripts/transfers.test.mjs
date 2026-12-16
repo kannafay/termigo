@@ -19,8 +19,9 @@ function workspace(t, transfer) {
           calls.push({ id, ...req })
           return transfer ? transfer(req) : { name: req.name }
         },
-        CancelTransfer: async (id) => {
-          cancellations.push(id)
+        TransferProgress: async () => ({ ready: true, total: 100, bytes: 40 }),
+        CancelTransfer: async (id, task) => {
+          cancellations.push({ id, task })
         },
       },
       () => active.value,
@@ -64,7 +65,7 @@ test('capture the paths for a batch, reject duplicate starts, never navigate bac
   const first = Promise.withResolvers()
   const w = workspace(t, () => first.promise)
   const batch = w.run(true, ['a', 'b'])
-  await w.run(false, ['concurrent'])
+  await w.run(true, ['a', 'b'])
   w.local.value = { ...w.local.value, path: 'D:\\' }
   w.remote.value = { ...w.remote.value, path: '/srv' }
   first.resolve({ name: 'a' })
@@ -112,7 +113,7 @@ test('cancel stops subsequent transfers and waits for cleanup; disconnect cancel
   const batch = w.run(false, ['a', 'b'])
   w.cancel()
   w.cancel()
-  assert.deepEqual(w.cancellations, ['original'])
+  assert.deepEqual(w.cancellations, [{ id: 'original', task: w.calls[0].task }])
   assert.equal(w.busy.value, true)
   current.reject(Error('cancelled'))
   await batch
@@ -153,4 +154,73 @@ test('Explorer drops require confirmation and an active remote destination', asy
       ['C:\\docs\\', '/home/public', '记录.txt'],
     ],
   )
+})
+
+test('append both directions, pause after current, cancel pending and retry with captured paths', async (t) => {
+  const first = Promise.withResolvers()
+  const w = workspace(t, (req) => (req.name === 'one' ? first.promise : { name: req.name, bytes: 8 }))
+  const batch = w.run(true, ['one', 'two'])
+  void w.run(false, ['three'])
+  w.togglePause()
+  assert.equal(w.waiting.value.length, 2)
+  const pending = w.waiting.value[0]
+  w.cancel(pending)
+  assert.equal(w.cancellations.length, 0)
+  w.local.value = { ...w.local.value, path: 'D:\\dest' }
+  w.remote.value = { ...w.remote.value, path: '/dest' }
+  first.resolve({ name: 'one', bytes: 12 })
+  await batch
+  assert.equal(w.calls.length, 1)
+  assert.equal(w.busy.value, true)
+  await w.togglePause()
+  await w.retry(pending)
+  assert.deepEqual(
+    w.calls.map((c) => c.name),
+    ['one', 'three', 'two'],
+  )
+  assert.ok(w.calls.every((c) => c.local === 'C:\\work' && c.remote === '/home'))
+  assert.equal(w.history.value[0].bytes, 8)
+  assert.equal(w.history.value.length, 3)
+  w.clear()
+  assert.equal(w.history.value.length, 0)
+})
+
+test('an error does not stop subsequent files, retries never reuse overwrite decisions', async (t) => {
+  let fail = true
+  const w = workspace(t, (req) => {
+    if (req.name === 'bad' && !req.conflict) return { conflict: true, canReplace: true }
+    if (fail && req.name === 'bad') throw Error('denied')
+    return { name: req.name, bytes: 0 }
+  })
+  const batch = w.run(true, ['bad', 'good'])
+  await setImmediate()
+  w.answer('replace')
+  await batch
+  const failed = w.history.value.find((j) => j.state === 'failed')
+  assert.equal(failed.error, 'denied')
+  assert.equal(w.history.value[0].state, 'done')
+  fail = false
+  const retry = w.retry(failed)
+  await setImmediate()
+  assert.equal(w.prompt.value.canReplace, true)
+  w.answer('keep')
+  await retry
+  assert.equal(w.history.value[0].state, 'done')
+  assert.equal(w.calls.at(-1).conflict, 'keep')
+})
+
+test('reconnect fails waiting jobs and never retries them on the replacement session', async (t) => {
+  const first = Promise.withResolvers()
+  const w = workspace(t, () => first.promise)
+  const run = w.run(false, ['first', 'next'])
+  w.remote.value = { ...w.remote.value, id: 'different' }
+  first.reject(Error('disconnected'))
+  await run
+  assert.equal(w.waiting.value.length, 0)
+  assert.equal(w.history.value.length, 2)
+  for (const job of w.history.value) {
+    assert.equal(job.state, 'failed')
+    await w.retry(job)
+  }
+  assert.equal(w.calls.length, 1)
 })

@@ -1,63 +1,220 @@
-import { computed, onScopeDispose, shallowRef, watch, type InjectionKey } from 'vue'
-import type { TransferRequest, TransferResult } from '../desktop'
+import { computed, onScopeDispose, shallowReactive, shallowRef, watch, type InjectionKey } from 'vue'
+import type { TransferRequest, TransferResult, Progress } from '../desktop'
 
 type Transport = {
   Transfer: (session: string, request: TransferRequest) => Promise<TransferResult>
-  CancelTransfer: (session: string) => Promise<void>
+  TransferProgress: (session: string, task: string) => Promise<Progress | null>
+  CancelTransfer: (session: string, task: string) => Promise<void>
 }
 type Pane = { path: string; blocked: boolean; refresh: () => void }
 type Decision = 'keep' | 'replace' | 'skip' | 'cancel' | 'upload'
 type Prompt = { title: string; description: string; external?: boolean; canReplace?: boolean }
-type Source = { name: string; local: string }
-
+type Batch = {
+  remaining: number
+  done: number
+  skipped: number
+  last: string
+  failure: string
+  cancelled: boolean
+}
+export type TransferJob = {
+  id: string
+  session: string
+  request: TransferRequest
+  state: 'waiting' | 'running' | 'conflict' | 'done' | 'cancelled' | 'skipped' | 'failed'
+  bytes: number
+  total?: number
+  error?: string
+  savedName?: string
+  batch: Batch
+}
 export const transferKey: InjectionKey<ReturnType<typeof useTransfers>> = Symbol('sftp')
 
-export function droppedSource(path: string): Source {
+export function droppedSource(path: string) {
   const i = path.lastIndexOf('\\')
   return { local: path.slice(0, i + 1), name: path.slice(i + 1) }
 }
 
-// Each workspace owns just one batch. Capture both paths and the authenticated
-// session once, so browsing or reconnecting cannot redirect a pending copy.
+function newBatch(): Batch {
+  return { remaining: 0, done: 0, skipped: 0, last: '', failure: '', cancelled: false }
+}
+
+function key(session: string, req: TransferRequest) {
+  return JSON.stringify([session, req.upload, req.local, req.remote, req.name])
+}
+
+// One serial worker per workspace. Never resolve queued paths against a later
+// directory or replay a decision to replace a file on a retry.
 export function useTransfers(api: Transport, active: () => boolean) {
   const local = shallowRef<Pane>()
   const remote = shallowRef<Pane & { id: string }>()
   const dragging = shallowRef<{ upload: boolean; names: string[] }>()
   const prompt = shallowRef<Prompt>()
   const status = shallowRef<{ upload: boolean; text: string; error?: boolean }>()
-  const busy = shallowRef(false)
+  const waiting = shallowRef<TransferJob[]>([])
+  const history = shallowRef<TransferJob[]>([])
+  const current = shallowRef<TransferJob>()
+  const paused = shallowRef(false)
+  const busy = computed(() => !!current.value || waiting.value.length > 0)
   const stopping = shallowRef(false)
-  const remoteReady = computed(() => active() && !busy.value && !!remote.value && !remote.value.blocked)
+  const remoteReady = computed(() => active() && !prompt.value && !!remote.value && !remote.value.blocked)
   const ready = computed(
     () => remoteReady.value && !!local.value && !local.value.blocked && local.value.path !== '此电脑',
   )
+  const keys = new Set<string>()
+  let sequence = 0
   let resolve: ((choice: Decision) => void) | undefined
+  let decision: Promise<Decision> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
+  let worker: Promise<void> | undefined
+  const connected = (job: TransferJob) => !disposed && remote.value?.id === job.session
 
   function ask(question: Prompt) {
     prompt.value = question
-    return new Promise<Decision>((done) => {
+    decision = new Promise<Decision>((done) => {
       resolve = done
     })
+    return decision
   }
 
   function answer(choice: Decision) {
     prompt.value = undefined
     resolve?.(choice)
     resolve = undefined
-  }
-
-  function cancel() {
-    if (!busy.value || stopping.value) return
-    stopping.value = true
-    if (prompt.value) answer('cancel')
-    else if (remote.value) void api.CancelTransfer(remote.value.id).catch(() => {})
+    decision = undefined
   }
 
   function dismiss() {
     clearTimeout(timer)
     status.value = undefined
+  }
+
+  function finish(job: TransferJob) {
+    const { batch, request } = job
+    keys.delete(key(job.session, request))
+    if (job.state === 'done') {
+      batch.done++
+      batch.last = job.savedName ?? request.name
+    } else if (job.state === 'skipped') batch.skipped++
+    else if (job.state === 'failed') batch.failure = job.error!
+    else batch.cancelled = true
+    history.value = [job, ...history.value.slice(0, 99)]
+    if (--batch.remaining || disposed) return
+    const { done, skipped, failure, last, cancelled } = batch
+    const upload = request.upload
+    const pane = upload ? remote.value : local.value
+    const target = upload ? request.remote : request.local
+    if (done && pane?.path === target && !pane.blocked && (!upload || connected(job))) pane.refresh()
+    const summary = done ? '已' + (upload ? '上传 ' : '下载 ') + (done > 1 ? done + ' 项' : last) : ''
+    const text = [summary, skipped ? '已跳过 ' + skipped + ' 项' : '', failure || (cancelled ? '已取消' : '')]
+      .filter(Boolean)
+      .join('，')
+    dismiss()
+    status.value = { upload, text, error: !!failure }
+    if (!failure) timer = setTimeout(dismiss, 4000)
+  }
+
+  async function transfer(job: TransferJob) {
+    let reading = false
+    const timer = setInterval(async () => {
+      if (reading || job.state !== 'running') return
+      reading = true
+      try {
+        const value = await api.TransferProgress(job.session, job.id)
+        if (value?.ready && current.value === job && job.state === 'running') {
+          job.total = value.total
+          job.bytes = value.bytes
+        }
+      } catch {
+        // Transfer itself reports failures. A late poll can outlive a session.
+      } finally {
+        reading = false
+      }
+    }, 180)
+    let conflict: 'keep' | 'replace' | undefined
+    const req = job.request
+    try {
+      while (connected(job) && !stopping.value) {
+        job.state = 'running'
+        const result = await api.Transfer(job.session, { ...req, task: job.id, conflict })
+        if (!result.conflict) {
+          job.state = 'done'
+          job.savedName = result.name
+          job.total = job.bytes = result.bytes
+          return
+        }
+        // An Explorer drop can be awaiting confirmation when this copy reports a conflict.
+        if (decision) await decision
+        if (!connected(job) || stopping.value) break
+        job.state = 'conflict'
+        const choice = await ask({
+          title: '目标中已有同名项',
+          description: (req.upload ? req.remote : req.local) + ' 中已存在「' + req.name + '」。',
+          canReplace: result.canReplace,
+        })
+        if (!connected(job) || stopping.value) break
+        if (choice === 'skip') {
+          job.state = 'skipped'
+          return
+        }
+        if (choice !== 'keep' && choice !== 'replace') break
+        conflict = choice
+      }
+      job.state = 'cancelled'
+    } catch (e) {
+      job.state = stopping.value ? 'cancelled' : 'failed'
+      if (!stopping.value) job.error = e instanceof Error ? e.message : String(e)
+    } finally {
+      clearInterval(timer)
+      if (!connected(job) && job.state !== 'done') {
+        job.state = 'failed'
+        job.error = 'SFTP 连接已断开'
+      }
+    }
+  }
+
+  function drain(): Promise<void> | undefined {
+    if (worker || disposed || paused.value || !waiting.value.length) return worker
+    worker = (async () => {
+      while (!disposed && !paused.value && waiting.value.length) {
+        const job = waiting.value[0]!
+        waiting.value = waiting.value.slice(1)
+        current.value = job
+        stopping.value = false
+        dismiss()
+        await transfer(job)
+        current.value = undefined
+        stopping.value = false
+        finish(job)
+      }
+      worker = undefined
+    })()
+    return worker
+  }
+
+  function enqueue(session: string, requests: TransferRequest[]) {
+    const batch = newBatch()
+    const jobs: TransferJob[] = []
+    for (const request of requests) {
+      const identity = key(session, request)
+      if (keys.has(identity)) continue
+      keys.add(identity)
+      batch.remaining++
+      jobs.push(
+        shallowReactive<TransferJob>({
+          id: String(++sequence),
+          session,
+          request,
+          batch,
+          state: 'waiting',
+          bytes: 0,
+        }),
+      )
+    }
+    if (!jobs.length) return
+    waiting.value = [...waiting.value, ...jobs]
+    return drain()
   }
 
   async function run(upload: boolean, names: string[], folder = '', external = false) {
@@ -68,88 +225,73 @@ export function useTransfers(api: Transport, active: () => boolean) {
     const sep = upload ? '/' : '\\'
     const target = folder ? destination + (destination.endsWith(sep) ? '' : sep) + folder : destination
     const items = names.map((name) => (external ? droppedSource(name) : { name, local: localPath }))
-    const verb = upload ? '上传' : '下载'
-    const count = items.length
-    let done = 0
-    let skipped = 0
-    let last = ''
-    let failure = ''
-    const connected = () => !disposed && remote.value?.id === id
-    dismiss()
-    busy.value = true
-    stopping.value = false
-    try {
-      if (external) {
-        const what = count === 1 ? '「' + items[0]!.name + '」' : count + ' 项'
-        const choice = await ask({
-          title: '确认上传',
-          description: '将' + what + '上传到 ' + target + '？',
-          external: true,
-        })
-        if (choice !== 'upload') {
-          stopping.value = true
-          return
-        }
-      }
-      for (const item of items) {
-        const request: TransferRequest = {
-          name: item.name,
-          upload,
-          local: upload ? item.local : target,
-          remote: upload ? target : path,
-        }
-        const counter = count > 1 ? ' ' + (done + skipped + 1) + '/' + count : ''
-        status.value = { upload, text: '正在' + verb + counter + ' · ' + item.name }
-        while (connected() && !stopping.value) {
-          const result = await api.Transfer(id, request)
-          if (!result.conflict) {
-            done++
-            last = result.name
-            break
-          }
-          if (!connected() || stopping.value) break
-          const choice = await ask({
-            title: '目标中已有同名项',
-            description: target + ' 中已存在「' + item.name + '」。',
-            canReplace: result.canReplace,
-          })
-          if (choice === 'skip') {
-            skipped++
-            break
-          }
-          if (choice === 'cancel') {
-            stopping.value = true
-            break
-          }
-          request.conflict = choice
-        }
-        if (!connected() || stopping.value) break
-      }
-    } catch (e) {
-      if (!stopping.value) failure = e instanceof Error ? e.message : String(e)
-    } finally {
-      busy.value = false
-      if (!disposed) {
-        const current = upload ? remote.value : local.value
-        if (done && current?.path === target && !current.blocked && (!upload || connected()))
-          current.refresh()
-        const summary = done ? '已' + verb + ' ' + (count > 1 ? done + ' 项' : last) : ''
-        const skippedText = skipped ? '已跳过 ' + skipped + ' 项' : ''
-        const error = failure || (!connected() ? 'SFTP 连接已断开' : '')
-        const stopped = stopping.value && done + skipped < count ? '已取消' : ''
-        const text = [summary, skippedText, error || stopped].filter(Boolean).join('，')
-        status.value = { upload, text, error: !!error }
-        if (!error) timer = setTimeout(dismiss, 4000)
-      }
+    if (external) {
+      const what = items.length === 1 ? '「' + items[0]!.name + '」' : items.length + ' 项'
+      const choice = await ask({
+        title: '确认上传',
+        description: '将' + what + '上传到 ' + target + '？',
+        external: true,
+      })
+      if (choice !== 'upload' || disposed || remote.value?.id !== id) return
     }
+    return enqueue(
+      id,
+      items.map((item) => ({
+        name: item.name,
+        upload,
+        local: upload ? item.local : target,
+        remote: upload ? target : path,
+      })),
+    )
+  }
+
+  function cancel(target?: TransferJob) {
+    const removed = target ? waiting.value.filter((job) => job === target) : waiting.value
+    waiting.value = target ? waiting.value.filter((job) => job !== target) : []
+    for (const job of removed) {
+      job.state = 'cancelled'
+      finish(job)
+    }
+    if (!waiting.value.length) paused.value = false
+    const job = current.value
+    if (!job || stopping.value || (target && job !== target)) return
+    stopping.value = true
+    if (job.state === 'conflict') answer('cancel')
+    else void api.CancelTransfer(job.session, job.id).catch(() => {})
+  }
+
+  function retry(job: TransferJob) {
+    if (
+      !connected(job) ||
+      !['failed', 'cancelled'].includes(job.state) ||
+      keys.has(key(job.session, job.request))
+    )
+      return
+    history.value = history.value.filter((row) => row !== job)
+    return enqueue(job.session, [job.request])
+  }
+
+  function togglePause() {
+    paused.value = !paused.value
+    if (!paused.value) return drain()
   }
 
   watch(
     () => remote.value?.id,
-    () => {
+    (id, old) => {
       dragging.value = undefined
+      if (!old || id === old) return
       if (prompt.value) answer('cancel')
+      const stale = waiting.value
+      waiting.value = []
+      paused.value = false
+      for (const job of stale) {
+        job.error = 'SFTP 连接已断开'
+        job.state = 'failed'
+        finish(job)
+      }
     },
+    { flush: 'sync' },
   )
   watch(active, (value) => {
     if (!value) dragging.value = undefined
@@ -158,6 +300,7 @@ export function useTransfers(api: Transport, active: () => boolean) {
     disposed = true
     dismiss()
     answer('cancel')
+    if (current.value) cancel(current.value)
   })
   return {
     local,
@@ -173,5 +316,15 @@ export function useTransfers(api: Transport, active: () => boolean) {
     cancel,
     status,
     dismiss,
+    current,
+    waiting,
+    history,
+    paused,
+    togglePause,
+    retry,
+    connected,
+    clear: () => {
+      history.value = []
+    },
   }
 }

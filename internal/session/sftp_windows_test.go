@@ -4,6 +4,7 @@ package session
 
 import (
 	"bytes"
+	"context"
 	"encoding/pem"
 	"errors"
 	"net"
@@ -57,6 +58,26 @@ func serveFiles(l net.Listener, config *ssh.ServerConfig, handlers sftp.Handlers
 	defer server.Close()
 	ready <- c
 	_ = server.Serve()
+}
+
+func TestTransferTaskIsolation(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s := New(nil, t.TempDir())
+	f := &fileSession{cancel: cancel, task: "B", meter: &files.Meter{}}
+	s.tabs["browser"] = f
+	if s.TransferProgress("browser", "B") == nil || s.TransferProgress("browser", "A") != nil || s.TransferProgress("unknown", "B") != nil {
+		t.Fatal("wrong transfer progress")
+	}
+	s.CancelTransfer("browser", "A")
+	if ctx.Err() != nil {
+		t.Fatal("late cancellation affected the next task")
+	}
+	s.CancelTransfer("browser", "B")
+	if ctx.Err() == nil {
+		t.Fatal("active task not cancelled")
+	}
 }
 
 func TestSFTP(t *testing.T) {

@@ -24,6 +24,8 @@ type fileSession struct {
 	mu      sync.Mutex
 	cancel  context.CancelFunc
 	closing bool
+	task    string
+	meter   *files.Meter
 }
 
 // Let a cancelled transfer discard its staging files before closing SSH.
@@ -109,9 +111,10 @@ func (s *Service) RemoteDirectory(ctx context.Context, id, name string) (files.D
 
 func (s *Service) Transfer(ctx context.Context, id string, req files.TransferRequest) (files.TransferResult, error) {
 	var result files.TransferResult
-	err := s.withFileOperation(ctx, id, func(ctx context.Context, client *sftp.Client, activity func()) error {
+	meter := &files.Meter{}
+	err := s.withFileOperation(ctx, id, req.Task, meter, func(ctx context.Context, client *sftp.Client, activity func()) error {
 		var err error
-		result, err = files.Transfer(ctx, client, req, activity)
+		result, err = files.Transfer(ctx, client, req, meter, activity)
 		return err
 	})
 	return result, err
@@ -122,13 +125,13 @@ func (s *Service) ChangeLocal(ctx context.Context, change files.Change) error {
 }
 
 func (s *Service) ChangeRemote(ctx context.Context, id string, change files.Change) error {
-	return s.withFileOperation(ctx, id, func(ctx context.Context, client *sftp.Client, activity func()) error {
+	return s.withFileOperation(ctx, id, "", nil, func(ctx context.Context, client *sftp.Client, activity func()) error {
 		return files.ChangeRemote(ctx, client, change, activity)
 	})
 }
 
 // Changes and transfers cannot mutate the same workspace concurrently.
-func (s *Service) withFileOperation(ctx context.Context, id string, run func(context.Context, *sftp.Client, func()) error) error {
+func (s *Service) withFileOperation(ctx context.Context, id, task string, meter *files.Meter, run func(context.Context, *sftp.Client, func()) error) error {
 	f, ok := s.get(id).(*fileSession)
 	if !ok {
 		return errors.New("SFTP 会话已关闭")
@@ -140,11 +143,13 @@ func (s *Service) withFileOperation(ctx context.Context, id string, run func(con
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	f.cancel = cancel
+	f.task, f.meter = task, meter
 	f.mu.Unlock()
 	defer func() {
 		cancel()
 		f.mu.Lock()
 		f.cancel = nil
+		f.task, f.meter = "", nil
 		closing := f.closing
 		f.mu.Unlock()
 		if closing {
@@ -159,11 +164,25 @@ func (s *Service) withFileOperation(ctx context.Context, id string, run func(con
 	return run(ctx, f.client, func() { expiry.Reset(idle) })
 }
 
-func (s *Service) CancelTransfer(id string) {
+func (s *Service) TransferProgress(id, task string) *files.Progress {
+	f, ok := s.get(id).(*fileSession)
+	if !ok {
+		return nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.meter == nil || task != f.task {
+		return nil
+	}
+	progress := f.meter.Snapshot()
+	return &progress
+}
+
+func (s *Service) CancelTransfer(id, task string) {
 	if f, ok := s.get(id).(*fileSession); ok {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if f.cancel != nil {
+		if f.cancel != nil && f.meter != nil && f.task == task {
 			f.cancel()
 		}
 	}
