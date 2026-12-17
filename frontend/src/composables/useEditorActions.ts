@@ -1,7 +1,28 @@
-import { onScopeDispose, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
+import { onScopeDispose, shallowRef, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
 import type { RemoteText } from './useRemoteText'
 
 type Action = 'close' | 'reload'
+
+// Keep focus on the loading panel until both the remote document and Monaco
+// are ready. Moving to another control cancels the handoff naturally.
+export function useEditorFocus(
+  panel: Readonly<Ref<HTMLElement | null>>,
+  editor: Readonly<Ref<{ ready: boolean; focus(): void } | null>>,
+) {
+  watch(
+    () => editor.value?.ready,
+    (ready) => {
+      const target = panel.value
+      if (ready && target && target.ownerDocument.activeElement === target) editor.value?.focus()
+    },
+    { flush: 'post' },
+  )
+
+  return () => {
+    if (editor.value?.ready) editor.value.focus()
+    else panel.value?.focus({ preventScroll: true })
+  }
+}
 
 // A background tab can also request a close. Always act on the original file.
 export function useEditorActions<T extends RemoteText>(close: (file: T, discard?: boolean) => void) {

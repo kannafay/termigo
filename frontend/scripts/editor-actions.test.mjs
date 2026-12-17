@@ -1,8 +1,56 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { effectScope, shallowRef } from 'vue'
-import { useEditorActions, useEditorCopy } from '../src/composables/useEditorActions.ts'
+import { effectScope, nextTick, shallowRef } from 'vue'
+import { useEditorActions, useEditorCopy, useEditorFocus } from '../src/composables/useEditorActions.ts'
 import { useProjectFiles } from '../src/composables/useProjectFiles.ts'
+
+function editorFocus(t) {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const doc = { activeElement: null }
+  const panel = shallowRef({ ownerDocument: doc, focus: () => (doc.activeElement = panel.value) })
+  const editor = shallowRef(null)
+  const focus = scope.run(() => useEditorFocus(panel, editor))
+  function load(ready) {
+    editor.value = { ready, focus: () => (doc.activeElement = editor.value) }
+  }
+  return { doc, panel, editor, focus, load }
+}
+
+test('an explicit editor focus waits for both the document and Monaco', async (t) => {
+  const { doc, panel, editor, focus, load } = editorFocus(t)
+  focus()
+  load(false)
+  await nextTick()
+  assert.equal(doc.activeElement, panel.value)
+  load(true)
+  await nextTick()
+  assert.equal(doc.activeElement, editor.value)
+})
+
+test('a later focus choice survives the first read, lazy editor import and subsequent document switches', async (t) => {
+  for (const stage of ['read', 'import', 'switch']) {
+    const { doc, editor, focus, load } = editorFocus(t)
+    const search = {}
+    if (stage === 'switch') {
+      load(true)
+      await nextTick()
+      load(false)
+      await nextTick()
+    }
+    focus()
+    if (stage === 'import') {
+      load(false)
+      await nextTick()
+    }
+    doc.activeElement = search
+    load(true)
+    await nextTick()
+    assert.equal(doc.activeElement, search, stage)
+    focus()
+    assert.equal(doc.activeElement, editor.value)
+  }
+})
 
 async function workspace(t) {
   const scope = effectScope()

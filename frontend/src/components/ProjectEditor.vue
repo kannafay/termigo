@@ -4,7 +4,7 @@ import { matchShortcut, shortcutHint } from '../shortcuts'
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 import { CodeXml, LoaderCircle, Save } from 'lucide-vue-next'
 import { Sessions } from '../desktop'
-import { useEditorActions } from '../composables/useEditorActions'
+import { useEditorActions, useEditorFocus } from '../composables/useEditorActions'
 import { useProjectDebug } from '../composables/useProjectDebug'
 import { useProjectLanguage } from '../composables/useProjectLanguage'
 import type { ProjectFiles } from '../composables/useProjectFiles'
@@ -39,7 +39,9 @@ const {
 } = useProjectLanguage(root, () => session, files, Sessions)
 const { tabs, selected: file, select, close } = files
 const covered = useCoveredByDialog()
+const page = useTemplateRef('page')
 const input = useTemplateRef('input')
+const focusEditor = useEditorFocus(page, input)
 const hasDocument = computed(() => tabs.value.some((tab) => !!tab.source.value))
 const ids = computed(() => tabs.value.map((tab) => tab.id))
 const { confirm, request, discard } = useEditorActions(close)
@@ -48,7 +50,7 @@ const ready = computed(() => (file.value?.source.value ? file.value : undefined)
 const notice = computed(() => file.value?.notice.value)
 
 function focus() {
-  if (active && !covered.value && ready.value) input.value?.focus()
+  if (active && !covered.value && file.value) focusEditor()
 }
 async function saveAndClose() {
   const target = pending.value
@@ -59,12 +61,12 @@ async function saveAndClose() {
   if (target.dirty.value) select(target)
   else close(target)
 }
-watch(
-  () => file.value?.loading.value,
-  (loading, wasLoading) => {
-    if (wasLoading && !loading && !file.value?.error.value) void nextTick(focus)
-  },
-)
+watch(file, (_, previous) => {
+  // Preserve keyboard editing when switching or closing the current document.
+  if (page.value?.contains(document.activeElement) || (previous && !tabs.value.includes(previous))) {
+    void nextTick(focus)
+  }
+})
 watch(
   () => active,
   (show) => {
@@ -119,7 +121,7 @@ defineExpose({ shortcut, focus, replace })
         @breakpoint="input?.toggleBreakpoint()"
       />
     </ProjectFileTabs>
-    <div v-show="file" class="page" @keydown.stop>
+    <div v-show="file" ref="page" class="page" tabindex="-1" @keydown.stop>
       <CodeEditor
         v-if="hasDocument"
         v-show="ready"
@@ -168,7 +170,7 @@ defineExpose({ shortcut, focus, replace })
             <component :is="busy ? LoaderCircle : CodeXml" :class="{ 'loading-spin-slow': busy }" :size="16" />
           </button>
         </AppTooltip>
-        <EditorTools :file="file" @reload="request(file, 'reload')" />
+        <EditorTools :file="file" @reload="focus(); request(file, 'reload')" />
         <AppTooltip v-if="ready && !ready.source.value?.readOnly" :text="shortcutHint('save', t('保存'))" side="top">
           <button
             class="icon-btn save"

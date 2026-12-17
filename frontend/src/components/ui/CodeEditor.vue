@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n.ts'
-import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import type { DebugMarks } from '../../editor/debugMonaco'
 import type { EditorLanguage } from '../../editor/lsp'
 import type { createEditor } from '../../editor/monaco'
@@ -23,6 +23,7 @@ const text = defineModel<string>({ required: true })
 const host = useTemplateRef('host')
 const scroll = useTemplateRef('scroll')
 const state = shallowRef<'loading' | 'ready' | 'error'>('loading')
+const ready = computed(() => state.value === 'ready' && props.documentId !== null)
 let editor: ReturnType<typeof createEditor> | undefined
 
 function select() {
@@ -32,7 +33,6 @@ function select() {
 function reveal() {
   if (!props.active || !props.location || !editor || props.documentId === null) return
   emit('revealed', editor.reveal(props.location))
-  focus()
 }
 
 function replace(id: number, value: string) {
@@ -63,7 +63,6 @@ async function open() {
     editor.debug.update(props.marks)
     editor.setReadOnly(props.readOnly)
     state.value = 'ready'
-    focus()
     reveal()
   } catch (e) {
     console.error(t('无法加载代码编辑器'), e)
@@ -87,11 +86,10 @@ watch(
   },
   { flush: 'post' },
 )
-watch(() => props.documentId, focus, { flush: 'post' })
 watch([() => props.location, () => props.active, () => props.documentId], reveal, { flush: 'post' })
 onMounted(open)
 onBeforeUnmount(() => editor?.dispose())
-defineExpose({ focus, replace, toggleBreakpoint: () => editor?.debug.toggle() })
+defineExpose({ ready, focus, replace, toggleBreakpoint: () => editor?.debug.toggle() })
 </script>
 
 <template>

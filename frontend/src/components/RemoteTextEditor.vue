@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { matchShortcut, shortcutHint } from '../shortcuts'
-import { computed, nextTick, useTemplateRef, watch } from 'vue'
+import { computed, useTemplateRef, watch } from 'vue'
 import { FilePenLine } from 'lucide-vue-next'
 import { remotePath } from '../filePaths.ts'
 import { Sessions } from '../desktop'
-import { useEditorActions } from '../composables/useEditorActions'
+import { useEditorActions, useEditorFocus } from '../composables/useEditorActions'
 import { useRemoteText, type TextTarget } from '../composables/useRemoteText'
 import { watchEdits, type EditStatus } from '../composables/useExitProtection'
 import EditorTools from './EditorTools.vue'
@@ -16,14 +16,16 @@ import AppTooltip from './ui/AppTooltip.vue'
 
 const props = defineProps<{ target?: TextTarget; session: string }>()
 const emit = defineEmits<{ close: []; saved: [file: TextTarget]; edits: [status: EditStatus] }>()
+const panel = useTemplateRef('panel')
 const input = useTemplateRef('input')
+const focus = useEditorFocus(panel, input)
 const file = useRemoteText(
   Sessions,
   () => props.target,
   () => props.session,
   (target) => emit('saved', target),
 )
-const { source, draft, error, loading, saving, dirty, connected, canSave, save, format } = file
+const { source, draft, loading, saving, dirty, connected, canSave, save, format } = file
 const { confirm, request, discard } = useEditorActions(() => emit('close'))
 const path = computed(() => props.target ? remotePath(props.target.path, props.target.name) : '')
 const notice = computed(() => connected.value ? file.notice.value : t('SFTP 连接已断开'))
@@ -42,11 +44,6 @@ watch(
     confirm.value = undefined
   },
 )
-watch(loading, async (pending) => {
-  if (pending || !source.value || error.value) return
-  await nextTick()
-  input.value?.focus()
-})
 </script>
 
 <template>
@@ -58,12 +55,12 @@ watch(loading, async (pending) => {
     :busy="saving"
     @close="request(file)"
   >
-    <div class="text-editor" @keydown.capture="saveByKey">
+    <div ref="panel" class="text-editor" data-autofocus tabindex="-1" @focus.self="focus" @keydown.capture="saveByKey">
       <div class="tools">
         <AppTooltip :text="path"
           ><bdi class="truncate">{{ path }}</bdi></AppTooltip
         >
-        <EditorTools :file="file" @reload="request(file, 'reload')" />
+        <EditorTools :file="file" @reload="focus(); request(file, 'reload')" />
       </div>
       <CodeEditor
         v-if="source && target"
