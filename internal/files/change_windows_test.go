@@ -7,8 +7,30 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestDeleteRechecksEachTarget(t *testing.T) {
+	client := transferClient(t)
+	req := Change{Path: "/", Action: "delete"}
+	for _, name := range []string{"first", "second"} {
+		putText(t, client, name, "original")
+		info, err := client.Lstat("/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Items = append(req.Items, entry(info))
+	}
+	err := ChangeRemote(t.Context(), client, req, func() {
+		if _, err := client.Lstat("/first"); errors.Is(err, os.ErrNotExist) {
+			putText(t, client, "second", "changed")
+		}
+	})
+	if !errors.Is(err, errChanged) || !strings.Contains(err.Error(), "已删除 1 项") || rawText(t, client, "second") != "changed" {
+		t.Fatal("did not stop after a concurrent edit", err)
+	}
+}
 
 func TestDirectoryChanges(t *testing.T) {
 	for _, side := range []string{"local", "remote"} {

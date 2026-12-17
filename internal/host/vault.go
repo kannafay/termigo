@@ -4,6 +4,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -46,6 +47,9 @@ func (s *Service) VaultState() (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.key) != 0 {
+		if err := s.checkVault(); err != nil {
+			return "", err
+		}
 		return "open", nil
 	}
 	if _, err := os.Stat(s.vaultPath); errors.Is(err, os.ErrNotExist) {
@@ -62,8 +66,41 @@ func (s *Service) VaultState() (string, error) {
 func (s *Service) LockVault() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.lockVault()
+}
+
+func (s *Service) lockVault() {
 	clear(s.key)
 	s.key = nil
+	s.vaultDigest = [sha256.Size]byte{}
+}
+
+func (s *Service) readVault() ([]byte, error) {
+	const limit = 4096
+	f, err := os.Open(s.vaultPath)
+	if err != nil {
+		return nil, errors.New("无法打开 vault.json，请检查凭据库文件")
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || len(data) > limit {
+		return nil, errors.New("凭据库格式无效，原文件已保留")
+	}
+	return data, nil
+}
+
+// A portable profile can disappear or change while the process stays open.
+// The caller holds mu. Never keep using the old data key after a mismatch.
+func (s *Service) checkVault() error {
+	if len(s.key) == 0 {
+		return ErrLocked
+	}
+	data, err := s.readVault()
+	if err != nil || sha256.Sum256(data) != s.vaultDigest {
+		s.lockVault()
+		return errors.New("凭据库已变化或无法读取，请恢复原文件并重新解锁")
+	}
+	return nil
 }
 
 func (s *Service) UnlockVault(password string, create bool) error {
@@ -75,9 +112,9 @@ func (s *Service) UnlockVault(password string, create bool) error {
 	if create {
 		return s.createVault(password)
 	}
-	data, err := os.ReadFile(s.vaultPath)
+	data, err := s.readVault()
 	if err != nil {
-		return errors.New("无法打开 vault.json，请检查凭据库文件")
+		return err
 	}
 	var v envelope
 	if json.Unmarshal(data, &v) != nil || v.Version != vaultVersion || len(v.Salt) != 16 {
@@ -93,6 +130,7 @@ func (s *Service) UnlockVault(password string, create bool) error {
 	}
 	clear(s.key)
 	s.key = key
+	s.vaultDigest = sha256.Sum256(data)
 	return nil
 }
 
@@ -123,13 +161,19 @@ func (s *Service) createVault(password string) error {
 	defer clear(key)
 	rand.Read(key)
 	v.Wrapped = box.Seal(nil, nil, key, []byte(v.Version))
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
 	// Never overwrite an existing vault, including on a removable drive.
 	f, err := os.OpenFile(s.vaultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return errors.New("无法创建凭据库，请检查目录或重新打开设置")
 	}
 	err = storage.WriteAndClose(f, func(w io.Writer) error {
-		return json.NewEncoder(w).Encode(v)
+		_, err := w.Write(data)
+		return err
 	})
 	if err != nil {
 		_ = os.Remove(s.vaultPath)
@@ -137,5 +181,6 @@ func (s *Service) createVault(password string) error {
 	}
 	clear(s.key)
 	s.key = append([]byte{}, key...)
+	s.vaultDigest = sha256.Sum256(data)
 	return nil
 }

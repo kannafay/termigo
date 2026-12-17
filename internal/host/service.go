@@ -2,6 +2,7 @@ package host
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,10 +32,11 @@ func public(items []record) []Host {
 }
 
 type Service struct {
-	mu        sync.Mutex
-	path      string
-	vaultPath string
-	key       []byte
+	mu          sync.Mutex
+	path        string
+	vaultPath   string
+	key         []byte
+	vaultDigest [sha256.Size]byte
 }
 
 func New(dir string) *Service {

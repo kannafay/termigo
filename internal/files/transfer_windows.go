@@ -3,8 +3,10 @@ package files
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -42,6 +44,8 @@ type transfer struct {
 	activity func()
 	created  []stagedEntry
 	meter    *Meter
+	replace  fs.FileInfo
+	digest   [sha256.Size]byte
 }
 
 type stagedEntry struct {
@@ -84,6 +88,13 @@ func Transfer(ctx context.Context, client *sftp.Client, req TransferRequest, met
 	if err != nil || result.Conflict {
 		return result, err
 	}
+	if replace != nil {
+		t.replace = replace
+		t.digest, err = t.targetDigest(req.Remote, result.Name)
+		if err != nil {
+			return TransferResult{}, err
+		}
+	}
 
 	tree, err := t.scan(ctx, req.Name, remote, source)
 	if err != nil {
@@ -103,7 +114,7 @@ func Transfer(ctx context.Context, client *sftp.Client, req TransferRequest, met
 		err = ctx.Err()
 	}
 	if err == nil {
-		err = t.publish(req.Remote, tmp, result.Name, replace)
+		err = t.publish(ctx, req.Remote, tmp, result.Name, tree.size)
 	}
 	if err != nil {
 		t.rollback()
@@ -150,18 +161,89 @@ func (t *transfer) destination(ctx context.Context, req TransferRequest, directo
 	}
 }
 
-func (t *transfer) publish(dir, tmp, name string, replace fs.FileInfo) error {
+// SFTP timestamps can have one-second resolution. Check the contents of
+// small targets too, without downloading an entire large file twice.
+func (t *transfer) targetDigest(dir, name string) ([sha256.Size]byte, error) {
+	var sum [sha256.Size]byte
+	if t.replace.Size() > maxTextSize {
+		return sum, nil
+	}
+	var f io.ReadCloser
+	var err error
+	if t.upload {
+		f, err = t.remote.Open(path.Join(dir, name))
+	} else {
+		f, err = t.local.Open(name)
+	}
+	if err != nil {
+		return sum, changeError(err)
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, t.replace.Size()+1))
+	if err != nil || n != t.replace.Size() {
+		return sum, errChanged
+	}
+	h.Sum(sum[:0])
+	return sum, nil
+}
+
+func (t *transfer) verifyTarget(dir, tmp, name string, size int64) error {
+	old := t.replace
+	var current fs.FileInfo
+	var err error
+	if t.upload {
+		original, ok := old.Sys().(*sftp.FileStat)
+		if !ok || original.Mode == 0 {
+			return errors.New("无法读取原文件权限")
+		}
+		if err := verifyReplacement(t.remote, path.Join(dir, tmp), size, original); err != nil {
+			return err
+		}
+		current, err = t.remote.Lstat(path.Join(dir, name))
+		if err != nil {
+			return changeError(err)
+		}
+		stat, ok := current.Sys().(*sftp.FileStat)
+		if !ok || stat.UID != original.UID || stat.GID != original.GID {
+			return errChanged
+		}
+	} else {
+		current, err = t.local.Lstat(name)
+		if err != nil {
+			return changeError(err)
+		}
+		if !os.SameFile(old, current) {
+			return errChanged
+		}
+	}
+	if current.Mode() != old.Mode() || current.Size() != old.Size() || !current.ModTime().Equal(old.ModTime()) {
+		return errChanged
+	}
+	sum, err := t.targetDigest(dir, name)
+	if err != nil || sum != t.digest {
+		return errChanged
+	}
+	return nil
+}
+
+func (t *transfer) publish(ctx context.Context, dir, tmp, name string, size int64) error {
+	if t.replace != nil {
+		if err := t.verifyTarget(dir, tmp, name, size); err != nil {
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if t.upload {
 		from, to := path.Join(dir, tmp), path.Join(dir, name)
-		if replace != nil {
-			if err := t.remote.Chmod(from, replace.Mode().Perm()); err != nil {
-				return fmt.Errorf("无法保留原文件权限，%w", err)
-			}
+		if t.replace != nil {
 			return t.remote.PosixRename(from, to)
 		}
 		return t.remote.Rename(from, to)
 	}
-	if replace != nil {
+	if t.replace != nil {
 		return t.local.Rename(tmp, name)
 	}
 	return moveLocal(t.local, tmp, name)

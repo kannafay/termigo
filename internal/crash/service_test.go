@@ -69,6 +69,30 @@ func checkSanitized(t *testing.T, dir string) {
 	}
 }
 
+func TestLegacyLogValidation(t *testing.T) {
+	dir := t.TempDir()
+	service := New(dir, "dev")
+	raw := `[
+		{"at":1,"version":"0.1.0","source":"go","kind":"Startup"},
+		{"at":2,"version":"dev","source":"vue","kind":"Error","frames":["C:/secret/path.vue:5"]},
+		{"at":3,"version":"dev","source":"go","kind":"password"},
+		{"at":4,"version":"user@server","source":"go","kind":"Wails"},
+		{"at":5,"version":"dev","source":"script","kind":"TypeError","frames":["App.vue:3:6"]}
+	]`
+	if err := os.WriteFile(filepath.Join(dir, filename), []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	service.Report("go", "Fatal", nil)
+	if entries, err := service.List(); err != nil || len(entries) != 2 || entries[0].Kind != "Startup" || entries[1].Kind != "TypeError" {
+		t.Fatal(entries, err)
+	}
+	service.Report("script", "Error", nil)
+	checkSanitized(t, dir)
+	if entries, err := service.List(); err != nil || len(entries) != 3 {
+		t.Fatal(entries, err)
+	}
+}
+
 func TestEmptyExitAndPrivateFrames(t *testing.T) {
 	dir := t.TempDir()
 	s := New(dir, "dev")

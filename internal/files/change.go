@@ -89,7 +89,12 @@ func (c Change) apply(ctx context.Context, dir folder) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := dir.remove(ctx, item); err != nil {
+			// Earlier items may have taken a long time to delete.
+			_, err := checkItem(dir, item)
+			if err == nil {
+				err = dir.remove(ctx, item)
+			}
+			if err != nil {
 				if i == 0 {
 					return fmt.Errorf("删除「%s」失败。%w", item.Name, changeError(err))
 				}
@@ -120,8 +125,8 @@ func checkItem(dir folder, item Entry) (Entry, error) {
 
 func changeError(err error) error {
 	switch {
-	case err == nil:
-		return nil
+	case err == nil, errors.Is(err, errChanged):
+		return err
 	case errors.Is(err, fs.ErrExist):
 		return errDuplicate
 	case errors.Is(err, fs.ErrNotExist):
@@ -219,17 +224,9 @@ func (d remoteFolder) remove(ctx context.Context, item Entry) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	d.activity()
 	target := path.Join(d.path, item.Name)
 	if item.Kind != "directory" {
 		return d.client.Remove(target)
-	}
-	info, err := d.client.Lstat(target)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return errChanged
 	}
 	children, err := d.client.ReadDirContext(ctx, target)
 	if err != nil {
@@ -237,10 +234,14 @@ func (d remoteFolder) remove(ctx context.Context, item Entry) error {
 	}
 	d.path = target
 	for _, child := range children {
-		if !d.valid(child.Name()) {
-			return errInvalidName
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if err := d.remove(ctx, entry(child)); err != nil {
+		item, err := checkItem(d, entry(child))
+		if err != nil {
+			return err
+		}
+		if err := d.remove(ctx, item); err != nil {
 			return err
 		}
 	}

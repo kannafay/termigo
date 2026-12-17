@@ -676,6 +676,7 @@ export const english = {
   '无法读写 known_hosts，请检查文件和目录权限': 'Cannot access known_hosts. Check file and folder permissions.',
   '请先解锁凭据库': 'Unlock the vault first.',
   '无法访问凭据库': 'Cannot access the vault.',
+  '凭据库已变化或无法读取，请恢复原文件并重新解锁': 'The vault changed or is unavailable. Restore the original file and unlock it again.',
   '主密码至少需要 8 个字符，最多 1024 字节': 'Master password must be at least 8 characters and at most 1,024 bytes.',
   '无法打开 vault.json，请检查凭据库文件': 'Cannot open vault.json. Check the vault file.',
   '凭据库格式无效，原文件已保留': 'Invalid vault format. The original file was kept.',

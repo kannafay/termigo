@@ -52,7 +52,7 @@ func SaveText(ctx context.Context, client *sftp.Client, edit TextEdit, activity 
 	if err = errors.Join(err, file.Close()); err != nil {
 		return "", changeError(err)
 	}
-	if err := verifyDraft(client, tmp, next); err != nil {
+	if err := verifyReplacement(client, tmp, int64(len(data)), src.stat); err != nil {
 		return "", err
 	}
 
@@ -76,7 +76,18 @@ func SaveText(ctx context.Context, client *sftp.Client, edit TextEdit, activity 
 }
 
 func writeDraft(ctx context.Context, client *sftp.Client, file *sftp.File, tmp string, data []byte) error {
-	// Apply a private mode before sending text. A server may ignore chmod.
+	if err := restrictReplacement(client, tmp); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	_, err := file.Write(data)
+	return err
+}
+
+// A server may acknowledge chmod without actually applying it.
+func restrictReplacement(client *sftp.Client, tmp string) error {
 	if err := client.Chmod(tmp, 0600); err != nil {
 		return err
 	}
@@ -87,21 +98,16 @@ func writeDraft(ctx context.Context, client *sftp.Client, file *sftp.File, tmp s
 	if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
 		return errors.New("无法限制临时文件权限")
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	_, err = file.Write(data)
-	return err
+	return nil
 }
 
-func verifyDraft(client *sftp.Client, tmp string, next textSource) error {
-	original := next.stat
+func verifyReplacement(client *sftp.Client, tmp string, size int64, original *sftp.FileStat) error {
 	info, err := client.Lstat(tmp)
 	if err != nil {
 		return changeError(err)
 	}
 	stat, ok := info.Sys().(*sftp.FileStat)
-	if !ok || !info.Mode().IsRegular() || info.Size() != int64(len(next.data)) {
+	if !ok || !info.Mode().IsRegular() || info.Size() != size {
 		return errors.New("临时文件校验失败")
 	}
 	if stat.UID != original.UID || stat.GID != original.GID {

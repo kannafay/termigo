@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 
 func transferClient(t *testing.T) *sftp.Client {
 	t.Helper()
-	return fileClient(t, sftp.InMemHandler())
+	return fileClient(t, withModes(sftp.InMemHandler()))
 }
 
 func fileClient(t *testing.T, handlers sftp.Handlers) *sftp.Client {
@@ -217,6 +218,89 @@ func TestTransferRejectsInvalidChildren(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatal(entries, err)
+	}
+}
+
+func TestTransferRechecksReplacement(t *testing.T) {
+	for _, mode := range []string{"upload", "download", "chmod", "ignored"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			client := transferClient(t)
+			if mode == "ignored" {
+				// This server accepts chmod without changing the mode.
+				client = fileClient(t, sftp.InMemHandler())
+			}
+			req := TransferRequest{Local: t.TempDir(), Remote: "/", Name: "note", Upload: mode != "download", Conflict: "replace"}
+			local := filepath.Join(req.Local, req.Name)
+			if err := os.WriteFile(local, []byte("local"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			putText(t, client, req.Name, "other")
+			if err := client.Chmod("/note", 0600); err != nil {
+				t.Fatal(err)
+			}
+			changed := false
+			meter := &Meter{}
+			_, err := Transfer(t.Context(), client, req, meter, func() {
+				if changed || mode == "ignored" {
+					return
+				}
+				if !req.Upload {
+					parts, _ := filepath.Glob(filepath.Join(req.Local, "*.part"))
+					if len(parts) == 0 {
+						return
+					}
+					if err := os.WriteFile(local, []byte("newer"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					items, err := client.ReadDir("/")
+					if err != nil {
+						t.Fatal(err)
+					}
+					if len(items) != 2 {
+						return
+					}
+					for _, item := range items {
+						if strings.HasSuffix(item.Name(), ".part") && item.Mode().Perm() != 0600 {
+							t.Fatal("staging file was readable")
+						}
+					}
+					if mode == "chmod" {
+						if err := client.Chmod("/note", 0640); err != nil {
+							t.Fatal(err)
+						}
+					} else {
+						putText(t, client, req.Name, "newer")
+					}
+				}
+				changed = true
+			})
+			if mode == "ignored" {
+				if err == nil || meter.Snapshot().Bytes != 0 {
+					t.Fatal("uploaded despite failed chmod", err)
+				}
+			} else if !changed || !errors.Is(err, errChanged) {
+				t.Fatal("overwrote concurrent change", err)
+			}
+			remote, err := client.ReadDir("/")
+			if err != nil || len(remote) != 1 || remote[0].Name() != req.Name {
+				t.Fatal(remote, err)
+			}
+			if entries, err := os.ReadDir(req.Local); err != nil || len(entries) != 1 {
+				t.Fatal(entries, err)
+			}
+			want := "other"
+			if mode == "upload" {
+				want = "newer"
+			}
+			if rawText(t, client, req.Name) != want || mode == "chmod" && remote[0].Mode().Perm() != 0640 {
+				t.Fatal("changed remote target")
+			}
+			if data, err := os.ReadFile(local); err != nil || mode == "download" && string(data) != "newer" {
+				t.Fatal("changed local target", err)
+			}
+		})
 	}
 }
 

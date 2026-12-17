@@ -61,6 +61,9 @@ func (s *Service) updateCredential(old record, h Host, edit CredentialEdit) (rec
 			return record{}, err
 		}
 		defer clear(data)
+		if err := s.checkVault(); err != nil {
+			return record{}, err
+		}
 		box, err := aead(s.key)
 		if err != nil {
 			return record{}, err
@@ -129,7 +132,9 @@ func parseIdentity(raw []byte, passphrase string) (any, error) {
 		if passphrase == "" {
 			return nil, ErrPassphrase
 		}
-		key, err = ssh.ParseRawPrivateKeyWithPassphrase(raw, []byte(passphrase))
+		password := []byte(passphrase)
+		defer clear(password)
+		key, err = ssh.ParseRawPrivateKeyWithPassphrase(raw, password)
 	}
 	if err != nil {
 		return nil, errors.New("私钥格式不支持或口令错误")
@@ -213,8 +218,8 @@ var ErrInvalidCredential = errors.New("凭据无法验证，请检查主机信�
 func (s *Service) credential(h Host) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.key) == 0 {
-		return nil, ErrLocked
+	if err := s.checkVault(); err != nil {
+		return nil, err
 	}
 	items, err := s.load()
 	if err != nil {

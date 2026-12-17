@@ -17,7 +17,28 @@ import (
 
 	"github.com/kannafay/termigo/internal/host"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
+
+func TestRefuseRevokedAndInvalidTrustRecords(t *testing.T) {
+	_, signer := testKey(t)
+	key := signer.PublicKey()
+	addr := "example.test:22"
+	s := New(nil, t.TempDir())
+	name := filepath.Join(s.directory, "known_hosts")
+	for _, input := range []string{"@revoked " + knownhosts.Line([]string{addr}, key) + "\n", "invalid record\n"} {
+		if err := os.WriteFile(name, []byte(input), 0600); err != nil {
+			t.Fatal(err)
+		}
+		check := s.verifyHost(ssh.FingerprintSHA256(key))
+		if err := check(addr, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 22}, key); !errors.Is(err, errHostKey) && !errors.Is(err, errTrustFile) {
+			t.Fatalf("confirmation overrode trust policy: %v", err)
+		}
+		if current, err := os.ReadFile(name); err != nil || string(current) != input {
+			t.Fatal("rewrote trust file")
+		}
+	}
+}
 
 func testKey(t *testing.T) (ed25519.PrivateKey, ssh.Signer) {
 	t.Helper()

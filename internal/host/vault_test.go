@@ -118,6 +118,53 @@ func TestVaultPortable(t *testing.T) {
 	}
 }
 
+func TestVaultChangedWhileOpen(t *testing.T) {
+	s, other := New(t.TempDir()), New(t.TempDir())
+	for _, vault := range []*Service{s, other} {
+		if err := vault.UnlockVault(testMaster, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit := CredentialEdit{Action: "store", Secret: "original"}
+	list, err := s.SaveCredential(Host{User: "dev", Address: "localhost", Auth: AuthPassword, Port: 22}, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts, vault := testFile(t, s.path), testFile(t, s.vaultPath)
+	for _, changed := range [][]byte{nil, []byte("{"), testFile(t, other.vaultPath), make([]byte, 4097)} {
+		old := s.key
+		if changed == nil {
+			err = os.Remove(s.vaultPath)
+		} else {
+			err = os.WriteFile(s.vaultPath, changed, 0600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.SaveCredential(list[0], CredentialEdit{Action: "store", Secret: "replacement"}); err == nil {
+			t.Fatal("wrote using a stale vault")
+		}
+		if !bytes.Equal(hosts, testFile(t, s.path)) || s.key != nil || !bytes.Equal(old, make([]byte, 32)) {
+			t.Fatal("changed the host file or retained the old key")
+		}
+		if err := os.WriteFile(s.vaultPath, vault, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.UnlockVault(testMaster, false); err != nil {
+			t.Fatal(err)
+		}
+		if p, err := s.credential(list[0]); err != nil || string(p) != edit.Secret {
+			t.Fatal("could not recover original credentials")
+		}
+	}
+	if err := os.Remove(s.vaultPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.credential(list[0]); err == nil || s.key != nil {
+		t.Fatal("read with missing vault")
+	}
+}
+
 func TestVaultTampering(t *testing.T) {
 	s := New(t.TempDir())
 	if err := s.UnlockVault(testMaster, true); err != nil {

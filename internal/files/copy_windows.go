@@ -82,6 +82,12 @@ func (t *transfer) copyFile(ctx context.Context, local, remote string, size int6
 			return e
 		}
 		t.created = append(t.created, stagedEntry{remote, false})
+		if t.replace != nil {
+			if err := restrictReplacement(t.remote, remote); err != nil {
+				_ = dst.Close()
+				return err
+			}
+		}
 		n, err = dst.ReadFromWithConcurrency(readerFunc(func(p []byte) (int, error) {
 			if err := ctx.Err(); err != nil {
 				return 0, err
