@@ -11,6 +11,7 @@ import SftpPicker from './SftpPicker.vue'
 import SftpRemote from './SftpRemote.vue'
 import TransferQueue from './TransferQueue.vue'
 import AppDialog from './ui/AppDialog.vue'
+import { useCoveredByDialog } from './ui/dialogLayer'
 import ResizeHandle from './ui/ResizeHandle.vue'
 
 const props = defineProps<{ host: Host | null; hosts: Host[]; active: boolean; project?: Project }>()
@@ -25,6 +26,20 @@ provide(transferKey, transfers)
 watch(transfers.pending, (count) => emit('transfers', count), { flush: 'sync' })
 const { prompt, answer } = transfers
 const surface = useTemplateRef('surface')
+const local = useTemplateRef('local')
+const remote = useTemplateRef('remote')
+const picker = useTemplateRef('picker')
+const covered = useCoveredByDialog()
+const localFocused = shallowRef(false)
+
+function focus() {
+  if (!props.active || covered.value) return
+  const target = localFocused.value && local.value ? local.value : remote.value ?? picker.value
+  target?.focus()
+}
+defineExpose({ focus })
+watch(() => props.active, focus, { flush: 'post' })
+
 const width = shallowRef(0)
 const height = shallowRef(0)
 const stacked = computed(() => width.value < 488)
@@ -50,6 +65,9 @@ const observer = new ResizeObserver(measure)
 onMounted(() => {
   measure()
   observer.observe(surface.value!)
+  // The first lazy load may have finished after the user moved to another control.
+  const current = document.activeElement
+  if (current === document.body || current?.closest('[inert]')) focus()
 })
 onBeforeUnmount(() => observer.disconnect())
 </script>
@@ -63,7 +81,7 @@ onBeforeUnmount(() => observer.disconnect())
       :style="{ '--split': split + 'px' }"
       :inert="!active"
     >
-      <DirectoryPane v-if="!project" />
+      <DirectoryPane v-if="!project" ref="local" @focusin="localFocused = true" />
       <ResizeHandle
         v-if="!project && available > 0"
         :aria-label="t('调整文件面板大小')"
@@ -81,6 +99,8 @@ onBeforeUnmount(() => observer.disconnect())
       />
       <SftpRemote
         v-if="host"
+        ref="remote"
+        @activate="localFocused = false"
         :active="active"
         :host="host"
         :project="project"
@@ -89,7 +109,7 @@ onBeforeUnmount(() => observer.disconnect())
         @project="$emit('project', $event)"
         @change="$emit('choose', null)"
       />
-      <SftpPicker v-else :hosts="hosts" @choose="$emit('choose', $event)" />
+      <SftpPicker v-else ref="picker" :hosts="hosts" @focusin="localFocused = false" @choose="$emit('choose', $event)" />
     </div>
     <TransferQueue v-if="!project" />
   </div>

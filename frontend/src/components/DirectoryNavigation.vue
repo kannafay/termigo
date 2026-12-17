@@ -17,8 +17,8 @@ const { directory, label, host, projectRoot, offline } = defineProps<{
   offline: boolean
 }>()
 const address = defineModel<string>('address', { required: true })
-const emit = defineEmits<{ browse: [path: string] }>()
-const { current, loading, error, canBack, canForward, navigate, back, forward, up, refresh, retry } = directory
+const emit = defineEmits<{ browse: [path: string]; retry: [] }>()
+const { current, loading, error, canBack, canForward, navigate, back, forward, up, refresh } = directory
 const editingPath = shallowRef(false)
 const input = useTemplateRef('input')
 const displayedAddress = computed({
@@ -133,7 +133,7 @@ defineExpose({ navigateByKey })
   </form>
   <div v-if="error && !offline" class="failure" role="alert">
     <p class="warning">{{ error }}</p>
-    <button class="link" @click="retry">{{ t('重试') }}</button>
+    <button class="link" @click="emit('retry')">{{ t('重试') }}</button>
     <AppTooltip v-if="current" :text="t('收起提示')">
       <button class="icon-btn" :aria-label="t('收起提示')" @click="reset"><X /></button>
     </AppTooltip>

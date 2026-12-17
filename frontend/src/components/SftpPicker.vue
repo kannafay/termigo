@@ -11,6 +11,7 @@ import ScrollArea from './ui/ScrollArea.vue'
 const { hosts } = defineProps<{ hosts: Host[] }>()
 const emit = defineEmits<{ choose: [host: Host] }>()
 const input = useTemplateRef('input')
+defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
 const target = shallowRef('')
 const error = shallowRef('')
 const matches = computed(() => {

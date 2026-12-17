@@ -172,6 +172,7 @@ onMounted(async () => {
         <template v-for="tab in workspaces" :key="tab.key">
           <SftpWorkspace
             v-if="tab.kind !== 'terminal'"
+            ref="panes"
             :project="tab.kind === 'project' ? tab.project : undefined"
             :host="tab.host"
             :hosts="hosts ?? []"

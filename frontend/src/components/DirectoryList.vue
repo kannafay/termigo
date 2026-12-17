@@ -179,9 +179,12 @@ function reveal(name: string, index: number) {
   const position = name ? entries.value.findIndex((item) => item.name === name) : index
   if (position >= 0 && entries.value.length) select(position)
   else clear()
+  focus()
+}
+function focus() {
   list.value?.focus({ preventScroll: true })
 }
-defineExpose({ reveal })
+defineExpose({ reveal, focus })
 const rowHeight = 36
 const rows = useVirtualizer(
   computed(() => ({

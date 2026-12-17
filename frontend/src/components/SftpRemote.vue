@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { inject, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
+import { inject, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { LoaderCircle, RefreshCw, ServerOff } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import { Sessions, type Directory, type Host } from '../desktop'
@@ -13,6 +13,7 @@ import { transferKey } from '../composables/useTransfers'
 import type { TextTarget } from '../composables/useRemoteText'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
+import { useCoveredByDialog } from './ui/dialogLayer'
 
 const { host, active, project, projectWidth } = defineProps<{
   host: Host
@@ -20,10 +21,30 @@ const { host, active, project, projectWidth } = defineProps<{
   project?: Project
   projectWidth: number
 }>()
-const emit = defineEmits<{ change: []; edits: [status: EditStatus]; project: [project: Project] }>()
+const emit = defineEmits<{ activate: []; change: []; edits: [status: EditStatus]; project: [project: Project] }>()
 const connection = project?.connection ?? createSftpConnection(Sessions, host)
 const { id, prompt, failure, cancel, connect } = connection
 const editor = shallowRef<TextTarget>()
+const pane = useTemplateRef('pane')
+const status = useTemplateRef('status')
+const covered = useCoveredByDialog()
+
+function focus() {
+  if (!active || covered.value) return
+  if (pane.value) pane.value.focus()
+  else status.value?.focus({ preventScroll: true })
+}
+defineExpose({ focus })
+
+// Connecting replaces the status panel. Never displace another active control.
+watch(
+  [id, pane],
+  () => {
+    if (document.activeElement === document.body) focus()
+  },
+  { flush: 'post' },
+)
+
 let lastPath = project?.root ?? ''
 const { remote } = inject(transferKey)!
 const files = useProjectFiles(Sessions, () => id.value, refreshFile)
@@ -53,6 +74,8 @@ onBeforeUnmount(connection.detach)
 <template>
   <DirectoryPane
     v-if="id || files.tabs.value.length"
+    ref="pane"
+    @focusin="emit('activate')"
     :files="project?.root ? files : undefined"
     :active="active"
     :key="project?.root"
@@ -67,12 +90,12 @@ onBeforeUnmount(connection.detach)
     <template #offline>
       <div class="offline" role="status">
         <span class="truncate">{{ failure || (prompt ? t('等待验证') : t('正在连接…')) }}</span>
-        <button v-if="failure" class="link" @click="connect()">{{ t('重新连接') }}</button>
+        <button v-if="failure" class="link" @click="focus(); connect()">{{ t('重新连接') }}</button>
       </div>
     </template>
   </DirectoryPane>
   <ScrollArea v-else padding="12px">
-    <div class="connection" role="status">
+    <div ref="status" class="connection" role="status" tabindex="-1" @focusin="emit('activate')">
       <ServerOff v-if="failure" :size="26" />
       <LoaderCircle v-else :size="26" class="loading-spin" />
       <strong>{{ formatTarget(host) }}</strong>

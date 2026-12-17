@@ -73,6 +73,24 @@ function toggleTree() {
 
 const transfers = inject(transferKey)!
 const list = useTemplateRef('list')
+const pane = useTemplateRef('pane')
+
+function focus() {
+  if (!compact.value || !showTree.value) {
+    if (selectedFile.value && editor.value) return editor.value.focus()
+    if (!offline.value && list.value) return list.value.focus()
+  }
+  pane.value?.focus({ preventScroll: true })
+}
+defineExpose({ focus })
+watch(
+  list,
+  (target) => {
+    if (target && document.activeElement === pane.value) focus()
+  },
+  { flush: 'post' },
+)
+
 const { edit, external, beginEdit, openWith, changed } = useDirectoryActions(
   directory,
   transfers,
@@ -161,6 +179,8 @@ onMounted(() => {
 
 <template>
   <section
+    ref="pane"
+    tabindex="-1"
     class="directory"
     :aria-label="t('{0}目录', label)"
     :aria-busy="loading"
@@ -176,6 +196,7 @@ onMounted(() => {
       :project-root="projectRoot"
       :offline="offline"
       @browse="browse"
+      @retry="focus(); directory.retry()"
     >
       <ProjectGit
         v-if="files && projectRoot"
