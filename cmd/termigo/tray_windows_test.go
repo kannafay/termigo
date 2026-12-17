@@ -122,3 +122,35 @@ func TestTrayMenuOnTaskbarAt125Percent(t *testing.T) {
 		t.Fatalf("popup bounds %+v, want %+v", popup, want)
 	}
 }
+
+func TestTrayMenuMixedDPI(t *testing.T) {
+	// The secondary display starts above the primary and uses its own scale.
+	const right, bottom = 1920, -40
+	for _, tc := range []struct {
+		name                 string
+		scale                float32
+		width, height, inset int
+	}{
+		{"100%", 1, 152, 117, 12},
+		{"125%", 1.25, 190, 146, 15},
+		{"150%", 1.5, 228, 176, 18},
+		{"175%", 1.75, 266, 205, 21},
+		{"200%", 2, 304, 234, 24},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			screen := &application.Screen{
+				ScaleFactor:    tc.scale,
+				PhysicalBounds: application.Rect{X: 0, Y: bottom - 1080, Width: right, Height: 1080},
+			}
+			click := application.Point{X: right - 1, Y: bottom - 1}
+			got := trayMenuBounds(click, screen)
+			want := application.Rect{
+				X: right - tc.width - tc.inset, Y: click.Y - tc.height - tc.inset,
+				Width: tc.width + 2*tc.inset, Height: tc.height + 2*tc.inset,
+			}
+			if got != want {
+				t.Fatalf("popup bounds %+v, want %+v", got, want)
+			}
+		})
+	}
+}

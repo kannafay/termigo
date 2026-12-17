@@ -8,6 +8,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "Termigo"
+VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "Termigo Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Termigo"
@@ -21,6 +22,8 @@ VIAddVersionKey "LegalCopyright" "Termigo"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
+LangString RemoveFailed ${LANG_SIMPCHINESE} "无法移除 Termigo。请先从系统托盘退出程序，检查目录权限后重试。"
+LangString RemoveFailed ${LANG_ENGLISH} "Could not remove Termigo. Quit it from the system tray, check folder permissions and try again."
 
 Section "Termigo"
   SetShellVarContext current
@@ -39,7 +42,15 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
+  ; A window closed to the tray can still hold the executable open.
+  IfFileExists "$INSTDIR\Termigo.exe" 0 removed
+  ClearErrors
   Delete "$INSTDIR\Termigo.exe"
+  IfErrors 0 removed
+  MessageBox MB_ICONSTOP|MB_OK "$(RemoveFailed)" /SD IDOK
+  SetErrorLevel 2
+  Abort
+  removed:
   Delete "$SMPROGRAMS\Termigo.lnk"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

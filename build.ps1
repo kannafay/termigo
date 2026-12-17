@@ -46,7 +46,16 @@ try {
     }
     $arch = go env GOARCH
     if ($arch -ne 'amd64') { throw 'This build targets Windows x64.' }
-    $version = (Get-Content -Raw 'build/windows/info.json' | ConvertFrom-Json).info.'0409'.ProductVersion
+    $info = Get-Content -Raw 'build/windows/info.json' | ConvertFrom-Json
+    $version = $info.info.'0409'.ProductVersion
+    $manifest = [xml](Get-Content -Raw 'build/windows/termigo.exe.manifest')
+    if ($version -cnotmatch '^(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}$' -or
+        ($version.Split('.') | Where-Object { [int]$_ -gt 65535 }) -or
+        $info.info.'0409'.FileVersion -ne $version -or
+        $info.fixed.file_version -ne "$version.0" -or $info.fixed.product_version -ne "$version.0" -or
+        $manifest.assembly.assemblyIdentity.version -ne $version) {
+        throw 'Check the Windows file, product and manifest versions before building Termigo.'
+    }
     $lock = (Get-FileHash -LiteralPath 'frontend/package-lock.json').Hash
     $stamp = 'frontend/node_modules/.termigo-lock'
     if (!(Test-Path $stamp) -or !(Test-Path 'frontend/node_modules/.bin/vite.cmd') -or !(Test-Path 'frontend/node_modules/@jsquash/oxipng') -or (Get-Content $stamp -Raw).Trim() -ne $lock) {
@@ -91,9 +100,10 @@ try {
             if (!$nsis) { $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe' }
         }
         if (!(Test-Path $nsis)) { throw 'NSIS 3 is required to build the Windows installer. The portable ZIP is ready.' }
-        Invoke-BuildTool $nsis @('/V2',"/DVERSION=$version","/DPREFIX=$prefix",'build/windows/installer.nsi')
+        Invoke-BuildTool $nsis @('/V2','/INPUTCHARSET','UTF8',"/DVERSION=$version","/DPREFIX=$prefix",'build/windows/installer.nsi')
         # The updater replaces only the application binary, never user data or portable.flag.
         Copy-Item -LiteralPath $app -Destination "bin/$prefix-update.exe" -Force
+        & "$PSScriptRoot/build/windows/verify.ps1" -Version $version
         Write-Output "Packaged bin/$prefix-portable.zip, bin/$prefix-setup.exe and bin/$prefix-update.exe"
     }
 } finally {
