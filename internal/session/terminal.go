@@ -130,6 +130,14 @@ func (s *terminalService) Write(id, input string) error {
 	if t == nil {
 		return errors.New("会话已关闭")
 	}
+	// The SSH channel has one writer. Keep stop independent of a blocked send.
+	t.inputMu.Lock()
+	defer t.inputMu.Unlock()
+	select {
+	case <-t.cancel:
+		return errors.New("会话已关闭")
+	default:
+	}
 	_, err := t.console.Write([]byte(input))
 	return err
 }
@@ -160,6 +168,7 @@ type terminal struct {
 	out          chan string
 	cancel       chan struct{}
 	done         chan struct{}
+	inputMu      sync.Mutex
 	mu           sync.Mutex
 	exited       bool
 	disconnected bool

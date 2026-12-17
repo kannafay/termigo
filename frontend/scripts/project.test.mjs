@@ -110,7 +110,8 @@ test('SFTP and projects share one login, reconnect together and close exactly on
     {
       OpenSFTP: async (_, login) => {
         logins.push(login)
-        return login.secret ? { id: 's' + waits.length } : { step: 'sftp' }
+        const jump = { id: 'jump', address: 'original.test' }
+        return login.secret ? { id: 's' + waits.length, jump } : { step: 'sftp', jump }
       },
       WaitSFTP() {
         const wait = Promise.withResolvers()
@@ -140,6 +141,7 @@ test('SFTP and projects share one login, reconnect together and close exactly on
   assert.ok(connection.failure.value)
   await connection.connect()
   assert.equal(logins.at(-1).secret, undefined)
+  assert.deepEqual(logins.at(-1).jump, { id: 'jump', address: 'original.test' })
   void connection.connect({ secret: 'fixture' })
   await setImmediate()
   connection.detach()

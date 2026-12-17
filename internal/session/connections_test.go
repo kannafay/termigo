@@ -8,6 +8,51 @@ import (
 	"github.com/kannafay/termigo/internal/files"
 )
 
+type blockedConsole struct {
+	input  chan string
+	resume chan struct{}
+}
+
+func (c blockedConsole) Resize(int, int) error { return nil }
+func (c blockedConsole) Write(p []byte) (int, error) {
+	c.input <- string(p)
+	<-c.resume
+	return len(p), nil
+}
+
+func TestInputIsolation(t *testing.T) {
+	s := New(nil, "")
+	defer s.Shutdown()
+	open := func(id string) blockedConsole {
+		c := blockedConsole{make(chan string, 2), make(chan struct{})}
+		term := newTerminal(c, func() error { close(c.resume); return nil })
+		close(term.done)
+		s.tabs[id] = term
+		return c
+	}
+	a, b := open("a"), open("b")
+	send := func(id, text string) <-chan error {
+		done := make(chan error, 1)
+		go func() { done <- s.Write(id, text) }()
+		return done
+	}
+	first := send("a", "one")
+	<-a.input
+	second := send("a", "two")
+	other := send("b", "three")
+	if <-b.input != "three" {
+		t.Fatal("input sent to another terminal")
+	}
+	s.Close("a")
+	if <-first != nil || <-second == nil || len(a.input) != 0 || len(other) != 0 {
+		t.Fatal("queued input reached a closed console or disrupted another pane")
+	}
+	s.Close("b")
+	if err := <-other; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSessionOperationBoundaries(t *testing.T) {
 	t.Parallel()
 	s := New(nil, t.TempDir())

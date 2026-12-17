@@ -235,7 +235,7 @@ async function start(automatic = false) {
     // Confirmations and temporary passwords are never carried into a new login.
     const request: Login = automatic ? {} : { ...login }
     if (props.skipForwards && props.host) request.skipForwards = true
-    if (automatic && lastJump) request.jump = lastJump
+    if (lastJump) request.jump = lastJump
     connecting = beginSession(Sessions, request, (input) =>
       Sessions.Open(props.host, terminal.cols, terminal.rows, input),
     )

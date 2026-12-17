@@ -146,6 +146,49 @@ test('a commit blocks duplicate writes, project closure and save-all until the s
   assert.equal(git.notice.value, '')
 })
 
+test('a failed commit reads the new index and requires confirmation before retrying', async (t) => {
+  const { git, change, calls } = setup(t, {
+    write: (req) => req.version === 'v1' ? Promise.reject(Error('仓库状态已变化')) : Promise.resolve(''),
+  })
+  await git.show()
+  git.message.value = 'keep me'
+  git.confirmation.value = true
+  change({ ...snapshot(file('other.txt', 'A')), version: 'v2' })
+  await git.write()
+  assert.equal(git.error.value, '仓库状态已变化')
+  assert.equal(git.selected.value.path, 'other.txt')
+  assert.equal(git.message.value, 'keep me')
+  await git.write()
+  assert.equal(calls.filter((call) => call.action === 'commit').length, 1)
+  git.confirmation.value = true
+  change(snapshot())
+  await git.write()
+  assert.deepEqual(calls.filter((call) => call.action === 'commit').map((call) => call.version), ['v1', 'v2'])
+  assert.equal(git.message.value, '')
+  assert.equal(git.patch.value, '')
+  assert.equal(git.error.value, '')
+})
+
+test('a failed write followed by a failed refresh never reuses the old index', async (t) => {
+  let offline = false
+  const { git } = setup(t, {
+    status: () => offline ? Promise.reject(Error('offline')) : undefined,
+    write: () => Promise.reject(Error('failed')),
+  })
+  await git.show()
+  git.message.value = 'keep me'
+  offline = true
+  await git.write(git.selected.value)
+  assert.match(git.error.value, /failed/)
+  assert.match(git.error.value, /offline/)
+  assert.equal(git.patch.value, '')
+  assert(!git.canCommit.value)
+  offline = false
+  await git.refresh()
+  assert(git.canCommit.value)
+  assert.equal(git.message.value, 'keep me')
+})
+
 test('closing a preview cancels it and late results cannot leak to the next session', async (t) => {
   const late = Promise.withResolvers()
   let cancelled = false,

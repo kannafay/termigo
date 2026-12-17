@@ -35,6 +35,7 @@ export function createSftpConnection(api: Transport, host: Host) {
   const prompt = shallowRef<OpenResult>()
   let owners = 0
   let login: Login = {}
+  let lastJump: Login['jump']
   let opening: Attempt | undefined
 
   function cancel() {
@@ -61,7 +62,7 @@ export function createSftpConnection(api: Transport, host: Host) {
 
   async function connect(reply: Login = {}) {
     if (opening || id.value || !owners) return
-    login = { ...login, jump: prompt.value?.jump, ...reply }
+    login = { ...login, jump: lastJump ?? prompt.value?.jump, ...reply }
     prompt.value = undefined
     failure.value = ''
     let request: Attempt | undefined
@@ -82,6 +83,7 @@ export function createSftpConnection(api: Transport, host: Host) {
         failure.value = result.offline || '无法连接 SFTP'
         return
       }
+      lastJump = result.jump
       id.value = result.id
       void monitor(result.id)
     } catch (e) {

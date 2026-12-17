@@ -112,10 +112,11 @@ export function useProjectGit(root: string, session: () => string, files: Projec
       }
     }
   }
-  async function refresh(prefer = selected.value) {
+  async function refresh(prefer = selected.value, writeError = '') {
     if (!session() || busy.value || !visible.value) return
     const run = generation
-    error.value = ''
+    error.value = writeError
+    confirmation.value = false
     loading.value = true
     try {
       const data = await (read = api.GitStatus(session(), root))
@@ -123,7 +124,7 @@ export function useProjectGit(root: string, session: () => string, files: Projec
       status.value = data
     } catch (e) {
       if (run === generation) {
-        error.value = reason(e)
+        error.value = [...new Set([writeError, reason(e)].filter(Boolean))].join('\n')
         status.value = undefined
       }
     } finally {
@@ -136,6 +137,8 @@ export function useProjectGit(root: string, session: () => string, files: Projec
     const items = groups.value.flatMap((group) => group.rows)
     const next = items.find((row) => row.path === prefer?.path && row.staged === prefer.staged) ?? items[0]
     selected.value = undefined
+    patch.value = ''
+    patchError.value = ''
     if (next) await preview(next)
   }
 
@@ -152,6 +155,7 @@ export function useProjectGit(root: string, session: () => string, files: Projec
     } else if (!confirmation.value || !canCommit.value) return
     const run = generation
     const action = row ? (row.staged ? 'unstage' : 'stage') : 'commit'
+    let failure = ''
     writing.value = true
     error.value = ''
     notice.value = ''
@@ -164,12 +168,13 @@ export function useProjectGit(root: string, session: () => string, files: Projec
         notice.value = t('已提交')
       }
     } catch (e) {
-      if (run === generation) error.value = reason(e)
-      return
+      if (run !== generation) return
+      failure = reason(e)
     } finally {
       writing.value = false
     }
-    await refresh(row ? { ...row, staged: !row.staged } : undefined)
+    // A failed command may have changed the index. Only re-read, never retry a write.
+    await refresh(row && !failure ? { ...row, staged: !row.staged } : row, failure)
   }
 
   return {
