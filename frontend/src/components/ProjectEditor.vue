@@ -165,7 +165,7 @@ defineExpose({ shortcut, focus, replace })
             :disabled="offline"
             @click="toggle"
           >
-            <component :is="busy ? LoaderCircle : CodeXml" :class="{ 'animate-spin': busy }" :size="16" />
+            <component :is="busy ? LoaderCircle : CodeXml" :class="{ 'loading-spin-slow': busy }" :size="16" />
           </button>
         </AppTooltip>
         <EditorTools :file="file" @reload="request(file, 'reload')" />

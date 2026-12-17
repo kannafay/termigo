@@ -3,9 +3,12 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/kannafay/termigo/internal/storage"
 )
 
 // SaveBackup obtains the destination from the native picker, never from the
@@ -40,19 +43,9 @@ func (s *Service) SaveBackup(data string) (bool, error) {
 	if os.SameFile(target, profile) {
 		return false, errors.New("请将备份保存到应用数据目录之外")
 	}
-	f, err := os.CreateTemp(dir, ".termigo-*.tmp")
-	if err != nil {
-		return false, err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.WriteString(data); err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
+	err = storage.Replace(path, ".termigo-*.tmp", func(w io.Writer) error {
+		_, err := io.WriteString(w, data)
+		return err
+	})
 	return err == nil, err
 }

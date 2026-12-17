@@ -11,6 +11,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/kannafay/termigo/internal/storage"
 )
 
 const (
@@ -85,11 +87,10 @@ func (s *Service) record(source, kind string, frames []string) {
 		return
 	}
 	defer root.Remove(name)
-	err = json.NewEncoder(out).Encode(entries)
+	err = storage.WriteAndClose(out, func(w io.Writer) error {
+		return json.NewEncoder(w).Encode(entries)
+	})
 	if err == nil {
-		err = out.Sync()
-	}
-	if closeErr := out.Close(); err == nil && closeErr == nil {
 		_ = root.Rename(name, filename)
 	}
 }

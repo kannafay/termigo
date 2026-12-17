@@ -125,7 +125,7 @@ function openFile(row: GitRow) {
         <span v-if="notice" role="status" class="success"><Check :size="14" />{{ notice }}</span>
         <AppTooltip :text="t('刷新 Git 状态')">
           <button class="icon-btn" :aria-label="t('刷新 Git 状态')" :disabled="busy" @click="reload">
-            <RefreshCw :class="{ spinning: loading }" />
+            <RefreshCw :class="{ 'loading-spin-slow': loading }" />
           </button>
         </AppTooltip>
       </div>
@@ -410,14 +410,6 @@ header span {
 @media (prefers-reduced-motion: no-preference) {
   .file {
     transition: background-color 100ms var(--ease);
-  }
-  .spinning {
-    animation: spin 1s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
 }
 </style>

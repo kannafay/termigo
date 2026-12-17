@@ -391,6 +391,18 @@ kbd {
   pointer-events: none !important;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .loading-spin,
+  .loading-spin-slow {
+    animation: loading-spin 900ms linear infinite;
+  }
+  .loading-spin-slow {
+    animation-duration: 1s;
+  }
+  @keyframes loading-spin {
+    to {
+      rotate: 1turn;
+    }
+  }
   button,
   .menu-item,
   .tab {

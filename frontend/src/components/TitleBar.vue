@@ -199,6 +199,7 @@ watch(labels, measureSessions, { flush: 'post' })
     </div>
     <nav
       ref="list"
+      class="tab-scroll"
       :aria-label="t('标签页')"
       :style="{ scrollPaddingInline: edge + 'px' }"
       @wheel="dragging ? $event.preventDefault() : onWheel($event)"
@@ -408,18 +409,7 @@ nav {
   height: 100%;
   align-items: end;
   padding-inline-end: var(--tab-radius);
-  overflow-x: auto;
-  scrollbar-width: none;
   --wails-draggable: no-drag;
-}
-nav[data-overflow] {
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    black var(--fade-left),
-    black calc(100% - var(--fade-right)),
-    transparent
-  );
 }
 .brand.compact + nav {
   margin-inline-start: calc(-1 * var(--tab-radius));

@@ -74,7 +74,7 @@ onBeforeUnmount(connection.detach)
   <ScrollArea v-else padding="12px">
     <div class="connection" role="status">
       <ServerOff v-if="failure" :size="26" />
-      <LoaderCircle v-else :size="26" class="spinner" />
+      <LoaderCircle v-else :size="26" class="loading-spin" />
       <strong>{{ formatTarget(host) }}</strong>
       <p>{{ failure || (prompt ? t('等待验证') : t('正在连接…')) }}</p>
       <div v-if="failure" class="choices">
@@ -123,7 +123,7 @@ onBeforeUnmount(connection.detach)
 .connection p {
   user-select: text;
 }
-.spinner {
+.loading-spin {
   color: var(--accent);
 }
 .choices {
@@ -132,15 +132,5 @@ onBeforeUnmount(connection.detach)
   justify-content: center;
   margin-top: 8px;
   gap: 8px;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .spinner {
-    animation: spin 900ms linear infinite;
-  }
-  @keyframes spin {
-    to {
-      rotate: 1turn;
-    }
-  }
 }
 </style>

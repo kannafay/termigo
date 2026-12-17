@@ -10,6 +10,6 @@ export function updateScrollFade(el: HTMLElement, axis: 'horizontal' | 'vertical
   const max = horizontal ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight
   const offset = horizontal ? el.scrollLeft : el.scrollTop
   el.toggleAttribute('data-overflow', max > 1)
-  el.style.setProperty(horizontal ? '--fade-left' : '--fade-top', fade(offset))
-  el.style.setProperty(horizontal ? '--fade-right' : '--fade-bottom', fade(max - offset))
+  el.style.setProperty('--fade-start', fade(offset))
+  el.style.setProperty('--fade-end', fade(max - offset))
 }

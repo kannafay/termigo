@@ -268,7 +268,7 @@ function icon(row: TreeRow) {
                 aria-hidden="true"
                 @click.stop="toggle(row)"
               >
-                <LoaderCircle v-if="loading.has(row.path)" :size="13" class="spinner" />
+                <LoaderCircle v-if="loading.has(row.path)" :size="13" class="loading-spin" />
                 <CircleAlert v-else-if="failures.has(row.path)" :size="14" class="failed" />
                 <ChevronRight v-else :size="14" class="arrow" />
               </span>
@@ -375,14 +375,6 @@ header span {
     transition:
       color 120ms var(--ease),
       background-color 120ms var(--ease);
-  }
-  .spinner {
-    animation: spin 900ms linear infinite;
-  }
-  @keyframes spin {
-    to {
-      rotate: 1turn;
-    }
   }
 }
 </style>

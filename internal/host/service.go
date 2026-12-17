@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
+
+	"github.com/kannafay/termigo/internal/storage"
 )
 
 var ErrNotFound = errors.New("主机已不存在，请刷新列表")
@@ -172,24 +175,10 @@ func (s *Service) Delete(id string) ([]Host, error) {
 	return public(items), s.persist(items)
 }
 
-// Replace only after the complete new file is on disk, including on a USB drive.
 func (s *Service) persist(items []record) error {
-	f, err := os.CreateTemp(filepath.Dir(s.path), ".hosts-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	enc := json.NewEncoder(f)
-	enc.SetIndent("", "  ")
-	err = enc.Encode(items)
-	if err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), s.path)
+	return storage.Replace(s.path, ".hosts-*.tmp", func(w io.Writer) error {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(items)
+	})
 }

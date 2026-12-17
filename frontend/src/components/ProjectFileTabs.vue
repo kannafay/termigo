@@ -106,7 +106,7 @@ function retire(el: Element) {
     </AppTooltip>
     <div
       ref="list"
-      class="strip"
+      class="tab-scroll"
       role="tablist"
       :aria-label="t('已打开的文件')"
       :style="{ scrollPaddingInline: edge + 'px' }"
@@ -137,7 +137,7 @@ function retire(el: Element) {
                   @keydown="keydown($event, i)"
                   @click="activate(file)"
                 >
-                  <LoaderCircle v-if="file.loading.value || file.saving.value" class="spinner" :size="14" />
+                  <LoaderCircle v-if="file.loading.value || file.saving.value" class="loading-spin" :size="14" />
                   <CircleAlert v-else-if="file.error.value" class="failed" :size="14" />
                   <component :is="projectFileIcon(file.name)" v-else :size="14" />
                   <bdi class="truncate">{{ file.name }}</bdi>
@@ -189,20 +189,6 @@ function retire(el: Element) {
 .file-tabs > button[aria-pressed='true'] {
   color: var(--accent);
   background: var(--accent-soft);
-}
-.strip {
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.strip[data-overflow] {
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    black var(--fade-left),
-    black calc(100% - var(--fade-right)),
-    transparent
-  );
 }
 .track {
   width: max-content;
@@ -282,14 +268,6 @@ function retire(el: Element) {
   .file-leave-to {
     max-width: 0;
     opacity: 0;
-  }
-  .spinner {
-    animation: spin 900ms linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
 }
 </style>

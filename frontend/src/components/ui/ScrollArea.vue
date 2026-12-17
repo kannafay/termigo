@@ -55,13 +55,4 @@ onBeforeUnmount(() => {
   min-height: 100%;
   padding-inline-end: var(--scrollbar-space);
 }
-.fade-edges[data-overflow] {
-  mask-image: linear-gradient(
-    to bottom,
-    transparent,
-    black var(--fade-top),
-    black calc(100% - var(--fade-bottom)),
-    transparent
-  );
-}
 </style>

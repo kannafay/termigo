@@ -101,7 +101,7 @@ defineExpose({ navigateByKey })
           :disabled="control.disabled"
           @click="control.run()"
         >
-          <component :is="control.icon" :class="{ spinning: loading && control.icon === RefreshCw }" />
+          <component :is="control.icon" :class="{ 'loading-spin': loading && control.icon === RefreshCw }" />
         </button>
       </AppTooltip>
     </template>
@@ -220,16 +220,6 @@ h2 svg {
   }
   .failure {
     margin-bottom: 2px;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .spinning {
-    animation: spin 900ms linear infinite;
-  }
-  @keyframes spin {
-    to {
-      rotate: 1turn;
-    }
   }
 }
 </style>

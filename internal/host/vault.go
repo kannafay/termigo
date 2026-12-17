@@ -6,10 +6,13 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
+
+	"github.com/kannafay/termigo/internal/storage"
 )
 
 var ErrLocked = errors.New("请先解锁凭据库")
@@ -125,13 +128,9 @@ func (s *Service) createVault(password string) error {
 	if err != nil {
 		return errors.New("无法创建凭据库，请检查目录或重新打开设置")
 	}
-	err = json.NewEncoder(f).Encode(v)
-	if err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
+	err = storage.WriteAndClose(f, func(w io.Writer) error {
+		return json.NewEncoder(w).Encode(v)
+	})
 	if err != nil {
 		_ = os.Remove(s.vaultPath)
 		return errors.New("凭据库写入失败")
