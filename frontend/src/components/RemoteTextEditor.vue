@@ -4,9 +4,8 @@ import { matchShortcut, shortcutHint } from '../shortcuts'
 import { computed, useTemplateRef, watch } from 'vue'
 import { FilePenLine } from 'lucide-vue-next'
 import { remotePath } from '../filePaths.ts'
-import { Sessions } from '../desktop'
 import { useEditorActions, useEditorFocus } from '../composables/useEditorActions'
-import { useRemoteText, type TextTarget } from '../composables/useRemoteText'
+import { useRemoteText, type TextAPI, type TextTarget } from '../composables/useRemoteText'
 import { watchEdits, type EditStatus } from '../composables/useExitProtection'
 import EditorTools from './EditorTools.vue'
 import CodeEditor from './ui/CodeEditor.vue'
@@ -14,21 +13,22 @@ import AppDialog from './ui/AppDialog.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
-const props = defineProps<{ target?: TextTarget; session: string }>()
-const emit = defineEmits<{ close: []; saved: [file: TextTarget]; edits: [status: EditStatus] }>()
+const props = defineProps<{ target?: TextTarget; session: string; failure: string; documents: TextAPI }>()
+const emit = defineEmits<{ close: []; reconnect: []; saved: [file: TextTarget]; edits: [status: EditStatus] }>()
 const panel = useTemplateRef('panel')
 const input = useTemplateRef('input')
 const focus = useEditorFocus(panel, input)
 const file = useRemoteText(
-  Sessions,
+  props.documents,
   () => props.target,
   () => props.session,
   (target) => emit('saved', target),
+  true,
 )
 const { source, draft, loading, saving, dirty, connected, canSave, save, format } = file
 const { confirm, request, discard } = useEditorActions(() => emit('close'))
 const path = computed(() => props.target ? remotePath(props.target.path, props.target.name) : '')
-const notice = computed(() => connected.value ? file.notice.value : t('SFTP 连接已断开'))
+const notice = computed(() => connected.value ? file.notice.value : props.failure || t('正在连接…'))
 
 function saveByKey(event: KeyboardEvent) {
   if (!matchShortcut(event, 'save')) return
@@ -78,7 +78,10 @@ watch(
           <span v-if="dirty" class="dirty">{{ t('未保存') }}</span>
         </span>
         <button class="button" :disabled="saving" @click="request(file)">{{ t('关闭') }}</button>
-        <AppTooltip v-if="source && !source.readOnly" :text="shortcutHint('save', t('保存'))" side="top">
+        <button v-if="!connected" class="button primary" :disabled="!failure || saving" @click="focus(); emit('reconnect')">
+          {{ t('重新连接') }}
+        </button>
+        <AppTooltip v-else-if="source && !source.readOnly" :text="shortcutHint('save', t('保存'))" side="top">
           <button class="button primary" :disabled="!canSave" @click="save">
             {{ saving ? t('保存中…') : t('保存') }}
           </button>

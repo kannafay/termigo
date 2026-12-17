@@ -6,6 +6,7 @@ import { t } from '../i18n.ts'
 import { useExitProtection, type ExitAction } from './useExitProtection'
 import type { Tab } from './useTabs'
 import { useUpdates } from './useUpdates'
+import { discardOpenDrafts } from './useDraftRecovery'
 
 // The main window owns the update and exit listeners across settings dialogs.
 export function useAppLifecycle(tabs: Ref<Tab[]>, busy: Ref<boolean>, hasDialog: () => boolean) {
@@ -25,6 +26,7 @@ export function useAppLifecycle(tabs: Ref<Tab[]>, busy: Ref<boolean>, hasDialog:
   }
 
   function finish(action: ExitAction) {
+    discardOpenDrafts()
     if (action === 'update') void updates.install()
     else if (action === 'restart') void Events.Emit('app:restart')
     else void Application.Quit()

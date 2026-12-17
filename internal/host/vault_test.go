@@ -118,6 +118,35 @@ func TestVaultPortable(t *testing.T) {
 	}
 }
 
+func TestEncryptedDraftRecovery(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir)
+	if err := s.UnlockVault(testMaster, true); err != nil {
+		t.Fatal(err)
+	}
+	const draft = "test-only-本地草稿"
+	sealed, err := s.SealDraft("one", draft)
+	if err != nil || sealed == "" || sealed == draft {
+		t.Fatal(err)
+	}
+	restored := New(dir)
+	if _, err := restored.UnsealDraft("one", sealed); !errors.Is(err, ErrLocked) {
+		t.Fatal(err)
+	}
+	if err := restored.UnlockVault(testMaster, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restored.UnsealDraft("two", sealed); !errors.Is(err, errDraft) {
+		t.Fatal("wrong account accepted")
+	}
+	if _, err := restored.UnsealDraft("one", sealed[4:]); !errors.Is(err, errDraft) {
+		t.Fatal("corrupt draft accepted")
+	}
+	if value, err := restored.UnsealDraft("one", sealed); err != nil || value != draft {
+		t.Fatal("failed to recover")
+	}
+}
+
 func TestVaultChangedWhileOpen(t *testing.T) {
 	s, other := New(t.TempDir()), New(t.TempDir())
 	for _, vault := range []*Service{s, other} {

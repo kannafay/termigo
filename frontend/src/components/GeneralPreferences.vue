@@ -5,6 +5,7 @@ import { Check, Copy, LockKeyhole, LockKeyholeOpen } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
 import { Hosts, type Profile } from '../desktop'
 import { useErrorMessage } from '../errors'
+import { recoverDrafts } from '../composables/useDraftRecovery'
 import { themeMode, themeOptions } from '../appearance'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import VaultDialog from './VaultDialog.vue'
@@ -43,6 +44,15 @@ async function toggleVault() {
   }
 }
 
+function toggleRecovery(enabled: boolean) {
+  try {
+    localStorage.setItem('recoverDrafts', String(enabled))
+    recoverDrafts.value = enabled
+  } catch {
+    error.value = '未能保存恢复副本，请检查凭据库和本地空间'
+  }
+}
+
 async function copyPath(path: string) {
   error.value = ''
   copied.value = false
@@ -76,6 +86,17 @@ async function copyPath(path: string) {
       <component :is="vault === 'locked' ? LockKeyholeOpen : LockKeyhole" :size="14" aria-hidden="true" />
       {{ vault === 'open' ? t('锁定') : vault === 'new' ? t('设置主密码') : t('解锁') }}
     </button>
+  </div>
+  <div class="pref">
+    <span>{{ t('加密草稿恢复') }}</span>
+    <AppTooltip :text="t('解锁后在本地保留加密副本，重新打开同一文件可恢复')" side="left">
+      <AppSwitch
+        :model-value="recoverDrafts"
+        :aria-label="t('加密草稿恢复')"
+        :disabled="vault !== 'open' && !recoverDrafts"
+        @update:model-value="toggleRecovery"
+      />
+    </AppTooltip>
   </div>
   <div class="pref">
     <span>{{ t('运行模式') }}</span>

@@ -1,10 +1,12 @@
 import { message, useErrorMessage } from '../errors.ts'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import type { TextDocument, TextEdit } from '../desktop'
+import { useDraftRecovery, type Recovery } from './useDraftRecovery.ts'
 
 export type RemoteText = ReturnType<typeof useRemoteText>
 export type TextTarget = { session: string; path: string; name: string }
 export type TextAPI = {
+  recovery?: Recovery
   ReadRemoteText: (
     session: string,
     path: string,
@@ -25,7 +27,6 @@ export function useRemoteText(
   const localError = useErrorMessage()
   const saveError = useErrorMessage()
   const error = computed(() => localError.value || saveError.value)
-  const notice = computed(() => error.value || message(source.value?.readOnly || ''))
   const format = computed(() => {
     const doc = source.value
     return doc ? `UTF-8${doc.bom ? ' BOM' : ''} · ${message(doc.ending || '')}` : ''
@@ -33,6 +34,8 @@ export function useRemoteText(
   const loading = shallowRef(false)
   const saving = shallowRef(false)
   const dirty = computed(() => !!source.value && draft.value !== source.value.text)
+  const recovery = useDraftRecovery(api.recovery, target, source, draft, dirty)
+  const notice = computed(() => error.value || message(source.value?.readOnly || '') || recovery.warning.value)
   const connected = computed(() => !!session() && target()?.session === session())
   const canSave = computed(
     () => connected.value && dirty.value && !loading.value && !saving.value && !source.value?.readOnly,
@@ -128,7 +131,7 @@ export function useRemoteText(
     target,
     (file, previous) => {
       cancelRead()
-      // A project stays bound to one host. Keep its draft and revision across
+      // An editor stays bound to one host. Keep its draft and revision across
       // sessions; only an explicit save may publish it after reconnecting.
       if (
         keepOnReconnect &&
@@ -152,6 +155,7 @@ export function useRemoteText(
   })
   return {
     source,
+    recovery,
     draft,
     error,
     notice,

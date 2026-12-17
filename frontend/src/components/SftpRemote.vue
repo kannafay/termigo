@@ -3,7 +3,7 @@ import { t } from '../i18n.ts'
 import { inject, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { LoaderCircle, RefreshCw, ServerOff } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
-import { Sessions, type Directory, type Host } from '../desktop'
+import { Hosts, Sessions, type Directory, type Host } from '../desktop'
 import { createProject, createSftpConnection, type Project } from '../composables/sftpConnection'
 import DirectoryPane from './DirectoryPane.vue'
 import RemoteTextEditor from './RemoteTextEditor.vue'
@@ -47,13 +47,19 @@ watch(
 
 let lastPath = project?.root ?? ''
 const { remote } = inject(transferKey)!
-const files = useProjectFiles(Sessions, () => id.value, refreshFile)
+const documents = {
+  ReadRemoteText: Sessions.ReadRemoteText,
+  SaveRemoteText: Sessions.SaveRemoteText,
+  recovery: { host, vault: Hosts, storage: localStorage },
+}
+const files = useProjectFiles(documents, () => id.value, refreshFile)
 function refreshFile(file: TextTarget) {
   const pane = remote.value
   if (pane?.id === file.session && pane.path === file.path && !pane.blocked) void pane.refresh()
 }
 watchEdits(files, (edits) => emit('edits', edits))
 watch(id, (session) => {
+  if (session && editor.value) editor.value = { ...editor.value, session }
   if (!session && !files.selected.value) files.select(files.tabs.value[0])
 })
 
@@ -110,9 +116,12 @@ onBeforeUnmount(connection.detach)
   <RemoteTextEditor
     v-if="!project?.root"
     :target="editor"
+    :documents="documents"
     @edits="emit('edits', $event)"
     @saved="refreshFile"
     :session="id"
+    :failure="failure"
+    @reconnect="connect()"
     @close="editor = undefined"
   />
 </template>
