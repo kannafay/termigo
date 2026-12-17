@@ -12,7 +12,11 @@ import { discardOpenDrafts } from './useDraftRecovery'
 export function useAppLifecycle(tabs: Ref<Tab[]>, busy: Ref<boolean>, hasDialog: () => boolean) {
   const profile = shallowRef<Profile>()
   const initError = shallowRef('')
-  const mode = computed(() => (profile.value ? (profile.value.portable ? t('便携版') : t('标准版')) : ''))
+  const mode = computed(() => {
+    if (!profile.value) return ''
+    if (profile.value.version === 'dev') return t('开发版')
+    return profile.value.portable ? t('便携版') : t('标准版')
+  })
   const exit = useExitProtection(() => tabs.value, () => busy.value, hasDialog, finish)
   const updates = useUpdates(Updates, localStorage, () => exit.impact.value.blocked)
 
