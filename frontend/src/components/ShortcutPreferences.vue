@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, shallowRef } from 'vue'
+import { computed, nextTick, shallowRef, useTemplateRef } from 'vue'
 import { RotateCcw, Search, X } from 'lucide-vue-next'
 import {
   binding,
@@ -17,6 +17,7 @@ import ConfirmDialog from './ui/ConfirmDialog.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
 const query = shallowRef('')
+const search = useTemplateRef('search')
 const recording = shallowRef<ShortcutId>()
 const issue = shallowRef<{ id?: ShortcutId; text: string }>()
 const confirm = shallowRef(false)
@@ -50,15 +51,33 @@ function record(id: ShortcutId, e: KeyboardEvent) {
   if (chord) change(id, chord)
   else issue.value = { id, text: t('不支持这个按键') }
 }
-function change(id: ShortcutId, chord: string) {
+function filterBy(value: string) {
+  query.value = value
+  void nextTick(() => {
+    search.value?.focus({ preventScroll: true })
+    search.value?.select()
+  })
+}
+
+function change(id: ShortcutId, chord: string, reset?: MouseEvent) {
   const error = setBinding(id, chord)
-  if (!error) return listen()
-  issue.value = { id, text: error }
+  if (error) {
+    issue.value = { id, text: error }
+    return
+  }
+  listen()
+  // Follow the edited command only when the old shortcut was its last match.
+  if (!sections.value.some(({ ids }) => ids.includes(id))) {
+    filterBy(shortcutLabel(id) || commands[id].label)
+  } else if (reset?.currentTarget instanceof HTMLElement) {
+    reset.currentTarget.closest('.command')?.querySelector<HTMLButtonElement>('.binding')?.focus()
+  }
 }
 function resetAll() {
   confirm.value = false
   const error = resetBindings()
   issue.value = error ? { text: error } : undefined
+  if (!error) filterBy(sections.value.length ? query.value : '')
 }
 </script>
 
@@ -69,6 +88,7 @@ function resetAll() {
         <label>
           <Search :size="15" />
           <input
+            ref="search"
             v-model="query"
             :aria-label="t('搜索操作或按键')"
             :placeholder="t('搜索操作或按键')"
@@ -77,7 +97,7 @@ function resetAll() {
           />
         </label>
         <AppTooltip v-if="query" :text="t('清除搜索')">
-          <button class="icon-btn" :aria-label="t('清除快捷键搜索')" @click="query = ''"><X :size="14" /></button>
+          <button class="icon-btn" :aria-label="t('清除快捷键搜索')" @click="filterBy('')"><X :size="14" /></button>
         </AppTooltip>
       </div>
       <button class="text-action" :disabled="!modified.length" @click="confirm = true">
@@ -99,7 +119,7 @@ function resetAll() {
             <button
               class="icon-btn"
               :aria-label="t('重置{0}快捷键', commands[id].label)"
-              @click="change(id, commands[id].key)"
+              @click="change(id, commands[id].key, $event)"
               @blur="issue?.id === id && listen()"
             ><RotateCcw :size="14" /></button>
           </AppTooltip>
