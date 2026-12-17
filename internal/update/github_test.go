@@ -66,6 +66,43 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+func TestLatestNotFound(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		list   string
+		fail   bool
+	}{
+		{"before first release", 200, "[]", false},
+		{"preview only", 200, `[{"prerelease":true}]`, false},
+		{"inaccessible repository", 404, "[]", true},
+		{"rate limit", 403, "[]", true},
+		{"invalid response", 200, "null", true},
+		{"inconsistent stable release", 200, `[{"tag_name":"v1.0.0"}]`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := testService(t, testHost{}, func(r *http.Request) (*http.Response, error) {
+				switch r.URL.String() {
+				case latestURL:
+					resp := response("not found")
+					resp.StatusCode = http.StatusNotFound
+					return resp, nil
+				case "https://api.github.com/repos/kannafay/termigo/releases?per_page=1":
+					resp := response(tc.list)
+					resp.StatusCode = tc.status
+					return resp, nil
+				default:
+					t.Fatal(r.URL)
+					return nil, nil
+				}
+			})
+			if v, err := s.Check(t.Context()); (err != nil) != tc.fail || v != "" {
+				t.Fatalf("version=%q err=%v", v, err)
+			}
+		})
+	}
+}
+
 func TestDownload(t *testing.T) {
 	g := newProvider()
 	var payload string

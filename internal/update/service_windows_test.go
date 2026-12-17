@@ -82,4 +82,14 @@ func TestCancelAtStagingAndRetry(t *testing.T) {
 	if err := s.Download(t.Context(), version); err != nil || downloads != 3 || !s.DownloadReady(version) {
 		t.Fatalf("invalid staging was reused: downloads=%d err=%v", downloads, err)
 	}
+	// A file can change again while the user is reviewing the restart prompt.
+	if err := os.WriteFile(s.engine.DownloadedPath(), []byte("corrupt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Install(t.Context(), version); err == nil || s.restarting.Load() || s.DownloadReady(version) {
+		t.Fatal("failed installation did not restore a retryable state")
+	}
+	if err := s.Download(t.Context(), version); err != nil || downloads != 4 || !s.DownloadReady(version) {
+		t.Fatalf("retry after install validation failed: downloads=%d err=%v", downloads, err)
+	}
 }

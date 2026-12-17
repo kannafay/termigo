@@ -37,6 +37,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	update.FinishSwap(exe)
 	profile, err := config.Resolve(exe, *portable)
 	if err != nil {
 		log.Fatal(err)

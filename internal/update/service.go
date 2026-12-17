@@ -128,6 +128,14 @@ func (s *Service) DownloadReady(expected string) bool {
 	return !s.closed && !s.applying && s.ready && s.pending.Version == expected
 }
 
+func binaryDigest(src io.Reader) []byte {
+	sum := sha256.New()
+	if n, err := io.Copy(sum, io.LimitReader(src, maxBinary+1)); err != nil || n > maxBinary {
+		return nil
+	}
+	return sum.Sum(nil)
+}
+
 // Recheck the file on disk after a potentially long wait for confirmation.
 func validBinary(path string, release *updater.Release) bool {
 	info, err := os.Lstat(path)
@@ -139,8 +147,7 @@ func validBinary(path string, release *updater.Release) bool {
 		return false
 	}
 	defer file.Close()
-	sum := sha256.New()
-	if _, err := io.Copy(sum, io.LimitReader(file, maxBinary+1)); err != nil || !bytes.Equal(sum.Sum(nil), release.Verification.Digest) {
+	if sum := binaryDigest(file); sum == nil || !bytes.Equal(sum, release.Verification.Digest) {
 		return false
 	}
 	build, err := buildinfo.Read(file)
@@ -173,6 +180,7 @@ func (s *Service) Install(ctx context.Context, expected string) error {
 		s.mu.Unlock()
 		return errors.New("更新包校验失败，已保留当前版本")
 	}
+	staged, release := s.engine.DownloadedPath(), s.pending
 	s.applying = true
 	s.mu.Unlock()
 	if s.portable {
@@ -182,6 +190,8 @@ func (s *Service) Install(ctx context.Context, expected string) error {
 		defer os.Unsetenv(portableEnv)
 	}
 	// Restart asks Wails to quit only after its replacement helper is ready.
+	recordSwap(staged, release)
+	defer os.Unsetenv(swapEnv)
 	if err := s.engine.Restart(ctx); err != nil {
 		return s.restartFailed()
 	}

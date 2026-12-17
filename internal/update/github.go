@@ -20,12 +20,14 @@ import (
 )
 
 const (
-	repository = "kannafay/termigo"
-	latestURL  = "https://api.github.com/repos/" + repository + "/releases/latest"
-	maxBinary  = 128 << 20
+	repository  = "kannafay/termigo"
+	releasesURL = "https://api.github.com/repos/" + repository + "/releases"
+	latestURL   = releasesURL + "/latest"
+	maxBinary   = 128 << 20
 )
 
 var stable = regexp.MustCompile("^(0|[1-9][0-9]{0,4})[.](0|[1-9][0-9]{0,4})[.](0|[1-9][0-9]{0,4})$")
+var errNotFound = errors.New("GitHub release not found")
 
 // ProductVersion consists of three 16-bit Windows version components.
 func version(s string) ([]uint16, bool) {
@@ -45,6 +47,10 @@ func version(s string) ([]uint16, bool) {
 }
 
 type github struct{ client *http.Client }
+
+func updateFilename(version string) string {
+	return "Termigo-" + version + "-windows-amd64-update.exe"
+}
 
 func newProvider() *github {
 	return &github{client: &http.Client{Timeout: 5 * time.Minute, CheckRedirect: allowRedirect}}
@@ -74,6 +80,9 @@ func (g *github) get(ctx context.Context, url string) (*http.Response, error) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, errNotFound
+		}
 		return nil, fmt.Errorf("GitHub status %d", resp.StatusCode)
 	}
 	return resp, nil
@@ -86,15 +95,19 @@ func (g *github) Check(ctx context.Context, req updater.CheckRequest) (*updater.
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	resp, err := g.get(ctx, latestURL)
+	body, err := g.metadata(ctx, latestURL)
+	if errors.Is(err, errNotFound) {
+		// GitHub returns 404 both before the first stable release and when
+		// the repository is inaccessible. Confirm the public list first.
+		list, listErr := g.metadata(ctx, releasesURL+"?per_page=1")
+		var items []struct{ Prerelease bool }
+		if listErr == nil && json.Unmarshal(list, &items) == nil && items != nil &&
+			(len(items) == 0 || items[0].Prerelease) {
+			return nil, nil
+		}
+	}
 	if err != nil {
 		return nil, err
-	}
-	defer resp.Body.Close()
-	const limit = 1 << 20
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || len(body) > limit {
-		return nil, errors.New("invalid release response")
 	}
 	var data struct {
 		Tag               string `json:"tag_name"`
@@ -118,7 +131,7 @@ func (g *github) Check(ctx context.Context, req updater.CheckRequest) (*updater.
 	if slices.Compare(parts, current) <= 0 {
 		return nil, nil
 	}
-	name := "Termigo-" + next + "-windows-amd64-update.exe"
+	name := updateFilename(next)
 	for _, a := range data.Assets {
 		if a.Name != name || a.State != "uploaded" {
 			continue
@@ -137,6 +150,20 @@ func (g *github) Check(ctx context.Context, req updater.CheckRequest) (*updater.
 		}, nil
 	}
 	return nil, errors.New("missing Windows update asset")
+}
+
+func (g *github) metadata(ctx context.Context, url string) ([]byte, error) {
+	resp, err := g.get(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	const limit = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(body) > limit {
+		return nil, errors.New("invalid release response")
+	}
+	return body, nil
 }
 
 func (g *github) Download(ctx context.Context, release *updater.Release, dst io.Writer, progress func(int64, int64)) error {
