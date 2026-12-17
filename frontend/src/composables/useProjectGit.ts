@@ -1,3 +1,4 @@
+import { remotePath } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import { message as reason } from '../errors.ts'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
@@ -54,7 +55,7 @@ export function useProjectGit(root: string, session: () => string, files: Projec
   let read: Read<unknown> | undefined
 
   function dirty(row: GitRow) {
-    const full = root.replace(/\/$/, '') + '/' + row.path
+    const full = remotePath(root, row.path)
     return files.tabs.value.some((tab) => tab.fullPath === full && tab.dirty.value)
   }
 

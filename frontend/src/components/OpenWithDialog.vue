@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { windowsPath } from '../filePaths.ts'
 import { computed, inject } from 'vue'
 import { Dialogs } from '@wailsio/runtime'
 import { AppWindow, Check, ExternalLink, File, Folder, FolderOpen, Monitor, NotebookPen, Plus } from 'lucide-vue-next'
@@ -85,7 +86,7 @@ const progress = computed(() => {
           <button v-if="!saved" class="destination" :disabled="busy" @click="browse(false)">
             <bdi class="truncate">{{ folder || t('选择下载目录') }}</bdi><FolderOpen :size="16" />
           </button>
-          <p v-else class="copy">{{ folder }}{{ folder.endsWith('\\') ? '' : '\\' }}{{ saved }}</p>
+          <p v-else class="copy">{{ windowsPath(folder, saved) }}</p>
         </AppTooltip>
         <p class="hint" role="status">
           {{ phase === 'downloading' ? progress : note }}

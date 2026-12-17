@@ -1,3 +1,4 @@
+import { remoteName } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import { editorTool, projectSource, type ToolAPI } from './tool.ts'
 
@@ -107,7 +108,7 @@ export function languageClient(
   diagnostics: (message: Published) => void,
   failed: (reason: unknown) => void,
 ) {
-  const folder = { uri: fileURI(root), name: root.split('/').at(-1) || '/' }
+  const folder = { uri: fileURI(root), name: remoteName(root) }
   const pendingRequests = new Map<number, (reply: Reply) => void>()
   const tool = editorTool(api, session, root, name, receive, fail)
   let next = 0

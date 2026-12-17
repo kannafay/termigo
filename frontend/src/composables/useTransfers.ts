@@ -1,3 +1,4 @@
+import { remotePath, windowsPath } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import { message } from '../errors.ts'
 import { computed, onScopeDispose, shallowReactive, shallowRef, watch, type InjectionKey } from 'vue'
@@ -225,11 +226,11 @@ export function useTransfers(api: Transport, active: () => boolean) {
 
   // External editors need the actual published name, including any "(2)"
   // suffix. This also works in a project tab, which has no local pane.
-  async function downloadCopy(id: string, remotePath: string, item: { name: string; kind: string }, local: string) {
+  async function downloadCopy(id: string, directory: string, item: { name: string; kind: string }, local: string) {
     if (disposed || !id || remote.value?.id !== id) throw new Error(t('SFTP 连接已断开'))
     if (busy.value || prompt.value || paused.value) throw new Error(t('SFTP 会话正忙或已关闭'))
     const job = await enqueue(id, [{
-      local, remote: remotePath, name: item.name, kind: item.kind, upload: false, conflict: 'keep',
+      local, remote: directory, name: item.name, kind: item.kind, upload: false, conflict: 'keep',
     }])
     if (!job || !connected(job)) throw new Error(t('SFTP 连接已断开'))
     if (job.error) throw new Error(job.error)
@@ -241,8 +242,8 @@ export function useTransfers(api: Transport, active: () => boolean) {
     const { id, path } = remote.value
     const localPath = local.value?.path ?? ''
     const destination = upload ? path : localPath
-    const sep = upload ? '/' : '\\'
-    const target = folder ? destination + (destination.endsWith(sep) ? '' : sep) + folder : destination
+    const join = upload ? remotePath : windowsPath
+    const target = folder ? join(destination, folder) : destination
     const items = names.map((name) => (external ? droppedSource(name) : { name, local: localPath }))
     if (external) {
       const choice = await ask({

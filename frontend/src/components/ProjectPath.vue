@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { remoteName, splitRemotePath } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import { shortcutHint } from '../shortcuts'
 import { computed } from 'vue'
@@ -9,13 +10,13 @@ const { root, path } = defineProps<{ root: string; path: string }>()
 defineEmits<{ navigate: [path: string]; edit: [] }>()
 
 const crumbs = computed(() => {
-  const base = { name: root.split('/').at(-1) || '/', path: root }
+  const base = { name: remoteName(root), path: root }
   const parents = []
   let folder = path
   while (folder !== root && parents.length < 3) {
-    const slash = folder.lastIndexOf('/')
-    parents.unshift({ name: folder.slice(slash + 1), path: folder })
-    folder = folder.slice(0, slash) || '/'
+    const parent = splitRemotePath(folder)
+    parents.unshift({ name: parent.name, path: folder })
+    folder = parent.path
   }
   if (folder !== root) parents[0]!.name = '…'
   return [base, ...parents]

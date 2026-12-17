@@ -1,3 +1,4 @@
+import { splitRemotePath } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import { editorTool, projectSource, type ToolAPI } from './tool.ts'
 
@@ -43,7 +44,7 @@ export function debugTarget(root: string, file: string): DebugTarget | undefined
     return {
       adapter,
       file,
-      program: file.slice(0, file.lastIndexOf('/')) || '/',
+      program: splitRemotePath(file).path,
       mode: file.endsWith('_test.go') ? 'test' : 'debug',
     }
   return { adapter, file, program: file }

@@ -1,3 +1,4 @@
+import { remotePath } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import type { Directory, TextDocument } from '../desktop'
 import type { TextAPI } from '../composables/useRemoteText'
@@ -77,6 +78,7 @@ export async function searchProject(
 ) {
   const regex = pattern(query)
   const dirs = [root]
+  const prefix = remotePath(root, '')
   const results: Result[] = []
   let skipped = 0
   let count = 0
@@ -99,7 +101,7 @@ export async function searchProject(
       if (!name || name === '.' || name === '..' || /[\\/\0]/.test(name)) continue
       if (seen.has(name)) continue
       seen.add(name)
-      const full = (path === '/' ? '' : path) + '/' + name
+      const full = remotePath(path, name)
       if (kind === 'directory') {
         if (name !== '.git') dirs.push(full)
         continue
@@ -129,7 +131,7 @@ export async function searchProject(
         results.push({
           path,
           name,
-          relative: full.slice(root === '/' ? 1 : root.length + 1),
+          relative: full.slice(prefix.length),
           revision: doc.revision,
           readOnly: doc.readOnly,
           draft,

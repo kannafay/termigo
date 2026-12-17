@@ -3,6 +3,7 @@ import { message } from '../errors.ts'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import type { TextDocument, TextEdit } from '../desktop'
 
+export type RemoteText = ReturnType<typeof useRemoteText>
 export type TextTarget = { session: string; path: string; name: string }
 export type TextAPI = {
   ReadRemoteText: (
@@ -25,6 +26,11 @@ export function useRemoteText(
   const localError = shallowRef('')
   const saveError = shallowRef('')
   const error = computed(() => localError.value || saveError.value)
+  const notice = computed(() => error.value || message(source.value?.readOnly || ''))
+  const format = computed(() => {
+    const doc = source.value
+    return doc ? `UTF-8${doc.bom ? ' BOM' : ''} · ${message(doc.ending || '')}` : ''
+  })
   const loading = shallowRef(false)
   const saving = shallowRef(false)
   const dirty = computed(() => !!source.value && draft.value !== source.value.text)
@@ -149,6 +155,8 @@ export function useRemoteText(
     source,
     draft,
     error,
+    notice,
+    format,
     saveError,
     reportError,
     loading,

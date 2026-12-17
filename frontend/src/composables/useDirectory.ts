@@ -1,17 +1,10 @@
+import { inProject, remotePath, windowsPath } from '../filePaths.ts'
 import { language, t } from '../i18n.ts'
 import { message } from '../errors.ts'
 import { computed, onScopeDispose, shallowRef } from 'vue'
 import type { Directory, Entry } from '../desktop'
 
 type Read = (path: string) => Promise<Directory> & { cancel?: () => unknown }
-
-// RemoteDirectory returns a cleaned POSIX realpath. Check that result too:
-// following a symlink can take a seemingly valid child outside the project.
-function inProject(root: string, path: string) {
-  return (
-    (path === root || path.startsWith(root === '/' ? '/' : root + '/')) && !path.split('/').includes('..')
-  )
-}
 
 export function useDirectory(read: Read, root = '', initial?: Directory) {
   const current = shallowRef<Directory>()
@@ -104,8 +97,7 @@ export function useDirectory(read: Read, root = '', initial?: Directory) {
 
 export function childPath(parent: string, entry: Entry, remote: boolean) {
   if (entry.kind === 'drive') return entry.name
-  const separator = remote ? '/' : '\\'
-  return parent + (parent.endsWith(separator) ? '' : separator) + entry.name
+  return remote ? remotePath(parent, entry.name) : windowsPath(parent, entry.name)
 }
 
 const collator = computed(() => new Intl.Collator(language.value, { numeric: true, sensitivity: 'base' }))

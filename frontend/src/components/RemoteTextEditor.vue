@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { message as statusText } from '../errors.ts'
 import { matchShortcut, shortcutHint } from '../shortcuts'
-import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
-import { Clipboard } from '@wailsio/runtime'
-import { Check, Copy, FilePenLine, RefreshCw } from 'lucide-vue-next'
+import { computed, nextTick, useTemplateRef, watch } from 'vue'
+import { FilePenLine } from 'lucide-vue-next'
+import { remotePath } from '../filePaths.ts'
 import { Sessions } from '../desktop'
+import { useEditorActions } from '../composables/useEditorActions'
 import { useRemoteText, type TextTarget } from '../composables/useRemoteText'
 import { watchEdits, type EditStatus } from '../composables/useExitProtection'
+import EditorTools from './EditorTools.vue'
 import CodeEditor from './ui/CodeEditor.vue'
 import AppDialog from './ui/AppDialog.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
@@ -16,50 +17,31 @@ import AppTooltip from './ui/AppTooltip.vue'
 const props = defineProps<{ target?: TextTarget; session: string }>()
 const emit = defineEmits<{ close: []; saved: [file: TextTarget]; edits: [status: EditStatus] }>()
 const input = useTemplateRef('input')
-const confirm = shallowRef<'close' | 'reload'>()
-const copied = shallowRef(false)
-const path = computed(() =>
-  props.target ? props.target.path.replace(/\/$/, '') + '/' + props.target.name : '',
+const file = useRemoteText(
+  Sessions,
+  () => props.target,
+  () => props.session,
+  (target) => emit('saved', target),
 )
-const { source, draft, error, reportError, loading, saving, dirty, connected, canSave, reload, save } =
-  useRemoteText(
-    Sessions,
-    () => props.target,
-    () => props.session,
-    (file) => emit('saved', file),
-  )
-const notice = computed(() => (!connected.value ? t('SFTP 连接已断开') : error.value || statusText(source.value?.readOnly || '')))
-function request(action: 'close' | 'reload') {
-  if (saving.value || confirm.value) return
-  if (dirty.value) confirm.value = action
-  else if (action === 'close') emit('close')
-  else void reload()
-}
-function discard() {
-  const action = confirm.value
-  confirm.value = undefined
-  if (action === 'reload') void reload()
-  else emit('close')
-}
+const { source, draft, error, loading, saving, dirty, connected, canSave, save, format } = file
+const { confirm, request, discard } = useEditorActions(() => emit('close'))
+const path = computed(() => props.target ? remotePath(props.target.path, props.target.name) : '')
+const notice = computed(() => connected.value ? file.notice.value : t('SFTP 连接已断开'))
+
 function saveByKey(event: KeyboardEvent) {
   if (!matchShortcut(event, 'save')) return
   event.preventDefault()
   event.stopPropagation()
   if (!event.repeat) void save()
 }
-async function copy() {
-  try {
-    await Clipboard.SetText(draft.value)
-    copied.value = true
-  } catch (e) {
-    reportError(e)
-  }
-}
 
-watchEdits({ dirty, saving }, (edits) => emit('edits', edits))
-watch(draft, () => {
-  copied.value = false
-})
+watchEdits(file, (edits) => emit('edits', edits))
+watch(
+  () => props.target,
+  () => {
+    confirm.value = undefined
+  },
+)
 watch(loading, async (pending) => {
   if (pending || !source.value || error.value) return
   await nextTick()
@@ -74,28 +56,14 @@ watch(loading, async (pending) => {
     :title="t('编辑远程文件')"
     :icon="FilePenLine"
     :busy="saving"
-    @close="request('close')"
+    @close="request(file)"
   >
     <div class="text-editor" @keydown.capture="saveByKey">
       <div class="tools">
         <AppTooltip :text="path"
           ><bdi class="truncate">{{ path }}</bdi></AppTooltip
         >
-        <AppTooltip v-if="source" :text="copied ? t('已复制') : t('复制全文')" side="top">
-          <button class="icon-btn" :aria-label="t('复制全文')" @click="copy">
-            <component :is="copied ? Check : Copy" :size="15" />
-          </button>
-        </AppTooltip>
-        <AppTooltip :text="t('重新加载')" side="top">
-          <button
-            class="icon-btn"
-            :aria-label="t('重新加载')"
-            :disabled="loading || saving || !connected"
-            @click="request('reload')"
-          >
-            <RefreshCw :size="15" />
-          </button>
-        </AppTooltip>
+        <EditorTools :file="file" @reload="request(file, 'reload')" />
       </div>
       <CodeEditor
         v-if="source && target"
@@ -109,10 +77,10 @@ watch(loading, async (pending) => {
       <p v-if="notice" class="warning" role="alert">{{ notice }}</p>
       <div class="actions">
         <span v-if="source" class="details">
-          UTF-8{{ source.bom ? ' BOM' : '' }} · {{ statusText(source.ending || '') }}
+          {{ format }}
           <span v-if="dirty" class="dirty">{{ t('未保存') }}</span>
         </span>
-        <button class="button" :disabled="saving" @click="request('close')">{{ t('关闭') }}</button>
+        <button class="button" :disabled="saving" @click="request(file)">{{ t('关闭') }}</button>
         <AppTooltip v-if="source && !source.readOnly" :text="shortcutHint('save', t('保存'))" side="top">
           <button class="button primary" :disabled="!canSave" @click="save">
             {{ saving ? t('保存中…') : t('保存') }}
@@ -124,9 +92,9 @@ watch(loading, async (pending) => {
       :open="!!confirm"
       :title="t('放弃未保存的修改？')"
       :description="
-        confirm === 'reload' ? t('将用远程版本替换当前草稿。') : t('关闭后将丢失对「{0}」的修改。', target?.name)
+        confirm?.action === 'reload' ? t('将用远程版本替换当前草稿。') : t('关闭后将丢失对「{0}」的修改。', target?.name)
       "
-      :confirm-label="confirm === 'reload' ? t('放弃并重新加载') : t('放弃修改')"
+      :confirm-label="confirm?.action === 'reload' ? t('放弃并重新加载') : t('放弃修改')"
       @close="confirm = undefined"
       @confirm="discard"
     />

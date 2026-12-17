@@ -1,3 +1,4 @@
+import { inProject, remoteName, remotePath } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import { message } from '../errors.ts'
 import { computed, onScopeDispose, shallowReactive } from 'vue'
@@ -26,7 +27,7 @@ export function useProjectTree(root: string, read: Read, children: (dir: Directo
         }
       })
     }
-    append([{ path: root, name: root.split('/').at(-1) || '/', kind: 'directory' }], '', 0)
+    append([{ path: root, name: remoteName(root), kind: 'directory' }], '', 0)
     return result
   })
 
@@ -98,7 +99,7 @@ export function useProjectTree(root: string, read: Read, children: (dir: Directo
     if (path) expanded.delete(path)
     else expanded.clear()
     for (const key of loading.keys()) {
-      if (!path || key === path || key.startsWith(path === '/' ? '/' : path + '/')) {
+      if (!path || inProject(path, key)) {
         expanded.delete(key)
         cancel(key)
       }
@@ -108,13 +109,13 @@ export function useProjectTree(root: string, read: Read, children: (dir: Directo
   // Pasting a deep path or reconnecting may skip several levels. Resolve only
   // the missing ancestors, never recursively scan the rest of the project.
   async function reveal(path: string) {
-    if (path !== root && !path.startsWith(root === '/' ? '/' : root + '/')) return
+    if (!inProject(root, path)) return
     const id = ++revealId
     const parts = path.slice(root.length).split('/').filter(Boolean)
     let parent = root
     for (const part of parts) {
       expanded.add(parent)
-      const child = (parent === '/' ? '' : parent) + '/' + part
+      const child = remotePath(parent, part)
       const hasChild = () =>
         branches.get(parent)?.some((item) => item.path === child && item.kind === 'directory')
       if (!hasChild()) {

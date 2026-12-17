@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { message as statusText } from '../errors.ts'
 import { matchShortcut, shortcutHint } from '../shortcuts'
-import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
-import { Clipboard } from '@wailsio/runtime'
-import { Check, CodeXml, Copy, LoaderCircle, RefreshCw, Save } from 'lucide-vue-next'
+import { computed, nextTick, useTemplateRef, watch } from 'vue'
+import { CodeXml, LoaderCircle, Save } from 'lucide-vue-next'
 import { Sessions } from '../desktop'
+import { useEditorActions } from '../composables/useEditorActions'
 import { useProjectDebug } from '../composables/useProjectDebug'
+import { useProjectLanguage } from '../composables/useProjectLanguage'
+import type { ProjectFiles } from '../composables/useProjectFiles'
+import EditorTools from './EditorTools.vue'
 import ProjectDebug from './ProjectDebug.vue'
 import ProjectDebugActions from './ProjectDebugActions.vue'
-import { useProjectLanguage } from '../composables/useProjectLanguage'
-import type { ProjectFile, ProjectFiles } from '../composables/useProjectFiles'
 import ProjectFileTabs from './ProjectFileTabs.vue'
 import CodeEditor from './ui/CodeEditor.vue'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -42,27 +42,13 @@ const covered = useCoveredByDialog()
 const input = useTemplateRef('input')
 const hasDocument = computed(() => tabs.value.some((tab) => !!tab.source.value))
 const ids = computed(() => tabs.value.map((tab) => tab.id))
-const copied = shallowRef<ProjectFile>()
-const confirm = shallowRef<{ file: ProjectFile; action: 'close' | 'reload' }>()
+const { confirm, request, discard } = useEditorActions(close)
 const pending = computed(() => confirm.value?.file)
 const ready = computed(() => (file.value?.source.value ? file.value : undefined))
-const notice = computed(() => file.value?.error.value || statusText(file.value?.source.value?.readOnly || ''))
+const notice = computed(() => file.value?.notice.value)
 
 function focus() {
   if (active && !covered.value && ready.value) input.value?.focus()
-}
-function request(target: ProjectFile, action: 'close' | 'reload' = 'close') {
-  if (target.saving.value || confirm.value) return
-  if (target.dirty.value) confirm.value = { file: target, action }
-  else if (action === 'close') close(target)
-  else void target.reload()
-}
-function discard() {
-  const choice = confirm.value
-  if (!choice || choice.file.saving.value) return
-  confirm.value = undefined
-  if (choice.action === 'close') close(choice.file, true)
-  else void choice.file.reload()
 }
 async function saveAndClose() {
   const target = pending.value
@@ -73,18 +59,6 @@ async function saveAndClose() {
   if (target.dirty.value) select(target)
   else close(target)
 }
-async function copy(target: ProjectFile) {
-  const text = target.draft.value
-  try {
-    await Clipboard.SetText(text)
-    if (target === file.value && text === target.draft.value) copied.value = target
-  } catch (e) {
-    target.reportError(e)
-  }
-}
-watch([file, () => file.value?.draft.value], () => {
-  copied.value = undefined
-})
 watch(
   () => file.value?.loading.value,
   (loading, wasLoading) => {
@@ -178,9 +152,7 @@ defineExpose({ shortcut, focus, replace })
         <AppTooltip :text="file.fullPath" side="top"
           ><bdi class="truncate">{{ file.fullPath }}</bdi></AppTooltip
         >
-        <span v-if="ready" class="format"
-          >UTF-8{{ ready.source.value?.bom ? ' BOM' : '' }} · {{ statusText(ready.source.value?.ending || '') }}</span
-        >
+        <span v-if="ready" class="format">{{ ready.format.value }}</span>
         <AppTooltip
           v-if="ready && server"
           :text="label + ' · ' + server + (enabled ? '\n' + shortcutHint('definition') : '')"
@@ -196,21 +168,7 @@ defineExpose({ shortcut, focus, replace })
             <component :is="busy ? LoaderCircle : CodeXml" :class="{ 'animate-spin': busy }" :size="16" />
           </button>
         </AppTooltip>
-        <AppTooltip v-if="ready" :text="copied === file ? t('已复制') : t('复制全文')" side="top">
-          <button class="icon-btn" :aria-label="t('复制全文')" @click="copy(file)">
-            <component :is="copied === file ? Check : Copy" :size="15" />
-          </button>
-        </AppTooltip>
-        <AppTooltip :text="t('重新加载')" side="top">
-          <button
-            class="icon-btn"
-            :aria-label="t('重新加载')"
-            :disabled="offline || file.loading.value || file.saving.value"
-            @click="request(file, 'reload')"
-          >
-            <RefreshCw :size="15" />
-          </button>
-        </AppTooltip>
+        <EditorTools :file="file" @reload="request(file, 'reload')" />
         <AppTooltip v-if="ready && !ready.source.value?.readOnly" :text="shortcutHint('save', t('保存'))" side="top">
           <button
             class="icon-btn save"

@@ -1,3 +1,4 @@
+import { inProject } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 export type ToolAPI = {
   StartTool: (session: string, root: string, name: string) => Promise<string>
@@ -9,7 +10,8 @@ export type ToolAPI = {
 export function projectSource(root: string, path?: string) {
   if (
     typeof path !== 'string' ||
-    !path.startsWith(root === '/' ? '/' : root + '/') ||
+    path === root ||
+    !inProject(root, path) ||
     /[\x00\r\n]/.test(path)
   )
     return
@@ -17,7 +19,7 @@ export function projectSource(root: string, path?: string) {
     path
       .slice(1)
       .split('/')
-      .some((part) => !part || part === '.' || part === '..')
+      .some((part) => !part || part === '.')
   )
     return
   return path

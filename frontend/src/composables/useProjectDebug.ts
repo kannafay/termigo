@@ -1,3 +1,4 @@
+import { splitRemotePath } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import { message } from '../errors.ts'
 import { computed, onScopeDispose, shallowReactive, shallowRef, watch } from 'vue'
@@ -157,9 +158,8 @@ export function useProjectDebug(root: string, session: () => string, files: Proj
     inspecting.value = true
     const file = source(item)
     if (file && Number.isSafeInteger(item.line) && item.line > 0) {
-      const slash = file.lastIndexOf('/')
       files.open(
-        { session: session(), path: file.slice(0, slash) || '/', name: file.slice(slash + 1) },
+        { session: session(), ...splitRemotePath(file) },
         {
           line: item.line,
           column: validID(item.column) && item.column > 0 ? item.column : 1,

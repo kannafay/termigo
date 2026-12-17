@@ -1,3 +1,4 @@
+import { remotePath } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import { message } from '../errors.ts'
 import { computed, effectScope, onScopeDispose, shallowRef } from 'vue'
@@ -28,7 +29,7 @@ function createFile(
     path,
     name,
     location: shallowRef<Location>(),
-    fullPath: path.replace(/\/$/, '') + '/' + name,
+    fullPath: remotePath(path, name),
     ...state,
     dispose: () => scope.stop(),
   }

@@ -1,3 +1,4 @@
+import { splitRemotePath } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import { message } from '../errors.ts'
 import {
@@ -186,9 +187,8 @@ function projectServer(api: ToolAPI, session: string, root: string, name: string
           return
         }
         notice.value = ''
-        const slash = path.lastIndexOf('/')
         files.open(
-          { session, path: path.slice(0, slash) || '/', name: path.slice(slash + 1) },
+          { session, ...splitRemotePath(path) },
           {
             line: start.line + 1,
             column: start.character + 1,

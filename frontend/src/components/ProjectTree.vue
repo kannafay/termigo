@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { splitRemotePath } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import { matchShortcut } from '../shortcuts'
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
@@ -187,7 +188,7 @@ function context(event: MouseEvent) {
 const actions = computed(() => {
   const row = target.value
   if (!row) return []
-  const parent = row.parent || row.path.slice(0, row.path.lastIndexOf('/')) || '/'
+  const parent = row.parent || splitRemotePath(row.path).path
   return [
     {
       label: t('打开'),

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { remotePath, splitRemotePath } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import { ariaShortcuts, shortcutHint } from '../shortcuts'
 import { computed, shallowRef, watch } from 'vue'
@@ -87,10 +88,9 @@ function reload() {
   void refresh()
 }
 function openFile(row: GitRow) {
-  const cut = row.path.lastIndexOf('/')
-  const dir = cut < 0 ? root : root.replace(/\/$/, '') + '/' + row.path.slice(0, cut)
+  const { path, name } = splitRemotePath(remotePath(root, row.path))
   close()
-  emit('edit', dir, row.path.slice(cut + 1))
+  emit('edit', path, name)
 }
 </script>
 

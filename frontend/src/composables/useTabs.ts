@@ -1,3 +1,4 @@
+import { remoteName } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import { computed, shallowReactive, shallowRef } from 'vue'
 import type { Host } from '../desktop'
@@ -103,7 +104,7 @@ export function useTabs() {
       return
     }
 
-    const title = project.root.split('/').at(-1) || '/'
+    const title = remoteName(project.root)
     if (source.kind === 'project') {
       tabs.value = tabs.value.map((tab) => (tab.key === key ? { ...source, title, project } : tab))
     } else {
