@@ -87,13 +87,11 @@ try {
     Invoke-BuildTool go @('build','-trimpath','-tags','production','-buildvcs=false','-ldflags',$flags,'-o',$app,'./cmd/termigo')
     Write-Output "Built $app"
     if ($Action -eq 'run') {
-        Start-Process -FilePath $app -WindowStyle Normal
+        Start-Process -FilePath $app -ArgumentList '--portable=false' -WindowStyle Normal
     }
     if ($Action -eq 'package') {
         $prefix = "Termigo-$version-windows-$arch"
-        $marker = Join-Path $env:GOBIN 'portable.flag'
-        Set-Content -LiteralPath $marker -Value 'Termigo portable' -Encoding ASCII
-        Compress-Archive -LiteralPath $app,$marker -DestinationPath "bin/$prefix-portable.zip" -Force
+        Compress-Archive -LiteralPath $app -DestinationPath "bin/$prefix-portable.zip" -Force
         $nsis=Join-Path $env:GOBIN 'nsis/nsis-3.13/makensis.exe'
         if (!(Test-Path $nsis)) {
             $nsis = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source
@@ -101,7 +99,7 @@ try {
         }
         if (!(Test-Path $nsis)) { throw 'NSIS 3 is required to build the Windows installer. The portable ZIP is ready.' }
         Invoke-BuildTool $nsis @('/V2','/INPUTCHARSET','UTF8',"/DVERSION=$version","/DPREFIX=$prefix",'build/windows/installer.nsi')
-        # The updater replaces only the application binary, never user data or portable.flag.
+        # All three packages use the same executable. Only NSIS registers its installation.
         Copy-Item -LiteralPath $app -Destination "bin/$prefix-update.exe" -Force
         & "$PSScriptRoot/build/windows/verify.ps1" -Version $version
         Write-Output "Packaged bin/$prefix-portable.zip, bin/$prefix-setup.exe and bin/$prefix-update.exe"

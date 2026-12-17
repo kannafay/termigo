@@ -24,8 +24,8 @@ if ((Get-FileHash -LiteralPath $update.FullName -Algorithm SHA256).Hash -ne $has
 }
 $zip = [IO.Compression.ZipFile]::OpenRead($portable.FullName)
 try {
-    if ($zip.Entries.Count -ne 2 -or !$zip.GetEntry('portable.flag') -or !$zip.GetEntry('Termigo.exe')) {
-        throw 'Expected only Termigo.exe and portable.flag at the root of the portable ZIP.'
+    if ($zip.Entries.Count -ne 1 -or !$zip.GetEntry('Termigo.exe')) {
+        throw 'Expected only Termigo.exe at the root of the portable ZIP.'
     }
     $stream = $zip.GetEntry('Termigo.exe').Open()
     try {

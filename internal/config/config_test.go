@@ -1,7 +1,6 @@
 package config
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -18,12 +17,5 @@ func TestProfileLocations(t *testing.T) {
 	portable, err := Resolve(exe, true)
 	if err != nil || !portable.Portable || portable.Directory != filepath.Join(filepath.Dir(exe), "data") {
 		t.Fatalf("explicit portable profile: %+v %v", portable, err)
-	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(exe), "portable.flag"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	auto, err := Resolve(exe, false)
-	if err != nil || auto != portable {
-		t.Fatalf("portable marker ignored: %+v %v", auto, err)
 	}
 }

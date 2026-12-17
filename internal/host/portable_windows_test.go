@@ -24,7 +24,8 @@ func TestPortableHandoff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		profile, err := config.Resolve(filepath.Join(cwd, "Termigo.exe"), false)
+		exe := filepath.Join(cwd, "Termigo.exe")
+		profile, err := config.Resolve(exe, config.DefaultPortable(exe))
 		if err != nil || !profile.Portable || profile.Directory != filepath.Join(cwd, "data") {
 			t.Fatalf("portable profile: %+v %v", profile, err)
 		}
@@ -89,9 +90,6 @@ func TestPortableHandoff(t *testing.T) {
 	}
 	defer os.RemoveAll(dir)
 	if err := os.CopyFS(filepath.Join(dir, "data"), os.DirFS(source)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "portable.flag"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	exe, err := os.Executable()

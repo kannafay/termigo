@@ -2,7 +2,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,13 +17,6 @@ type Profile struct {
 
 func Resolve(executable string, portable bool) (Profile, error) {
 	dir := filepath.Dir(executable)
-	if !portable {
-		_, err := os.Stat(filepath.Join(dir, "portable.flag"))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return Profile{}, fmt.Errorf("检查便携模式失败: %w", err)
-		}
-		portable = err == nil
-	}
 	if portable {
 		dir = filepath.Join(dir, "data")
 	} else {

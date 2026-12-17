@@ -203,7 +203,11 @@ func TestRefuseUnverifiedOrUnrequestedInstall(t *testing.T) {
 
 func TestPortableIsOneShot(t *testing.T) {
 	t.Setenv(portableEnv, "1")
-	if !TakePortable() || TakePortable() {
+	if !TakePortable(false) || TakePortable(false) {
 		t.Fatal("portable handoff should be consumed once")
+	}
+	t.Setenv(portableEnv, "0")
+	if TakePortable(true) || !TakePortable(true) {
+		t.Fatal("standard handoff should be consumed once")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime/debug"
+	"strconv"
 	"syscall"
 
 	"golang.org/x/sys/windows"
@@ -65,10 +66,7 @@ func Watch(exe string, portable bool) error {
 	}
 	defer reader.Close()
 	defer writer.Close()
-	cmd := exec.Command(exe, "--crash-monitor")
-	if portable {
-		cmd.Args = append(cmd.Args, "--portable")
-	}
+	cmd := exec.Command(exe, "--crash-monitor", "--portable="+strconv.FormatBool(portable))
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	cmd.Stdin = reader
 	if err := cmd.Start(); err != nil {

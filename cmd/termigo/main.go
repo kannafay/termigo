@@ -25,7 +25,11 @@ import (
 func main() {
 	// Run a swap helper before reading flags, credentials or WebView data.
 	updater.HandleHelperMode()
-	portable := flag.Bool("portable", update.TakePortable(), "将用户数据保存在程序旁的 data 目录")
+	exe, err := os.Executable()
+	if err != nil {
+		log.Fatal(err)
+	}
+	portable := flag.Bool("portable", update.TakePortable(config.DefaultPortable(exe)), "将用户数据保存在程序旁的 data 目录")
 	monitor := flag.Bool("crash-monitor", false, "读取崩溃诊断管道")
 	flag.Parse()
 	if err := waitForPreviousInstance(); err != nil {
@@ -33,10 +37,6 @@ func main() {
 	}
 	devRunner := os.Getenv("TERMIGO_DEV_RUNNER") == "1"
 	os.Unsetenv("TERMIGO_DEV_RUNNER")
-	exe, err := os.Executable()
-	if err != nil {
-		log.Fatal(err)
-	}
 	update.FinishSwap(exe)
 	profile, err := config.Resolve(exe, *portable)
 	if err != nil {
@@ -96,7 +96,7 @@ func main() {
 	var restarting atomic.Bool
 	app.RegisterService(application.NewService(update.New(app.Updater, profile.Version, profile.Portable, &restarting)))
 	if !profile.Portable && profile.Version != "dev" {
-		syncInstalledVersion(exe, profile.Version)
+		config.SyncInstalledVersion(exe)
 	}
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Termigo", URL: "/", Width: 1160, Height: 740, MinWidth: 780, MinHeight: 500,

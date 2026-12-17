@@ -13,9 +13,11 @@ Termigo 是一款面向 Windows 的 SSH 桌面客户端，提供安装版和便�
 | 版本 | 启动方式 | 数据目录 |
 | --- | --- | --- |
 | 安装版 | 运行安装程序，从开始菜单打开 | `%APPDATA%\Termigo` |
-| 便携版 | 完整解压 ZIP，保留与程序同目录的 `portable.flag` | 程序旁的 `data` |
+| 便携版 | 从 ZIP 解压唯一的 `Termigo.exe` 到可写目录，双击启动 | 程序旁的 `data` |
 
-也可用 `Termigo.exe --portable` 启动便携模式。两个模式分别保存主机列表、SSH 主机指纹和界面偏好。卸载时保留用户数据。
+安装程序会为当前用户登记 `Termigo.exe` 的安装位置。双击登记位置的程序使用安装版配置，复制到 U 盘等其他位置后默认以便携模式启动，首次运行会创建 `data`。旧便携版可直接替换 EXE，保留 `data`，原有的 `portable.flag` 可删除。
+
+可用 `Termigo.exe --portable` 或 `Termigo.exe --portable=false` 临时指定便携或标准模式。两种模式分别保存主机列表、SSH 主机指纹和界面偏好。卸载时保留用户数据。
 
 在「设置 → 常规 → 语言」选择简体中文或 English。默认简体中文，主窗口与托盘同步切换，无需重启。主机名、文件名和终端输出保持原样。
 
@@ -199,7 +201,7 @@ HTTP 使用 [CONNECT](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6)
 
 在「设置 → 关于」查看版本或手动检查。正式版默认每天检查一次，自动下载默认关闭。更新偏好只在当前设备配置中保存，不随 JSON 导入。开启自动下载后仍需确认「重启并更新」，请提前保存草稿并完成传输。开发版不参与更新。
 
-更新从 [GitHub Releases](https://github.com/kannafay/termigo/releases) 获取公开稳定版，校验通过后只替换主程序，保留用户数据和便携标记。仓库还没有稳定版时，检查结果为无可用更新。构建和验收步骤见 [Windows 发布准备](docs/release-windows.md)。
+更新从 [GitHub Releases](https://github.com/kannafay/termigo/releases) 获取公开稳定版，校验通过后只替换主程序，保留用户数据和当前运行模式。仓库还没有稳定版时，检查结果为无可用更新。构建和验收步骤见 [Windows 发布准备](docs/release-windows.md)。
 
 ## 崩溃日志
 
@@ -219,7 +221,7 @@ HTTP 使用 [CONNECT](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6)
 | `.\build.ps1 run` | 构建并启动标准版 |
 | `.\build.ps1 test` | 前端类型检查、构建、终端和目录交互测试，Go 静态检查和测试 |
 | `.\build.ps1 icons` | 强制重新生成图标，无损压缩并逐像素验证 RGBA |
-| `.\build.ps1 build` | 生成 `bin/Termigo.exe` |
+| `.\build.ps1 build` | 生成 `bin/Termigo.exe`，双击默认使用便携模式 |
 | `.\build.ps1 package` | 测试并校验便携 ZIP、安装程序和更新文件，生成 SHA-256 清单，需要 NSIS 3 |
 
 桌面入口在 `cmd/termigo`，启动时手动组装 `internal/config`、`internal/host`、`internal/session`、`internal/update` 和 `internal/crash`。前端采用 Vue 3、TypeScript、Reka UI、Tailwind CSS 和 xterm.js。Wails 生成的接口位于 `frontend/bindings`。

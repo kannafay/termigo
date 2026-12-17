@@ -19,11 +19,18 @@ import (
 const portableEnv = "TERMIGO_UPDATE_PORTABLE"
 
 // The Wails swap helper relaunches without command-line flags. Propagate the
-// explicit --portable choice for this launch only, without creating a flag file.
-func TakePortable() bool {
+// active profile for this launch only, including an explicit --portable=false.
+func TakePortable(fallback bool) bool {
 	value := os.Getenv(portableEnv)
 	os.Unsetenv(portableEnv)
-	return value == "1"
+	switch value {
+	case "1":
+		return true
+	case "0":
+		return false
+	default:
+		return fallback
+	}
 }
 
 type Service struct {
@@ -183,12 +190,14 @@ func (s *Service) Install(ctx context.Context, expected string) error {
 	staged, release := s.engine.DownloadedPath(), s.pending
 	s.applying = true
 	s.mu.Unlock()
+	mode := "0"
 	if s.portable {
-		if err := os.Setenv(portableEnv, "1"); err != nil {
-			return s.restartFailed()
-		}
-		defer os.Unsetenv(portableEnv)
+		mode = "1"
 	}
+	if err := os.Setenv(portableEnv, mode); err != nil {
+		return s.restartFailed()
+	}
+	defer os.Unsetenv(portableEnv)
 	// Restart asks Wails to quit only after its replacement helper is ready.
 	recordSwap(staged, release)
 	defer os.Unsetenv(swapEnv)
