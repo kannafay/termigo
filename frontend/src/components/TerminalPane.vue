@@ -180,6 +180,7 @@ function fail(error: unknown) {
 }
 function finish() {
   const old = id.value
+  input?.cancelPaste()
   snippetSession.value = ''
   id.value = ''
   repaintUntil = 0
@@ -357,6 +358,7 @@ watch(terminalFont, (font) => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  input?.dispose()
   window.removeEventListener('mouseup', finishSelection)
   login = {}
   connecting?.cancel()

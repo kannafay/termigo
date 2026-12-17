@@ -49,6 +49,28 @@ export function bindTerminalInput(
 ) {
   let queue = Promise.resolve()
   let pasting = false
+  const area = terminal.textarea
+  let pasteGeneration = 0
+  let cancelRead: (() => void) | undefined
+
+  // A blur invalidates queued pastes even if the same pane regains focus.
+  // Release subsequent input without waiting for the desktop clipboard.
+  function cancelPaste() {
+    pasteGeneration++
+    cancelRead?.()
+  }
+  area?.addEventListener('blur', cancelPaste)
+
+  async function readClipboard() {
+    const cancelled = new Promise<void>((resolve) => {
+      cancelRead = resolve
+    })
+    try {
+      return await Promise.race([clipboard.Text(), cancelled])
+    } finally {
+      cancelRead = undefined
+    }
+  }
 
   // xterm emits the formatted paste synchronously. Later keystrokes (especially
   // Enter) must wait for the clipboard read before joining the session write queue.
@@ -71,12 +93,15 @@ export function bindTerminalInput(
 
   function paste(value?: string) {
     const key = session()
-    if (!key) return
+    if (!key || !area) return
+    const generation = pasteGeneration
+    const current = () =>
+      generation === pasteGeneration && session() === key && area.ownerDocument.activeElement === area
     queue = queue
       .then(async () => {
-        const text = value ?? (await clipboard.Text())
-        const area = terminal.textarea
-        if (!text || session() !== key || !area || area.ownerDocument.activeElement !== area) return
+        if (!current()) return
+        const text = value ?? (await readClipboard())
+        if (!text || !current()) return
         pasting = true
         try {
           terminal.paste(text)
@@ -84,7 +109,9 @@ export function bindTerminalInput(
           pasting = false
         }
       })
-      .catch(() => warn('无法读取剪贴板'))
+      .catch(() => {
+        if (current()) warn('无法读取剪贴板')
+      })
   }
 
   terminal.attachCustomKeyEventHandler((event) => {
@@ -107,5 +134,10 @@ export function bindTerminalInput(
     else split(action)
     return false
   })
-  return { copy, paste, selectAll }
+
+  function dispose() {
+    cancelPaste()
+    area?.removeEventListener('blur', cancelPaste)
+  }
+  return { copy, paste, selectAll, cancelPaste, dispose }
 }

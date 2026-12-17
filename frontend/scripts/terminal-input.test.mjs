@@ -7,7 +7,7 @@ import { resetBindings, setBinding } from '../src/shortcuts.ts'
 function pane(output = []) {
   const state = { id: 'first', selection: '', searches: 0, writes: [], copies: [], commands: [] }
   const read = Promise.withResolvers()
-  const textarea = { ownerDocument: {} }
+  const textarea = Object.assign(new EventTarget(), { ownerDocument: {} })
   textarea.ownerDocument.activeElement = textarea
   let keydown, data
   const terminal = {
@@ -166,4 +166,46 @@ test('a clipboard read cannot follow focus or a reconnect into a different sessi
     await setImmediate()
     assert.deepEqual(state.writes, [])
   }
+})
+
+test('returning to the same terminal cannot revive pending or queued pastes', async () => {
+  const { press, actions, textarea, read, state } = pane()
+  press('KeyV')
+  await setImmediate()
+  actions.paste()
+  textarea.dispatchEvent(new Event('blur'))
+  textarea.dispatchEvent(new Event('focus'))
+  read.resolve('stale')
+  await setImmediate()
+  assert.deepEqual(state.writes, [])
+})
+
+test('after blur, new input does not wait for the abandoned clipboard read', async () => {
+  const { press, actions, data, textarea, read, state } = pane()
+  press('KeyV')
+  await setImmediate()
+  textarea.dispatchEvent(new Event('blur'))
+  textarea.dispatchEvent(new Event('focus'))
+  data('a')
+  actions.paste('fresh')
+  data('\r')
+  await setImmediate()
+  assert.deepEqual(state.writes, [['first', 'a'], ['first', 'fresh'], ['first', '\r']])
+  read.resolve('stale')
+  await setImmediate()
+  assert.equal(state.writes.length, 3)
+})
+
+test('ending a session releases its clipboard read even if the textarea stays focused', async () => {
+  const { actions, state, press, data, read } = pane()
+  press('KeyV')
+  await setImmediate()
+  actions.cancelPaste()
+  state.id = 'second'
+  data('fresh')
+  await setImmediate()
+  assert.deepEqual(state.writes, [['second', 'fresh']])
+  read.reject(new Error('late clipboard failure'))
+  await setImmediate()
+  assert.deepEqual(state.writes, [['second', 'fresh']])
 })
