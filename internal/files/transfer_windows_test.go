@@ -23,9 +23,14 @@ func transferClient(t *testing.T) *sftp.Client {
 
 func fileClient(t *testing.T, handlers sftp.Handlers) *sftp.Client {
 	t.Helper()
+	return fileClientWithTimeout(t, handlers, 20*time.Second)
+}
+
+func fileClientWithTimeout(t *testing.T, handlers sftp.Handlers, timeout time.Duration) *sftp.Client {
+	t.Helper()
 	a, b := net.Pipe()
 	t.Cleanup(func() { a.Close(); b.Close() })
-	if err := a.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
+	if err := a.SetDeadline(time.Now().Add(timeout)); err != nil {
 		t.Fatal(err)
 	}
 	server := sftp.NewRequestServer(b, handlers)

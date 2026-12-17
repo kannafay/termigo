@@ -4,11 +4,56 @@ import (
 	"context"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kannafay/termigo/internal/host"
 	"golang.org/x/crypto/ssh"
 )
+
+type keepAlivePeer struct {
+	ssh.Conn
+	probes int
+	closed chan struct{}
+}
+
+func (p *keepAlivePeer) SendRequest(string, bool, []byte) (bool, []byte, error) {
+	p.probes++
+	return false, nil, nil
+}
+
+func (p *keepAlivePeer) Close() error {
+	close(p.closed)
+	return nil
+}
+
+func TestKeepAliveOverDay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		peer := &keepAlivePeer{closed: make(chan struct{})}
+		done := make(chan struct{})
+		exited := make(chan struct{})
+		go func() {
+			defer close(exited)
+			keepAlive(&ssh.Client{Conn: peer}, done, aliveInterval)
+		}()
+		synctest.Wait()
+		const day = 24 * time.Hour
+		time.Sleep(day + aliveInterval/2)
+		synctest.Wait()
+		close(done)
+		<-exited
+		// A watchdog still armed at exit would close a healthy connection.
+		time.Sleep(aliveInterval * (aliveLimit + 1))
+		if peer.probes != int(day/aliveInterval) {
+			t.Fatalf("unexpected keepalive count: %d", peer.probes)
+		}
+		select {
+		case <-peer.closed:
+			t.Fatal("stale keepalive watchdog fired")
+		default:
+		}
+	})
+}
 
 func TestSSHDisconnect(t *testing.T) {
 	for _, mode := range []string{"exit", "channel-only", "network", "silent"} {
