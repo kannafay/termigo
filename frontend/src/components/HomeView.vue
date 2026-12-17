@@ -139,6 +139,8 @@ defineExpose({ focus: () => quick.value?.focus(), create })
 }
 .intro {
   isolation: isolate;
+  /* Let the illustration shrink to its grid row before the workspace scrolls. */
+  contain: size;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
