@@ -3,7 +3,8 @@ import { t } from '../i18n.ts'
 import { computed, shallowRef, useTemplateRef } from 'vue'
 import { ArrowRight, Server, ServerOff } from 'lucide-vue-next'
 import { formatTarget, parseTarget } from '../composables/useHosts'
-import { message, type Host } from '../desktop'
+import type { Host } from '../desktop'
+import { message, rawMessage } from '../errors'
 import AppTooltip from './ui/AppTooltip.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
@@ -23,7 +24,7 @@ function connect() {
   try {
     emit('choose', parseTarget(target.value))
   } catch (e) {
-    error.value = message(e)
+    error.value = rawMessage(e)
     input.value?.focus()
   }
 }
@@ -49,7 +50,7 @@ function connect() {
         </button>
       </AppTooltip>
     </form>
-    <p v-if="error" class="warning" role="alert">{{ error }}</p>
+    <p v-if="error" class="warning" role="alert">{{ message(error) }}</p>
     <ScrollArea fade padding="4px 12px">
       <div v-if="matches.length">
         <button

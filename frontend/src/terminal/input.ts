@@ -1,4 +1,4 @@
-import { t } from '../i18n.ts'
+import type { Message } from '../i18n.ts'
 import type { Clipboard } from '@wailsio/runtime'
 import type { IBufferRange, Terminal } from '@xterm/xterm'
 import { matchShortcut } from '../shortcuts.ts'
@@ -37,7 +37,7 @@ type InputHandlers = {
   clipboard: Pick<typeof Clipboard, 'Text' | 'SetText'>
   session: () => string
   send: (key: string, text: string) => void
-  warn: (message: string) => void
+  warn: (message: Message) => void
   search: () => void
   snippets: () => void
   split: (direction: 'splitRight' | 'splitDown') => void
@@ -62,7 +62,7 @@ export function bindTerminalInput(
   function copy() {
     const selection = terminal.getSelection()
     if (!selection.trim()) return
-    queue = queue.then(() => clipboard.SetText(selection)).catch(() => warn(t('无法复制到剪贴板')))
+    queue = queue.then(() => clipboard.SetText(selection)).catch(() => warn('无法复制到剪贴板'))
   }
 
   function selectAll() {
@@ -84,7 +84,7 @@ export function bindTerminalInput(
           pasting = false
         }
       })
-      .catch(() => warn(t('无法读取剪贴板')))
+      .catch(() => warn('无法读取剪贴板'))
   }
 
   terminal.attachCustomKeyEventHandler((event) => {

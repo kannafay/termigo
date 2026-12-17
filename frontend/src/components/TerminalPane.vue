@@ -6,7 +6,8 @@ import { Clipboard } from '@wailsio/runtime'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { message, Sessions, type Host, type Login, type OpenResult } from '../desktop'
+import { Sessions, type Host, type Login, type OpenResult } from '../desktop'
+import { message, rawMessage } from '../errors'
 import { shortcutLabel, type ShortcutId } from '../shortcuts'
 import { terminalFont, terminalColors } from '../terminal/preferences'
 import { useReconnect } from '../composables/useReconnect'
@@ -57,7 +58,7 @@ const { seconds, pending, schedule, reset, stop } = useReconnect(
   () => props.autoReconnect && !!props.host?.hasSecret,
   () => void start(true),
   () => {
-    ended.value = t('已取消自动重连')
+    ended.value = '已取消自动重连'
     connecting?.cancel()
   },
 )
@@ -175,7 +176,7 @@ function actions(): Action[] {
 }
 
 function fail(error: unknown) {
-  if (!disposed && !ended.value) ended.value = message(error)
+  if (!disposed && !ended.value) ended.value = rawMessage(error)
 }
 function finish() {
   const old = id.value
@@ -189,7 +190,7 @@ function handleIOError(key: string, e: unknown) {
   if (id.value !== key) return
   // A transport failure can race a resize or keystroke. Let Read drain the
   // authenticated session and report the final exit reason in that case.
-  if (props.host?.hasSecret) return warn(message(e))
+  if (props.host?.hasSecret) return warn(rawMessage(e))
   fail(e)
   finish()
 }
@@ -212,7 +213,7 @@ function send(key: string, text: string) {
 function cancelLogin() {
   prompt.value = undefined
   login = {}
-  ended.value = t('已取消连接')
+  ended.value = '已取消连接'
 }
 
 function resume(reply: Login) {
@@ -246,12 +247,12 @@ async function start(automatic = false) {
     pending.value = false
     if (result.offline) {
       login = {}
-      ended.value = message(result.offline)
+      ended.value = result.offline
       if (automatic) schedule()
       return
     }
     if (result.step) {
-      if (automatic) ended.value = t('需要重新验证，请手动连接')
+      if (automatic) ended.value = '需要重新验证，请手动连接'
       else prompt.value = result
       return
     }
@@ -271,7 +272,7 @@ async function start(automatic = false) {
       const { data, disconnected } = await Sessions.Read(key)
       if (disposed || key !== id.value) return
       if (!data) {
-        ended.value = disconnected ? t('连接已中断') : t('会话已结束')
+        ended.value = disconnected ? '连接已中断' : '会话已结束'
         if (disconnected) {
           if (performance.now() - connectedAt >= 30000) reset()
           schedule()
@@ -380,13 +381,13 @@ onUnmounted(() => terminal?.dispose())
       </ActionMenu>
       <TerminalSearch v-if="searching" ref="searchBox" :terminal="terminal" @close="closeSearch" />
     </div>
-    <div v-if="warning" class="pane-warning warning" role="status">{{ warning }}</div>
+    <div v-if="warning" class="pane-warning warning" role="status">{{ message(warning) }}</div>
     <CommandSnippets :open="!!snippetSession" @close="snippetSession = ''" @insert="insertSnippet" />
     <div v-if="ended || pending" class="ended" role="status">
       <ScrollArea class="reason">
         <template v-if="pending">{{ t('正在重新连接…') }}</template>
         <template v-else-if="seconds">{{ t('连接已中断，{0} 秒后重连', seconds) }}</template>
-        <template v-else>{{ ended }}</template>
+        <template v-else>{{ message(ended) }}</template>
       </ScrollArea>
       <button v-if="seconds || pending" class="button" @click="stop">{{ t('取消') }}</button>
       <button v-if="!pending" class="button primary" @click="start()">

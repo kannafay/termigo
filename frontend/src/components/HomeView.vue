@@ -3,7 +3,8 @@ import { t } from '../i18n.ts'
 import { shortcutLabel } from '../shortcuts'
 import { shallowRef, useId, useTemplateRef } from 'vue'
 import { ArrowRight, FolderOpen, History, Plus, SquareTerminal, Terminal } from 'lucide-vue-next'
-import { message, type Host } from '../desktop'
+import type { Host } from '../desktop'
+import { message, rawMessage } from '../errors'
 import { parseTarget } from '../composables/useHosts'
 import AppTooltip from './ui/AppTooltip.vue'
 import ScrollArea from './ui/ScrollArea.vue'
@@ -28,7 +29,7 @@ function connect(files = false) {
     if (files) emit('files', host)
     else emit('connect', host)
   } catch (e) {
-    error.value = message(e)
+    error.value = rawMessage(e)
     quick.value?.focus()
   }
 }
@@ -101,7 +102,7 @@ defineExpose({ focus: () => quick.value?.focus(), create })
         </AppTooltip>
       </form>
       <div>
-        <p :id="errorId" class="warning" role="alert">{{ error }}</p>
+        <p :id="errorId" class="warning" role="alert">{{ message(error) }}</p>
         <div class="shortcuts">
           <button class="text-action" @click="create">
             <Plus />

@@ -29,8 +29,6 @@ const checked = defineModel<boolean>({ required: true })
   background: var(--button-hover);
 }
 .thumb {
-  /* Keep the thumb above the filtered track even without a checked transform. */
-  z-index: 1;
   width: 14px;
   height: 14px;
   margin-left: 3px;
@@ -43,8 +41,11 @@ const checked = defineModel<boolean>({ required: true })
   background: var(--accent-ink);
   transform: translateX(16px);
 }
-.switch:hover::before {
-  filter: brightness(1.15);
+.switch:enabled:hover::before {
+  background: color-mix(in srgb, var(--button-hover) 75%, var(--muted));
+}
+.switch[aria-checked='true']:enabled:hover::before {
+  background: var(--accent-hover);
 }
 .switch:focus-visible {
   outline-offset: 1px;

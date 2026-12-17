@@ -51,6 +51,11 @@ function translate(raw: string, depth = 0): string {
   return raw
 }
 
+// Keep the original diagnostic in state so a language switch can render it again.
+export function rawMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 export function message(error: unknown): string {
-  return translate(error instanceof Error ? error.message : String(error))
+  return translate(rawMessage(error))
 }

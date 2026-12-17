@@ -1,4 +1,4 @@
-import { language, t } from '../i18n.ts'
+import { language, t, type Message } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
 import type { Hosts, Host, CredentialEdit } from '../desktop'
 import { message } from '../errors.ts'
@@ -134,14 +134,18 @@ export function validHostAddress(value: string) {
     .every((label) => hostLabel.test(label))
 }
 
+function invalidTarget(reason: Message): never {
+  throw new Error(reason)
+}
+
 export function parseTarget(value: string): Host {
   const match = /^([a-zA-Z0-9_][\w.-]{0,63})@(\[[a-fA-F0-9:.]+\]|[a-zA-Z0-9_][\w.-]*)(?::(\d{1,5}))?$/.exec(
     value.trim(),
   )
-  if (!match) throw new Error(t('请使用 用户名@主机地址 或 用户名@主机地址:端口'))
+  if (!match) invalidTarget('请使用 用户名@主机地址 或 用户名@主机地址:端口')
   const port = Number(match[3] ?? '22')
-  if (port < 1 || port > 65535) throw new Error(t('端口须在 1 到 65535 之间'))
+  if (port < 1 || port > 65535) invalidTarget('端口须在 1 到 65535 之间')
   const address = match[2]!.replace(/^\[|\]$/g, '')
-  if (!validHostAddress(address)) throw new Error(t('请输入有效的 IP 地址或主机名'))
+  if (!validHostAddress(address)) invalidTarget('请输入有效的 IP 地址或主机名')
   return { ...emptyHost(), address, user: match[1]!, port, name: address }
 }

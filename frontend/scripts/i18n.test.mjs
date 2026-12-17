@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { computed } from 'vue'
 import { english } from '../src/en.ts'
-import { message } from '../src/errors.ts'
+import { parseTarget } from '../src/composables/useHosts.ts'
+import { message, rawMessage } from '../src/errors.ts'
 import { language, startLanguage, t } from '../src/i18n.ts'
 import { commands, shortcutHint } from '../src/shortcuts.ts'
 
@@ -61,4 +62,26 @@ test('translate known errors, preserve file names, wrapped details and unknown d
   assert.equal(message('第 3 条转发规则的监听端口 443 已被使用'), 'Port 443 in forwarding rule 3 is already in use.')
   assert.match(message('无法监听远程端口 8000，请检查端口占用和转发权限'), /remote port 8000/)
   assert.equal(message('工具输出: 未知错误'), '工具输出: 未知错误')
+})
+
+test('an existing address error follows language changes without resubmitting', (ctx) => {
+  ctx.after(() => { language.value = 'zh-CN' })
+  for (const [target, zh, en] of [
+    ['not a host', '请使用 用户名@主机地址 或 用户名@主机地址:端口', 'Use user@host or user@host:port'],
+    ['user@host:0', '端口须在 1 到 65535 之间', 'Port must be between 1 and 65535'],
+    ['user@bad..host', '请输入有效的 IP 地址或主机名', 'Enter a valid IP address or host name'],
+  ]) {
+    language.value = 'en'
+    let reason
+    assert.throws(() => parseTarget(target), (error) => {
+      reason = rawMessage(error)
+      return error instanceof Error
+    })
+    const text = computed(() => message(reason))
+    assert.equal(text.value, en)
+    language.value = 'zh-CN'
+    assert.equal(text.value, zh)
+    language.value = 'en'
+    assert.equal(text.value, en)
+  }
 })
