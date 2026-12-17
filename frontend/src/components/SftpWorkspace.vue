@@ -65,9 +65,9 @@ const observer = new ResizeObserver(measure)
 onMounted(() => {
   measure()
   observer.observe(surface.value!)
-  // The first lazy load may have finished after the user moved to another control.
+  // Menus return focus to their launch button. Leave a newly focused input alone.
   const current = document.activeElement
-  if (current === document.body || current?.closest('[inert]')) focus()
+  if (current === document.body || current instanceof HTMLButtonElement || current?.closest('[inert]')) focus()
 })
 onBeforeUnmount(() => observer.disconnect())
 </script>
