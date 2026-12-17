@@ -97,6 +97,7 @@ export const english = {
   '此电脑': 'This PC',
   '主目录': 'Home directory',
   '刷新': 'Refresh',
+  '{0}，{1}': '{0}, {1}',
   '{0}目录': '{0} folder',
   '以工作区打开当前目录': 'Open current folder as workspace',
   '{0}路径': '{0} path',

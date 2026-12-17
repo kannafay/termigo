@@ -97,7 +97,7 @@ defineExpose({ navigateByKey })
       >
         <button
           class="icon-btn"
-          :aria-label="label + control.text"
+          :aria-label="t('{0}，{1}', label, control.text)"
           :disabled="control.disabled"
           @click="control.run()"
         >

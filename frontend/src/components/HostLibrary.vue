@@ -256,11 +256,11 @@ aside[inert] {
 .search,
 .settings {
   flex: none;
+  height: var(--control-height);
   gap: 8px;
   border-radius: var(--control-radius);
 }
 .search {
-  height: var(--control-height);
   background: var(--search);
   border: 1px solid var(--search-border);
   padding: 0 10px;
@@ -377,7 +377,7 @@ aside[inert] {
   margin-left: 20px;
 }
 .settings {
-  padding: 10px 11px;
+  padding-inline: 11px;
   color: var(--action-ink);
 }
 .settings:hover {

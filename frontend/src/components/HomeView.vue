@@ -244,8 +244,9 @@ h1 {
   gap: 18px;
 }
 .shortcuts button {
+  height: var(--control-height);
   border-radius: var(--control-radius);
-  padding: 8px 10px;
+  padding-inline: 10px;
   color: var(--action-ink);
 }
 .shortcuts button svg {
@@ -256,7 +257,6 @@ h1 {
   color: var(--strong);
 }
 .shortcuts kbd {
-  font-size: 11px;
   max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
