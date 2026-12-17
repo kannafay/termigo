@@ -199,7 +199,7 @@ HTTP 使用 [CONNECT](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6)
 
 在「设置 → 关于」查看版本或手动检查。正式版默认每天检查一次，自动下载默认关闭。更新偏好只在当前设备配置中保存，不随 JSON 导入。开启自动下载后仍需确认「重启并更新」，请提前保存草稿并完成传输。开发版不参与更新。
 
-发布 Windows x64 版本时，先同步 `build/windows/info.json` 中的版本号，再执行 `.\build.ps1 package`。将安装程序、便携 ZIP 和 `Termigo-<版本>-windows-amd64-update.exe` 一同上传到 [GitHub Releases](https://github.com/kannafay/termigo/releases) 的公开稳定版，标签如 `v0.1.1`。更新程序需能匿名访问最新版本及其 SHA-256 摘要。它只替换 Termigo 主程序，保留原有数据和便携标记。
+更新从 [GitHub Releases](https://github.com/kannafay/termigo/releases) 获取公开稳定版，校验通过后只替换主程序，保留用户数据和便携标记。仓库还没有稳定版时，检查结果为无可用更新。构建和验收步骤见 [Windows 发布准备](docs/release-windows.md)。
 
 ## 崩溃日志
 
@@ -220,7 +220,7 @@ HTTP 使用 [CONNECT](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6)
 | `.\build.ps1 test` | 前端类型检查、构建、终端和目录交互测试，Go 静态检查和测试 |
 | `.\build.ps1 icons` | 强制重新生成图标，无损压缩并逐像素验证 RGBA |
 | `.\build.ps1 build` | 生成 `bin/Termigo.exe` |
-| `.\build.ps1 package` | 测试并输出便携 ZIP、安装程序和更新文件，需要 NSIS 3 |
+| `.\build.ps1 package` | 测试并校验便携 ZIP、安装程序和更新文件，生成 SHA-256 清单，需要 NSIS 3 |
 
 桌面入口在 `cmd/termigo`，启动时手动组装 `internal/config`、`internal/host`、`internal/session`、`internal/update` 和 `internal/crash`。前端采用 Vue 3、TypeScript、Reka UI、Tailwind CSS 和 xterm.js。Wails 生成的接口位于 `frontend/bindings`。
 
