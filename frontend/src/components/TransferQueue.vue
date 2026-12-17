@@ -156,6 +156,7 @@ function description(job: TransferJob) {
   border-top: 1px solid var(--border);
   background: var(--sidebar);
   position: relative;
+  min-height: 0;
   max-height: min(216px, 38%);
 }
 .bar,

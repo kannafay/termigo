@@ -138,6 +138,10 @@ onBeforeUnmount(() => observer.disconnect())
 .file-browser.stacked {
   grid-template: var(--split) minmax(0, 1fr) / minmax(0, 1fr);
 }
+.file-browser.stacked:not(.project) {
+  /* Two 176px panes fit their controls and a full row. Keep one queue record accessible. */
+  min-height: min(calc(2 * 176px + 8px), 100% - 84px);
+}
 .file-browser.project {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }

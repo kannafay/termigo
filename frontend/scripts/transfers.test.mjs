@@ -61,6 +61,25 @@ test('multi-selection follows names across refresh and excludes links and device
   assert.equal(list.canSend.value, false)
 })
 
+test('Enter has no file target after clearing, toggling off or removing the current row', async (t) => {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const items = shallowRef([{ name: 'src', kind: 'directory' }, { name: 'app.txt', kind: 'file' }])
+  const list = scope.run(() => useFileSelection(items))
+  assert.equal(list.selectedEntry.value, undefined)
+  list.choose(1)
+  assert.equal(list.selectedEntry.value.name, 'app.txt')
+  list.clear()
+  assert.equal(list.selectedEntry.value, undefined)
+  list.choose(1)
+  list.choose(1, false, true)
+  assert.equal(list.selectedEntry.value, undefined)
+  list.choose(1)
+  items.value = items.value.slice(0, 1)
+  await nextTick()
+  assert.equal(list.selectedEntry.value, undefined)
+})
+
 test('capture the paths for a batch, reject duplicate starts, never navigate back on completion', async (t) => {
   const first = Promise.withResolvers()
   const w = workspace(t, () => first.promise)

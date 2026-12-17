@@ -9,6 +9,10 @@ export function useFileSelection(entries: ComputedRef<Entry[]>) {
   const cursor = shallowRef(-1)
   const selection = shallowRef(new Set<string>())
   const names = computed(() => [...selection.value])
+  const selectedEntry = computed(() => {
+    const entry = entries.value[cursor.value]
+    return entry && selection.value.has(entry.name) ? entry : undefined
+  })
   let anchor = -1
 
   function clear() {
@@ -49,5 +53,5 @@ export function useFileSelection(entries: ComputedRef<Entry[]>) {
       selection.value.size > 0 &&
       !entries.value.some((item) => selection.value.has(item.name) && !transferable(item)),
   )
-  return { cursor, selection, names, clear, choose, all, canSend }
+  return { cursor, selection, selectedEntry, names, clear, choose, all, canSend }
 }

@@ -65,7 +65,7 @@ const entries = computed(() => {
     : items
   return sortedEntries(shown, column.value, reverse.value)
 })
-const { cursor, selection, names, clear, choose, all, canSend } = useFileSelection(entries)
+const { cursor, selection, selectedEntry, names, clear, choose, all, canSend } = useFileSelection(entries)
 const { ready, run, busy, cancel, current, stopping, status, dismiss } = inject(transferKey)!
 const { id, external, dragging, over, start, dragOver, leave, drop } = useFileDrop(props.remote)
 const verb = computed(() => (props.remote ? t('下载') : t('上传')))
@@ -148,13 +148,14 @@ function context(event: MouseEvent) {
 
 function shortcut(event: KeyboardEvent) {
   if (!event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing) {
+    const start = cursor.value < 0 ? firstVisible() : cursor.value
     const target: Record<string, number> = {
       Home: 0,
       End: entries.value.length - 1,
-      PageUp: cursor.value - page.value,
-      PageDown: cursor.value + page.value,
-      ArrowUp: cursor.value - 1,
-      ArrowDown: cursor.value + 1,
+      PageUp: start - page.value,
+      PageDown: start + page.value,
+      ArrowUp: cursor.value < 0 ? start : start - 1,
+      ArrowDown: cursor.value < 0 ? start : start + 1,
     }
     const index = target[event.key]
     if (typeof index === 'number') {
@@ -256,9 +257,13 @@ function drag(event: DragEvent, index: number) {
   start(event, canSend.value ? names.value : [])
 }
 
+function firstVisible() {
+  return Math.ceil((area.value?.viewport?.scrollTop ?? 0) / rowHeight)
+}
+
 function focusList(event: FocusEvent) {
   if (cursor.value < 0 && (event.target as HTMLElement).matches(':focus-visible')) {
-    select(Math.ceil((area.value?.viewport?.scrollTop ?? 0) / rowHeight))
+    select(firstVisible())
   }
 }
 watch([() => props.directory.path, column, reverse], () => {
@@ -306,7 +311,7 @@ watch([() => props.directory.path, column, reverse], () => {
           @contextmenu.capture="context"
           @keydown="shortcut"
           @keydown.esc.prevent="clear"
-          @keydown.enter.exact.prevent="!$event.repeat && open(entries[Math.max(0, cursor)])"
+          @keydown.enter.exact.prevent="!$event.repeat && !$event.isComposing && open(selectedEntry)"
           @click.self="clear"
         >
           <div v-if="!entries.length" class="empty" role="status">
@@ -444,8 +449,7 @@ watch([() => props.directory.path, column, reverse], () => {
   outline: none;
   align-self: start;
 }
-.rows:focus-visible .file-row.cursor,
-.rows:focus-visible:not(:has([aria-selected='true'])) .file-row:first-child {
+.rows:focus-visible .file-row.cursor {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
 }
