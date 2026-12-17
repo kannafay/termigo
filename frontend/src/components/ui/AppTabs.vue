@@ -61,7 +61,7 @@ defineExpose({ focus, focusInvalid })
       <slot name="actions" />
     </div>
     <div class="viewport">
-      <div ref="panels" class="panels" :style="{ transform: `translateX(${-100 * activeIndex}%)` }">
+      <div ref="panels" class="panels">
         <TabsContent
           v-for="(item, index) in items"
           :key="item.value"
@@ -71,7 +71,7 @@ defineExpose({ focus, focusInvalid })
           "
           :fade="item.scroll === false ? undefined : true"
           :value="item.value"
-          :style="{ gridColumn: index + 1 }"
+          :style="{ '--exit-offset': index < activeIndex ? '-100%' : '100%' }"
           :inert="item.value !== active"
           :aria-hidden="item.value !== active"
           class="panel"
@@ -196,11 +196,11 @@ defineExpose({ focus, focusInvalid })
 }
 .panels {
   display: grid;
-  grid-auto-columns: 100%;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   height: 100%;
 }
 .panel {
-  grid-row: 1;
+  grid-area: 1 / 1;
   min-width: 0;
   min-height: 0;
   outline: none;
@@ -219,22 +219,26 @@ defineExpose({ focus, focusInvalid })
       transform var(--slide-duration) var(--ease),
       width var(--slide-duration) var(--ease);
   }
-  .panels {
-    transition: transform var(--slide-duration) var(--ease);
-  }
+  /* Only the two visible panels travel, even when skipping several tabs. */
   .panel {
-    transition: opacity var(--slide-duration) ease-out;
+    transition:
+      transform var(--slide-duration) var(--ease),
+      opacity var(--slide-duration) ease-out;
+  }
+  .panel[inert]:not([hidden]) ~ .panel:not([inert]) {
+    --enter-offset: 100%;
   }
   @starting-style {
-    /* Only fade in when another panel is leaving, never on first paint. */
-    .panels:has(> .panel[inert]:not([hidden])) > .panel {
+    .panels:has(> .panel[inert]:not([hidden])) > .panel:not([inert]) {
+      transform: translateX(var(--enter-offset, -100%));
       opacity: 0;
     }
   }
-  /* Keep the outgoing panel mounted in Reka until the shared track finishes sliding. */
+  /* Keep the outgoing panel mounted in Reka until it finishes sliding. */
   .panel[data-state='inactive']:not([hidden]) {
+    transform: translateX(var(--exit-offset));
     opacity: 0;
-    transition-timing-function: ease-in;
+    transition-timing-function: var(--ease), ease-in;
     animation: slide-out var(--slide-duration);
   }
   @keyframes slide-out {

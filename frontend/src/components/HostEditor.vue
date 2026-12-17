@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { nextTick, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { ArrowLeftRight, Folder, KeyRound, Network, Server, Star } from 'lucide-vue-next'
 import { Hosts, message, type CredentialEdit, type Host } from '../desktop'
 import EndpointFields from './EndpointFields.vue'
@@ -23,7 +23,7 @@ const tabs = [
 type Tab = (typeof tabs)[number]['value']
 const active = shallowRef<Tab>('basic')
 const generation = shallowRef(0)
-const vault = shallowRef('')
+const vault = shallowRef<{ create: boolean; opener: HTMLElement | null }>()
 const vaultError = shallowRef('')
 const checking = shallowRef(false)
 const form = ref({ ...props.initial })
@@ -44,7 +44,8 @@ watch(
     form.value = { ...host }
     generation.value++
     active.value = 'basic'
-    vault.value = vaultError.value = ''
+    vault.value = undefined
+    vaultError.value = ''
     userInvalid.value = false
   },
 )
@@ -64,8 +65,15 @@ watch(
 )
 
 function resumeSave() {
-  vault.value = ''
+  vault.value = undefined
   void submit()
+}
+
+async function cancelVault() {
+  const opener = vault.value?.opener
+  vault.value = undefined
+  await nextTick()
+  opener?.focus({ preventScroll: true })
 }
 
 async function submit() {
@@ -86,12 +94,14 @@ async function submit() {
   const { edit, auth, identityFile } = credentials
   if (edit.action === 'store') {
     const current = props.initial
+    // Disabling the fieldset blurs the submitting control before the nested dialog opens.
+    const opener = document.activeElement
     checking.value = true
     try {
       const state = await Hosts.VaultState()
       if (!authentication.value || current !== props.initial) return
       if (state !== 'open') {
-        vault.value = state
+        vault.value = { create: state === 'new', opener: opener instanceof HTMLElement ? opener : null }
         return
       }
     } catch (e) {
@@ -199,7 +209,7 @@ async function submit() {
       </div>
     </fieldset>
   </form>
-  <VaultDialog v-if="vault" :create="vault === 'new'" @close="vault = ''" @unlocked="resumeSave" />
+  <VaultDialog v-if="vault" :create="vault.create" @close="cancelVault" @unlocked="resumeSave" />
 </template>
 
 <style scoped>
