@@ -44,7 +44,13 @@ const emit = defineEmits<{
 }>()
 const views = [
   { value: 'hosts', get label() { return t('主机库') }, icon: Server },
-  { value: 'favorites', get label() { return t('我的收藏') }, icon: Star, activeIconColor: 'var(--favorite)' },
+  {
+    value: 'favorites',
+    get label() { return t('我的收藏') },
+    icon: Star,
+    activeIconColor: 'var(--favorite-outline)',
+    activeIconFill: 'var(--favorite)',
+  },
 ] as const
 const view = shallowRef<'hosts' | 'favorites'>('hosts')
 const favorites = computed(() => view.value === 'favorites')

@@ -6,7 +6,14 @@ import ScrollArea from './ScrollArea.vue'
 const props = defineProps<{
   label: string
   variant?: 'form'
-  items: readonly { value: T; label: string; icon?: Component; activeIconColor?: string; scroll?: boolean }[]
+  items: readonly {
+    value: T
+    label: string
+    icon?: Component
+    activeIconColor?: string
+    activeIconFill?: string
+    scroll?: boolean
+  }[]
 }>()
 const active = defineModel<T>({ required: true })
 const activeIndex = computed(() => props.items.findIndex((item) => item.value === active.value))
@@ -44,7 +51,7 @@ defineExpose({ focus, focusInvalid })
             :is="item.icon"
             v-if="item.icon"
             :size="15"
-            :style="{ '--active-icon-color': item.activeIconColor }"
+            :style="{ '--active-icon-color': item.activeIconColor, '--active-icon-fill': item.activeIconFill }"
             aria-hidden="true"
           />
           {{ item.label }}
@@ -122,9 +129,11 @@ defineExpose({ focus, focusInvalid })
 /* Keep the icon independent of the label's hover and selection colors. */
 .trigger svg {
   color: var(--muted);
+  fill: transparent;
 }
 .trigger[data-state='active'] svg {
   color: var(--active-icon-color, var(--accent));
+  fill: var(--active-icon-fill, transparent);
 }
 .form-tabs :deep(.scroll-content) {
   align-content: start;
@@ -201,7 +210,9 @@ defineExpose({ focus, focusInvalid })
     --slide-duration: 190ms;
   }
   .trigger svg {
-    transition: color 130ms var(--ease);
+    transition:
+      color 130ms var(--ease),
+      fill 130ms var(--ease);
   }
   .indicator {
     transition:

@@ -45,6 +45,7 @@
   --danger-soft: color-mix(in srgb, var(--danger) 26%, transparent);
   --danger-hover: #ad374c;
   --favorite: #ffc96b;
+  --favorite-outline: var(--favorite);
   --debug-paused: #ffc96b;
   --code-type: #82d4ef;
   --code-string: #99d6b4;
@@ -107,6 +108,7 @@
   --danger-soft: #bf304b18;
   --danger-hover: #a91d38;
   --favorite: #f59e0b;
+  --favorite-outline: color-mix(in srgb, var(--favorite) 70%, var(--ink));
   --debug-paused: #a56500;
   --code-type: #12658b;
   --code-string: #12734f;
