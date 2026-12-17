@@ -17,15 +17,52 @@ const (
 	trayHeight     = trayMenuHeight + 2*trayInset
 )
 
-func configureTray(app *application.App, window *application.WebviewWindow, icon []byte) {
+// Access menu state on the Windows UI thread, including the Vue ready event.
+type trayMenu struct {
+	app     *application.App
+	tray    *application.SystemTray
+	popup   *application.WebviewWindow
+	glass   trayGlass
+	ready   bool
+	pending func()
+}
+
+func configureTray(app *application.App, window *application.WebviewWindow, icon []byte) *trayMenu {
 	tray := app.SystemTray.New()
+	menu := &trayMenu{app: app, tray: tray}
 	if len(icon) > 0 {
 		tray.SetIcon(icon)
 	}
 	tray.SetTooltip("Termigo")
-	tray.OnClick(func() { showWindow(window) })
+	tray.OnClick(func() {
+		menu.pending = nil
+		showWindow(window)
+	})
+	tray.OnMouseEnter(menu.preload)
+	tray.OnRightClick(menu.open)
+	app.OnShutdown(menu.glass.close)
+	app.Event.On("tray:ready", func(event *application.CustomEvent) {
+		if event.Sender == "tray" {
+			application.InvokeSync(menu.mounted)
+		}
+	})
+	app.Event.On("tray:show", func(event *application.CustomEvent) {
+		if event.Sender == "tray" || event.Sender == window.Name() {
+			showWindow(window)
+		}
+	})
+	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		event.Cancel()
+		hideToTray(window)
+	})
+	return menu
+}
 
-	popup := app.Window.NewWithOptions(application.WebviewWindowOptions{
+func (m *trayMenu) preload() {
+	if m.popup != nil {
+		return
+	}
+	popup := m.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:                       "tray",
 		Title:                      "Termigo 托盘菜单",
 		URL:                        "/?tray",
@@ -46,8 +83,11 @@ func configureTray(app *application.App, window *application.WebviewWindow, icon
 		},
 	})
 
-	var glass trayGlass
-	app.OnShutdown(glass.close)
+	m.popup = popup
+	popup.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		event.Cancel()
+		popup.Hide()
+	})
 	// The taskbar is also topmost. Keep the fading popup above it without
 	// activating it again or swallowing the user's click on the taskbar.
 	popup.OnWindowEvent(events.Windows.WindowInactive, func(_ *application.WindowEvent) {
@@ -59,47 +99,52 @@ func configureTray(app *application.App, window *application.WebviewWindow, icon
 			}
 		})
 	})
-	app.Event.On("tray:material", func(event *application.CustomEvent) {
+	m.app.Event.On("tray:material", func(event *application.CustomEvent) {
 		if event.Sender != popup.Name() {
 			return
 		}
 		opacity, ok := event.Data.(float64)
 		if ok && opacity >= 0 && opacity <= 1 {
-			application.InvokeSync(func() { glass.fade(opacity) })
+			application.InvokeSync(func() { m.glass.fade(opacity) })
 		}
 	})
+}
 
-	tray.OnRightClick(func() {
+func (m *trayMenu) mounted() {
+	m.ready = true
+	if show := m.pending; show != nil {
+		m.pending = nil
+		show()
+	}
+}
+
+func (m *trayMenu) open() {
+	// Keep the original click position if the first click beats Vue mounting.
+	x, y, ok := w32.GetCursorPos()
+	m.preload()
+	popup := m.popup
+	show := func() {
 		enabled := false
 		// The icon can be inside the overflow flyout, far from the taskbar edge.
-		if x, y, ok := w32.GetCursorPos(); ok {
+		if ok {
 			point := application.Point{X: x, Y: y}
-			screen := app.Screen.ScreenNearestPhysicalPoint(point)
+			screen := m.app.Screen.ScreenNearestPhysicalPoint(point)
 			bounds := trayMenuBounds(point, screen)
 			popup.SetPhysicalBounds(bounds)
 			application.InvokeSync(func() {
-				enabled = glass.prepare(uintptr(popup.NativeWindow()), bounds, screen.ScaleFactor)
+				enabled = m.glass.prepare(uintptr(popup.NativeWindow()), bounds, screen.ScaleFactor)
 			})
-		} else if err := tray.PositionWindow(popup, 0); err != nil {
+		} else if err := m.tray.PositionWindow(popup, 0); err != nil {
 			popup.Center()
 		}
 		popup.Show().Focus()
 		popup.EmitEvent("tray:open", enabled)
-	})
-	app.Event.On("tray:show", func(event *application.CustomEvent) {
-		if event.Sender == popup.Name() || event.Sender == window.Name() {
-			showWindow(window)
-		}
-	})
-
-	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		event.Cancel()
-		hideToTray(window)
-	})
-	popup.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		event.Cancel()
-		popup.Hide()
-	})
+	}
+	if !m.ready {
+		m.pending = show
+		return
+	}
+	show()
 }
 
 // The main WebView is a child HWND. Hide its parent without clearing the

@@ -10,10 +10,25 @@ import (
 func TestClosePreservesWindow(t *testing.T) {
 	app := application.New(application.Options{Name: "Termigo tray test"})
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{Hidden: true})
-	configureTray(app, window, nil)
+	menu := configureTray(app, window, nil)
+	if _, ok := app.Window.GetByName("tray"); ok {
+		t.Fatal("tray allocated a WebView at startup")
+	}
+	menu.open()
+	if menu.pending == nil {
+		t.Fatal("first right-click did not wait for the menu to mount")
+	}
+	shown := 0
+	menu.pending = func() { shown++ }
+	menu.mounted()
+	menu.mounted()
+	if shown != 1 || menu.pending != nil || !menu.ready {
+		t.Fatal("first click must be consumed exactly once")
+	}
+	menu.preload()
 
 	popup, ok := app.Window.GetByName("tray")
-	if !ok || popup == window {
+	if !ok || popup == window || popup != menu.popup {
 		t.Fatal("expected a separate tray popup")
 	}
 	for _, target := range []application.Window{window, popup} {

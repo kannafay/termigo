@@ -53,7 +53,10 @@ const stop = Events.On('tray:open', (event) => {
   if (open.value) syncBackdrop()
   open.value = true
 })
-onMounted(() => window.addEventListener('blur', dismiss))
+onMounted(() => {
+  window.addEventListener('blur', dismiss)
+  void Events.Emit('tray:ready')
+})
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
   stop()

@@ -210,9 +210,11 @@ func start(program string, args []string, cols, rows int) (*terminal, error) {
 	return t, nil
 }
 
+const outputChunk = 32 << 10
+
 func (t *terminal) pump(r io.Reader) {
 	defer close(t.out)
-	buf := make([]byte, 32*1024)
+	buf := make([]byte, outputChunk)
 	for {
 		n, err := r.Read(buf)
 		if n > 0 {
@@ -224,10 +226,33 @@ func (t *terminal) pump(r io.Reader) {
 	}
 }
 
+// Only reuse the encoding scratch space. Queued strings must stay independent
+// when stdout and stderr write concurrently or another tab reuses the buffer.
+type encodedChunk [(outputChunk + 2) / 3 * 4]byte
+
+var outputBuffers = sync.Pool{New: func() any { return new(encodedChunk) }}
+
+func encodeOutput(data []byte) string {
+	if len(data) > outputChunk {
+		return base64.StdEncoding.EncodeToString(data)
+	}
+	buf := outputBuffers.Get().(*encodedChunk)
+	encoded := base64.StdEncoding.AppendEncode(buf[:0], data)
+	result := string(encoded)
+	clear(encoded)
+	outputBuffers.Put(buf)
+	return result
+}
+
 // Write streams PTY output to the renderer, including concurrent SSH stderr.
 func (t *terminal) Write(data []byte) (int, error) {
 	select {
-	case t.out <- base64.StdEncoding.EncodeToString(data):
+	case <-t.cancel:
+		return len(data), nil
+	default:
+	}
+	select {
+	case t.out <- encodeOutput(data):
 	case <-t.cancel: // Drain outstanding output during shutdown.
 	}
 	return len(data), nil

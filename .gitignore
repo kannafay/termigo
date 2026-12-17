@@ -2,6 +2,7 @@
 /bin/
 /build/bin/
 /frontend/dist/
+/frontend/dist.zip
 /frontend/bindings/
 /cmd/termigo/*.syso
 /vendor/
