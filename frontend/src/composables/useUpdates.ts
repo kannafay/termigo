@@ -1,6 +1,5 @@
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
-import { message } from '../errors.ts'
-import { t } from '../i18n.ts'
+import { useErrorMessage } from '../errors.ts'
 
 type API = {
   Check(): Promise<string>
@@ -18,7 +17,7 @@ export type Updates = ReturnType<typeof useUpdates>
 export function useUpdates(api: API, storage: Storage, saving: () => boolean) {
   const phase = shallowRef<Phase>('idle')
   const offered = shallowRef('')
-  const failure = shallowRef('')
+  const failure = useErrorMessage()
   const percent = shallowRef(0)
   const stable = shallowRef(false)
   const automatic = shallowRef(storage.getItem('autoUpdate') !== 'false')
@@ -32,7 +31,7 @@ export function useUpdates(api: API, storage: Storage, saving: () => boolean) {
     try {
       storage.setItem(key, value)
     } catch {
-      failure.value = t('无法保存更新偏好')
+      failure.value = '无法保存更新偏好'
     }
   }
 
@@ -71,7 +70,7 @@ export function useUpdates(api: API, storage: Storage, saving: () => boolean) {
       else if (silent && automatic.value && background.value) await download()
     } catch (e) {
       phase.value = 'idle'
-      failure.value = message(e)
+      failure.value = e
     } finally {
       schedule(day)
     }
@@ -93,7 +92,7 @@ export function useUpdates(api: API, storage: Storage, saving: () => boolean) {
         error = e
       }
     }
-    if (!disposed) failure.value = message(error)
+    if (!disposed) failure.value = error
     return false
   }
 
@@ -132,7 +131,7 @@ export function useUpdates(api: API, storage: Storage, saving: () => boolean) {
       await api.Install(offered.value)
     } catch (e) {
       phase.value = 'available'
-      failure.value = message(e)
+      failure.value = e
     }
   }
 

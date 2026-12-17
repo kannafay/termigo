@@ -1,6 +1,6 @@
 import { inProject, remotePath, windowsPath } from '../filePaths.ts'
-import { language, t } from '../i18n.ts'
-import { message } from '../errors.ts'
+import { language } from '../i18n.ts'
+import { fail, useErrorMessage } from '../errors.ts'
 import { computed, onScopeDispose, shallowRef } from 'vue'
 import type { Directory, Entry } from '../desktop'
 
@@ -9,7 +9,7 @@ type Read = (path: string) => Promise<Directory> & { cancel?: () => unknown }
 export function useDirectory(read: Read, root = '', initial?: Directory) {
   const current = shallowRef<Directory>()
   const loading = shallowRef(false)
-  const error = shallowRef('')
+  const error = useErrorMessage()
   const history = shallowRef<string[]>([])
   const index = shallowRef(-1)
   const canBack = computed(() => index.value > 0)
@@ -33,16 +33,16 @@ export function useDirectory(read: Read, root = '', initial?: Directory) {
     retry = undefined
     let request: ReturnType<Read> | undefined
     try {
-      if (root && !inProject(root, path)) throw new Error(t('路径不在当前项目内'))
+      if (root && !inProject(root, path)) fail('路径不在当前项目内')
       request = pending = read(path)
       const next = await request
       if (pending !== request) return
-      if (root && !inProject(root, next.path)) throw new Error(t('目标目录不在当前项目内'))
+      if (root && !inProject(root, next.path)) fail('目标目录不在当前项目内')
       accept(next)
     } catch (e) {
       if (pending !== request) return
       retry = () => inspect(path, accept)
-      error.value = message(e)
+      error.value = e
     } finally {
       if (pending === request) {
         pending = undefined

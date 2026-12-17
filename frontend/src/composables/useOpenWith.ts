@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
-import { message } from '../errors.ts'
-import { language, t } from '../i18n.ts'
+import { fail, useErrorMessage } from '../errors.ts'
+import { language } from '../i18n.ts'
 import type { Opener, Program } from '../desktop'
 import type { OpenTarget } from './fileActions.ts'
 import type { useTransfers } from './useTransfers.ts'
@@ -20,7 +20,7 @@ export function useOpenWith(
   const program = shallowRef('')
   const folder = shallowRef('')
   const saved = shallowRef('')
-  const error = shallowRef('')
+  const error = useErrorMessage()
   const phase = shallowRef<'choosing' | 'downloading' | 'opening'>()
   const busy = computed(() => !!phase.value)
   let stopped = false
@@ -52,7 +52,7 @@ export function useOpenWith(
         if (path && target() === item) folder.value = path
       }
     } catch (e) {
-      if (target() === item) error.value = message(e)
+      if (target() === item) error.value = e
     } finally {
       if (target() === item) phase.value = undefined
     }
@@ -84,7 +84,7 @@ export function useOpenWith(
         saved.value = result
       }
       if (stopped || target() !== item) return
-      if (item.session && transfers.remote.value?.id !== item.session) throw new Error(t('SFTP 连接已断开'))
+      if (item.session && transfers.remote.value?.id !== item.session) fail('SFTP 连接已断开')
       phase.value = 'opening'
       // Keep a successful copy on picker cancellation or launch failure, so
       // another program can retry without downloading the same file twice.
@@ -93,7 +93,7 @@ export function useOpenWith(
       )
       if (opened === true && !stopped && target() === item) close()
     } catch (e) {
-      if (!stopped && target() === item) error.value = message(e)
+      if (!stopped && target() === item) error.value = e
     } finally {
       if (target() === item) phase.value = undefined
     }

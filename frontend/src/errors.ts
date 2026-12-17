@@ -1,3 +1,4 @@
+import { computed, shallowRef } from 'vue'
 import { english } from './en.ts'
 import { language, t, type Message } from './i18n.ts'
 
@@ -58,4 +59,19 @@ export function rawMessage(error: unknown): string {
 
 export function message(error: unknown): string {
   return translate(rawMessage(error))
+}
+
+export function fail(reason: Message): never {
+  throw new Error(reason)
+}
+
+// Store only the original text, never the thrown object or a translated snapshot.
+export function useErrorMessage() {
+  const raw = shallowRef('')
+  return computed({
+    get: () => raw.value && message(raw.value),
+    set(error: unknown) {
+      raw.value = rawMessage(error)
+    },
+  })
 }

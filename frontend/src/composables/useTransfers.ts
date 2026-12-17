@@ -1,6 +1,6 @@
 import { remotePath, windowsPath } from '../filePaths.ts'
 import { t } from '../i18n.ts'
-import { message } from '../errors.ts'
+import { fail, message, rawMessage } from '../errors.ts'
 import { computed, onScopeDispose, shallowReactive, shallowRef, watch, type InjectionKey } from 'vue'
 import type { TransferRequest, TransferResult, Progress } from '../desktop'
 
@@ -40,6 +40,14 @@ export function droppedSource(path: string) {
 
 function newBatch(): Batch {
   return { remaining: 0, done: 0, skipped: 0, last: '', failure: '', cancelled: false }
+}
+
+function batchSummary(upload: boolean, { done, last, skipped, failure, cancelled }: Batch) {
+  let summary = ''
+  if (done === 1) summary = t(upload ? '已上传 {0}' : '已下载 {0}', last)
+  if (done > 1) summary = t(upload ? '已上传 {0} 项' : '已下载 {0} 项', done)
+  const problem = failure ? message(failure) : cancelled ? t('已取消') : ''
+  return [summary, skipped ? t('已跳过 {0} 项', skipped) : '', problem].filter(Boolean).join(t('，'))
 }
 
 function key(session: string, req: TransferRequest) {
@@ -104,19 +112,13 @@ export function useTransfers(api: Transport, active: () => boolean) {
     else batch.cancelled = true
     history.value = [job, ...history.value.slice(0, 99)]
     if (--batch.remaining || disposed) return
-    const { done, skipped, failure, last, cancelled } = batch
+    const { done, failure } = batch
     const upload = request.upload
     const pane = upload ? remote.value : local.value
     const target = upload ? request.remote : request.local
     if (done && pane?.path === target && !pane.blocked && (!upload || connected(job))) pane.refresh()
-    let summary = ''
-    if (done === 1) summary = t(upload ? '已上传 {0}' : '已下载 {0}', last)
-    if (done > 1) summary = t(upload ? '已上传 {0} 项' : '已下载 {0} 项', done)
-    const text = [summary, skipped ? t('已跳过 {0} 项', skipped) : '', failure || (cancelled ? t('已取消') : '')]
-      .filter(Boolean)
-      .join(t('，'))
     dismiss()
-    status.value = { upload, text, error: !!failure }
+    status.value = { upload, get text() { return batchSummary(upload, batch) }, error: !!failure }
     if (!failure) timer = setTimeout(dismiss, 4000)
   }
 
@@ -169,12 +171,12 @@ export function useTransfers(api: Transport, active: () => boolean) {
       job.state = 'cancelled'
     } catch (e) {
       job.state = stopping.value ? 'cancelled' : 'failed'
-      if (!stopping.value) job.error = message(e)
+      if (!stopping.value) job.error = rawMessage(e)
     } finally {
       clearInterval(timer)
       if (!connected(job) && job.state !== 'done') {
         job.state = 'failed'
-        job.error = t('SFTP 连接已断开')
+        job.error = 'SFTP 连接已断开'
       }
     }
   }
@@ -227,12 +229,12 @@ export function useTransfers(api: Transport, active: () => boolean) {
   // External editors need the actual published name, including any "(2)"
   // suffix. This also works in a project tab, which has no local pane.
   async function downloadCopy(id: string, directory: string, item: { name: string; kind: string }, local: string) {
-    if (disposed || !id || remote.value?.id !== id) throw new Error(t('SFTP 连接已断开'))
-    if (busy.value || prompt.value || paused.value) throw new Error(t('SFTP 会话正忙或已关闭'))
+    if (disposed || !id || remote.value?.id !== id) fail('SFTP 连接已断开')
+    if (busy.value || prompt.value || paused.value) fail('SFTP 会话正忙或已关闭')
     const job = await enqueue(id, [{
       local, remote: directory, name: item.name, kind: item.kind, upload: false, conflict: 'keep',
     }])
-    if (!job || !connected(job)) throw new Error(t('SFTP 连接已断开'))
+    if (!job || !connected(job)) fail('SFTP 连接已断开')
     if (job.error) throw new Error(job.error)
     return job.state === 'done' ? job.savedName : undefined
   }
@@ -307,7 +309,7 @@ export function useTransfers(api: Transport, active: () => boolean) {
       waiting.value = []
       paused.value = false
       for (const job of stale) {
-        job.error = t('SFTP 连接已断开')
+        job.error = 'SFTP 连接已断开'
         job.state = 'failed'
         finish(job)
       }

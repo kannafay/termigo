@@ -95,7 +95,7 @@ function shortcut(event: KeyboardEvent) {
 function revealed(found: boolean) {
   if (!ready.value) return
   ready.value.location.value = undefined
-  if (!found) ready.value.reportError(t('匹配内容已变化，请重新搜索'))
+  if (!found) ready.value.reportError('匹配内容已变化，请重新搜索')
 }
 function replace(id: number, text: string) {
   input.value?.replace(id, text)

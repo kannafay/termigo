@@ -1,4 +1,5 @@
-import { languages, parseLanguage, t } from './i18n.ts'
+import { languages, parseLanguage } from './i18n.ts'
+import { fail } from './errors.ts'
 import type { Host } from './desktop.ts'
 import { themeOptions } from './appearance.ts'
 import { parseBindings } from './shortcuts.ts'
@@ -62,13 +63,13 @@ export function readConfig(text: string): Backup {
   try {
     data = JSON.parse(text.replace(/^\uFEFF/, ''))
   } catch {
-    throw new Error(t('无法解析 JSON 文件'))
+    fail('无法解析 JSON 文件')
   }
-  if (data?.format !== format || data.version !== version) throw new Error(t('不支持的 Termigo 配置版本'))
+  if (data?.format !== format || data.version !== version) fail('不支持的 Termigo 配置版本')
   const { groups, hosts, preferences: prefs } = data
   if (!Array.isArray(hosts) || !hosts.every((item) => item && typeof item.id === 'string') ||
       !Array.isArray(groups) || !groups.every((name) => typeof name === 'string' && name && name === name.trim() &&
-        [...name].length <= 40 && !/\p{Cc}/u.test(name))) throw new Error(t('配置中的主机或分组无效'))
+        [...name].length <= 40 && !/\p{Cc}/u.test(name))) fail('配置中的主机或分组无效')
   if (!prefs || (prefs.language !== undefined && !languages.some((item) => item.value === prefs.language)) ||
       !themeOptions.some((item) => item.value === prefs.theme) ||
       !['hidden', 'visible'].includes(prefs.sidebar) || typeof prefs.sidebarWidth !== 'number' ||
@@ -76,7 +77,7 @@ export function readConfig(text: string): Backup {
       typeof prefs.rememberConnections !== 'boolean' || typeof prefs.autoReconnect !== 'boolean' ||
       !sameRecord(prefs.terminalAppearance, parseAppearance(JSON.stringify(prefs.terminalAppearance), null)) ||
       !sameRecord(prefs.shortcuts, parseBindings(JSON.stringify(prefs.shortcuts)))) {
-    throw new Error(t('配置中的偏好设置无效'))
+    fail('配置中的偏好设置无效')
   }
   // Never spread file-supplied keys into localStorage.
   const { theme, sidebar, sidebarWidth, autoReconnect, rememberConnections, terminalAppearance, shortcuts } = prefs

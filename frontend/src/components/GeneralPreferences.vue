@@ -3,7 +3,8 @@ import { language, languages, t } from '../i18n.ts'
 import { onMounted, shallowRef } from 'vue'
 import { Check, Copy, LockKeyhole, LockKeyholeOpen } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
-import { Hosts, message, type Profile } from '../desktop'
+import { Hosts, type Profile } from '../desktop'
+import { useErrorMessage } from '../errors'
 import { themeMode, themeOptions } from '../appearance'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import VaultDialog from './VaultDialog.vue'
@@ -13,14 +14,14 @@ import AppTooltip from './ui/AppTooltip.vue'
 defineProps<{ profile: Profile }>()
 const autoReconnect = defineModel<boolean>('autoReconnect', { required: true })
 const copied = shallowRef(false)
-const error = shallowRef('')
+const error = useErrorMessage()
 const vault = shallowRef('')
 const unlock = shallowRef(false)
 onMounted(async () => {
   try {
     vault.value = await Hosts.VaultState()
   } catch (e) {
-    error.value = message(e)
+    error.value = e
   }
 })
 
@@ -38,7 +39,7 @@ async function toggleVault() {
     await Hosts.LockVault()
     vault.value = 'locked'
   } catch (e) {
-    error.value = message(e)
+    error.value = e
   }
 }
 
@@ -49,7 +50,7 @@ async function copyPath(path: string) {
     await Clipboard.SetText(path)
     copied.value = true
   } catch (e) {
-    error.value = message(e)
+    error.value = e
   }
 }
 </script>

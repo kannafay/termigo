@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { t } from '../i18n.ts'
+import { t, type Message } from '../i18n.ts'
+import { fail, useErrorMessage } from '../errors'
 import { shallowRef, useTemplateRef } from 'vue'
 import { Download, FileJson, Upload } from 'lucide-vue-next'
-import { Config, Hosts, message, type Host } from '../desktop'
+import { Config, Hosts, type Host } from '../desktop'
 import { applyConfig, exportConfig, maxBackupSize, readConfig, type Backup } from '../configuration'
 import AppDialog from './ui/AppDialog.vue'
 import AppCheckbox from './ui/AppCheckbox.vue'
@@ -11,8 +12,8 @@ const props = defineProps<{ groups: string[]; hosts?: Host[] }>()
 const emit = defineEmits<{ imported: [items: Host[], preferences?: Backup['preferences']] }>()
 const busy = defineModel<boolean>('busy', { required: true })
 const picker = useTemplateRef('picker')
-const error = shallowRef('')
-const notice = shallowRef('')
+const error = useErrorMessage()
+const notice = shallowRef<Message>()
 const restore = shallowRef(true)
 const pending = shallowRef<{
   name: string
@@ -23,11 +24,12 @@ const pending = shallowRef<{
 async function run(work: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
-  error.value = notice.value = ''
+  error.value = ''
+  notice.value = undefined
   try {
     await work()
   } catch (e) {
-    error.value = message(e)
+    error.value = e
   } finally {
     busy.value = false
   }
@@ -37,7 +39,7 @@ function download() {
   void run(async () => {
     if (!props.hosts) return
     const saved = await Config.SaveBackup(exportConfig(props.hosts, props.groups, localStorage))
-    if (saved) notice.value = t('配置已导出')
+    if (saved) notice.value = '配置已导出'
   })
 }
 
@@ -47,7 +49,7 @@ function preview() {
   input.value = ''
   if (!file) return
   void run(async () => {
-    if (file.size > maxBackupSize) throw new Error(t('配置文件不能超过 8 MiB'))
+    if (file.size > maxBackupSize) fail('配置文件不能超过 8 MiB')
     const data = readConfig(await file.text())
     const result = await Hosts.ImportHosts(JSON.stringify(data.hosts), false)
     restore.value = true
@@ -68,7 +70,7 @@ function accept() {
     )
     emit('imported', merged.hosts ?? [], prefs)
     pending.value = undefined
-    notice.value = t('配置已导入')
+    notice.value = '配置已导入'
   })
 }
 function cancel() {
@@ -101,7 +103,7 @@ function cancel() {
     <p class="note">{{ t('配置文件为明文，包含主机地址和用户名。不会导出密码、私钥及其路径、连接历史或命令片段。') }}</p>
     <p v-if="!hosts" class="warning" role="alert">{{ t('请先加载主机库') }}</p>
     <p v-else-if="error && !pending" class="warning" role="alert">{{ error }}</p>
-    <p v-else-if="notice" class="success" role="status">{{ notice }}</p>
+    <p v-else-if="notice" class="success" role="status">{{ t(notice) }}</p>
   </div>
   <AppDialog
     :open="!!pending"

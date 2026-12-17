@@ -1,7 +1,7 @@
-import { language, t, type Message } from '../i18n.ts'
+import { language } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
 import type { Hosts, Host, CredentialEdit } from '../desktop'
-import { message } from '../errors.ts'
+import { fail, useErrorMessage } from '../errors.ts'
 
 type HostAPI = Pick<typeof Hosts, 'List' | 'Save' | 'SaveCredential' | 'Delete'>
 
@@ -20,8 +20,8 @@ function readEmptyFolders(): string[] {
 export function useHosts(api: HostAPI) {
   // Undefined until the first successful response. Wails can return null for an empty library.
   const hosts = shallowRef<Host[]>()
-  const error = shallowRef('')
-  const loadError = shallowRef('')
+  const error = useErrorMessage()
+  const loadError = useErrorMessage()
   const busy = shallowRef(false)
   const emptyFolders = shallowRef(readEmptyFolders())
   const groups = computed(() => {
@@ -37,7 +37,7 @@ export function useHosts(api: HostAPI) {
       failure.value = ''
       return true
     } catch {
-      failure.value = t('无法保存空分组，请检查本地存储空间')
+      failure.value = '无法保存空分组，请检查本地存储空间'
       return false
     }
   }
@@ -72,7 +72,7 @@ export function useHosts(api: HostAPI) {
       }
       return true
     } catch (e) {
-      failure.value = message(e)
+      failure.value = e
       return false
     } finally {
       busy.value = false
@@ -134,18 +134,14 @@ export function validHostAddress(value: string) {
     .every((label) => hostLabel.test(label))
 }
 
-function invalidTarget(reason: Message): never {
-  throw new Error(reason)
-}
-
 export function parseTarget(value: string): Host {
   const match = /^([a-zA-Z0-9_][\w.-]{0,63})@(\[[a-fA-F0-9:.]+\]|[a-zA-Z0-9_][\w.-]*)(?::(\d{1,5}))?$/.exec(
     value.trim(),
   )
-  if (!match) invalidTarget('请使用 用户名@主机地址 或 用户名@主机地址:端口')
+  if (!match) fail('请使用 用户名@主机地址 或 用户名@主机地址:端口')
   const port = Number(match[3] ?? '22')
-  if (port < 1 || port > 65535) invalidTarget('端口须在 1 到 65535 之间')
+  if (port < 1 || port > 65535) fail('端口须在 1 到 65535 之间')
   const address = match[2]!.replace(/^\[|\]$/g, '')
-  if (!validHostAddress(address)) invalidTarget('请输入有效的 IP 地址或主机名')
+  if (!validHostAddress(address)) fail('请输入有效的 IP 地址或主机名')
   return { ...emptyHost(), address, user: match[1]!, port, name: address }
 }

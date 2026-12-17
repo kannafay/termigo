@@ -1,5 +1,4 @@
-import { t } from '../i18n.ts'
-import { message } from '../errors.ts'
+import { message, useErrorMessage } from '../errors.ts'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import type { TextDocument, TextEdit } from '../desktop'
 
@@ -23,8 +22,8 @@ export function useRemoteText(
 ) {
   const source = shallowRef<TextDocument>()
   const draft = shallowRef('')
-  const localError = shallowRef('')
-  const saveError = shallowRef('')
+  const localError = useErrorMessage()
+  const saveError = useErrorMessage()
   const error = computed(() => localError.value || saveError.value)
   const notice = computed(() => error.value || message(source.value?.readOnly || ''))
   const format = computed(() => {
@@ -42,7 +41,7 @@ export function useRemoteText(
   let disposed = false
 
   function reportError(e: unknown) {
-    localError.value = message(e)
+    localError.value = e
   }
 
   function clearErrors() {
@@ -100,11 +99,11 @@ export function useRemoteText(
         source.value = { ...doc, text, revision }
         onSaved(file)
       } catch (e) {
-        if (!disposed && file === target()) saveError.value = message(e)
+        if (!disposed && file === target()) saveError.value = e
       } finally {
         if (!dirty.value) saveError.value = ''
         else if (!disposed && keepOnReconnect && (file !== target() || !connected.value)) {
-          saveError.value = t('保存时连接已中断，请核对远程版本后重试')
+          saveError.value = '保存时连接已中断，请核对远程版本后重试'
         }
         saving.value = false
       }

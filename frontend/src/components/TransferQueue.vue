@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
+import { message } from '../errors'
 import { computed, inject, shallowRef } from 'vue'
 import {
   ArrowDown,
@@ -56,6 +57,7 @@ function bytes(value: number) {
   return Number((value / 1024 ** power).toFixed(1)) + ' ' + units[power]
 }
 function progress(job: TransferJob) {
+  if (job.error) return message(job.error)
   if (job.state === 'running' && stopping.value) return t('取消中…')
   if (job.state === 'running' && job.total !== undefined) {
     if (job.bytes >= job.total) return t('正在完成…')
@@ -68,7 +70,7 @@ function progress(job: TransferJob) {
 }
 function description(job: TransferJob) {
   const { local, remote, name, upload } = job.request
-  return [t(upload ? '上传 {0}' : '下载 {0}', name), t('本地 {0}', local), t('远程 {0}', remote), job.error]
+  return [t(upload ? '上传 {0}' : '下载 {0}', name), t('本地 {0}', local), t('远程 {0}', remote), job.error && message(job.error)]
     .filter(Boolean)
     .join('\n')
 }
@@ -114,9 +116,9 @@ function description(job: TransferJob) {
           <AppTooltip :text="description(job)" side="top">
             <span class="truncate name">{{ job.savedName ?? job.request.name }}</span>
           </AppTooltip>
-          <AppTooltip :text="job.error || progress(job)" side="top">
+          <AppTooltip :text="progress(job)" side="top">
             <span class="metric truncate" :class="{ error: job.error }">{{
-              job.error || progress(job)
+              progress(job)
             }}</span>
           </AppTooltip>
           <AppTooltip v-if="job.state === 'waiting' || current === job" :text="t('取消传输')" side="top">

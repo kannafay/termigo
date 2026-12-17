@@ -4,6 +4,7 @@ import { setImmediate } from 'node:timers/promises'
 import { effectScope, nextTick, shallowRef } from 'vue'
 import { useTransfers } from '../src/composables/useTransfers.ts'
 import { useFileSelection } from '../src/composables/useFileSelection.ts'
+import { language } from '../src/i18n.ts'
 
 function workspace(t, transfer) {
   const calls = []
@@ -211,6 +212,21 @@ test('append both directions, pause after current, cancel pending and retry with
   assert.equal(w.history.value.length, 3)
   w.clear()
   assert.equal(w.history.value.length, 0)
+})
+
+test('a completed batch follows language changes and preserves literal file names', async (t) => {
+  t.after(() => { language.value = 'zh-CN' })
+  const w = workspace(t, ({ name }) => {
+    if (name === 'private') throw Error('没有权限执行此操作')
+    return { name }
+  })
+  await w.run(true, ['已取消', 'private'])
+  assert.equal(w.status.value.text, '已上传 已取消，没有权限执行此操作')
+  language.value = 'en'
+  assert.equal(w.status.value.text, 'Uploaded 已取消, Permission denied.')
+  language.value = 'zh-CN'
+  assert.equal(w.status.value.text, '已上传 已取消，没有权限执行此操作')
+  assert.equal(w.calls.length, 2)
 })
 
 test('an error does not stop subsequent files, retries never reuse overwrite decisions', async (t) => {

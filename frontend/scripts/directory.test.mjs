@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { effectScope } from 'vue'
 import { childPath, sortedEntries, useDirectory } from '../src/composables/useDirectory.ts'
+import { language } from '../src/i18n.ts'
 
 function listing(path) {
   return { path, parent: '/', entries: [] }
@@ -60,6 +61,27 @@ test('failures preserve the cursor and the other pane, a new branch discards for
   assert.equal(left.current.value.path, '/local')
   assert.equal(left.canBack.value, false)
   scope.stop()
+})
+
+test('changing language translates a pending directory error without repeating the request', async (t) => {
+  const scope = effectScope()
+  t.after(() => {
+    scope.stop()
+    language.value = 'zh-CN'
+  })
+  let calls = 0
+  const pane = scope.run(() => useDirectory(async () => {
+    calls++
+    throw Error('没有权限访问该目录')
+  }, '/repo'))
+  await pane.navigate('/repo/private')
+  language.value = 'en'
+  assert.equal(pane.error.value, 'You do not have permission to access this folder.')
+  await pane.navigate('/outside')
+  assert.equal(pane.error.value, 'Path is outside this project')
+  language.value = 'zh-CN'
+  assert.equal(pane.error.value, '路径不在当前项目内')
+  assert.equal(calls, 1)
 })
 
 test('late reads cannot overwrite a newer view, and unmount cancels pending work', async () => {

@@ -1,5 +1,4 @@
-import { t } from '../i18n.ts'
-import { message } from '../errors.ts'
+import { useErrorMessage } from '../errors.ts'
 import { shallowRef } from 'vue'
 import type { Directory, Host, Login, OpenResult, Sessions } from '../desktop'
 import { beginSession } from './sessionAttempt.ts'
@@ -32,7 +31,7 @@ export function createProject(connection: SftpConnection, directory: Directory):
 // Each tab still owns its own directory history, selection and editor.
 export function createSftpConnection(api: Transport, host: Host) {
   const id = shallowRef('')
-  const failure = shallowRef('')
+  const failure = useErrorMessage()
   const prompt = shallowRef<OpenResult>()
   let owners = 0
   let login: Login = {}
@@ -43,15 +42,15 @@ export function createSftpConnection(api: Transport, host: Host) {
     opening = undefined
     login = {}
     prompt.value = undefined
-    failure.value = t('已取消连接')
+    failure.value = '已取消连接'
   }
 
   async function monitor(key: string) {
     try {
       await api.WaitSFTP(key)
-      if (id.value === key) failure.value = t('SFTP 连接已断开')
+      if (id.value === key) failure.value = 'SFTP 连接已断开'
     } catch (e) {
-      if (id.value === key) failure.value = message(e)
+      if (id.value === key) failure.value = e
     } finally {
       if (id.value === key) {
         id.value = ''
@@ -80,7 +79,7 @@ export function createSftpConnection(api: Transport, host: Host) {
       }
       login = {}
       if (!result.id) {
-        failure.value = result.offline ? message(result.offline) : t('无法连接 SFTP')
+        failure.value = result.offline || '无法连接 SFTP'
         return
       }
       id.value = result.id
@@ -88,7 +87,7 @@ export function createSftpConnection(api: Transport, host: Host) {
     } catch (e) {
       if (opening !== request) return
       login = {}
-      failure.value = message(e)
+      failure.value = e
     } finally {
       if (opening === request) opening = undefined
     }

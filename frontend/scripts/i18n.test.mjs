@@ -3,7 +3,8 @@ import test from 'node:test'
 import { computed } from 'vue'
 import { english } from '../src/en.ts'
 import { parseTarget } from '../src/composables/useHosts.ts'
-import { message, rawMessage } from '../src/errors.ts'
+import { message, rawMessage, useErrorMessage } from '../src/errors.ts'
+import { readConfig } from '../src/configuration.ts'
 import { language, startLanguage, t } from '../src/i18n.ts'
 import { commands, shortcutHint } from '../src/shortcuts.ts'
 
@@ -62,6 +63,24 @@ test('translate known errors, preserve file names, wrapped details and unknown d
   assert.equal(message('第 3 条转发规则的监听端口 443 已被使用'), 'Port 443 in forwarding rule 3 is already in use.')
   assert.match(message('无法监听远程端口 8000，请检查端口占用和转发权限'), /remote port 8000/)
   assert.equal(message('工具输出: 未知错误'), '工具输出: 未知错误')
+})
+
+test('a settings error raised in English can switch back without parsing the backup again', (ctx) => {
+  ctx.after(() => { language.value = 'zh-CN' })
+  const issue = useErrorMessage()
+  language.value = 'en'
+  assert.throws(() => readConfig('{'), (error) => {
+    issue.value = error
+    return error instanceof Error
+  })
+  assert.equal(issue.value, 'Could not parse JSON file')
+  language.value = 'zh-CN'
+  assert.equal(issue.value, '无法解析 JSON 文件')
+  issue.value = Error('server: 删除 {1} $&')
+  language.value = 'en'
+  assert.equal(issue.value, 'server: 删除 {1} $&')
+  issue.value = ''
+  assert.equal(issue.value, '')
 })
 
 test('an existing address error follows language changes without resubmitting', (ctx) => {
