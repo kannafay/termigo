@@ -27,6 +27,47 @@ type pipeTransport struct {
 
 func (c pipeTransport) Close() error { return c.pipe.Close() }
 
+func TestProjectCloseWithActiveOperation(t *testing.T) {
+	for _, stalled := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			a, b := net.Pipe()
+			defer a.Close()
+			defer b.Close()
+			s := New(nil, "")
+			f := newFileSession(&ssh.Client{Conn: pipeTransport{pipe: a}}, nil)
+			s.tabs["project"] = f
+			started, cleaned := make(chan struct{}), make(chan struct{})
+			go func() {
+				_ = f.withOperation(t.Context(), "transfer", nil, func(ctx context.Context, _ func()) error {
+					close(started)
+					<-ctx.Done()
+					if stalled {
+						_, _ = a.Read(make([]byte, 1))
+					} else {
+						time.Sleep(100 * time.Millisecond) // Discard the staged upload.
+					}
+					close(cleaned)
+					return ctx.Err()
+				})
+			}()
+			<-started
+			start := time.Now()
+			s.Shutdown()
+			select {
+			case <-cleaned:
+			default:
+				t.Error("shutdown left project operation running")
+			}
+			if time.Since(start) > 3*time.Second {
+				t.Error("unresponsive server delayed shutdown")
+			}
+			if err := b.SetDeadline(time.Now()); err == nil {
+				t.Error("project transport still open")
+			}
+		})
+	}
+}
+
 func TestDirectoryTimeoutKeepsSharedConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, b := net.Pipe()

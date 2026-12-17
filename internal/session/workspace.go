@@ -27,12 +27,14 @@ type fileSession struct {
 	done      chan struct{}
 	reads     chan struct{}
 
-	mu      sync.Mutex
-	cancel  context.CancelFunc
-	closing bool
-	task    string
-	meter   *files.Meter
-	tools   map[string]*toolPipe
+	mu       sync.Mutex
+	stopOnce sync.Once
+	active   sync.WaitGroup
+	cancel   context.CancelFunc
+	closing  bool
+	task     string
+	meter    *files.Meter
+	tools    map[string]*toolPipe
 }
 
 func newFileSession(transport *ssh.Client, client *sftp.Client) *fileSession {
@@ -46,11 +48,12 @@ func newFileSession(transport *ssh.Client, client *sftp.Client) *fileSession {
 
 // Let a cancelled transfer discard its staging files before closing SSH.
 func (f *fileSession) stop() {
+	// The SFTP channel and the last workspace tab can close concurrently.
+	f.stopOnce.Do(f.shutdown)
+}
+
+func (f *fileSession) shutdown() {
 	f.mu.Lock()
-	if f.closing {
-		f.mu.Unlock()
-		return
-	}
 	f.closing = true
 	close(f.done)
 	for _, pipe := range f.tools {
@@ -59,11 +62,15 @@ func (f *fileSession) stop() {
 	f.tools = nil
 	cancel := f.cancel
 	f.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	} else {
+	if cancel == nil {
 		f.disconnect()
+		return
 	}
+	cancel()
+	// Unblock a stalled SSH request if cooperative cancellation cannot finish.
+	force := time.AfterFunc(2*time.Second, f.disconnect)
+	defer force.Stop()
+	f.active.Wait()
 }
 
 func (f *fileSession) disconnect() { _ = f.transport.Close() }
@@ -79,9 +86,11 @@ func (f *fileSession) withOperation(ctx context.Context, task string, meter *fil
 		return errors.New("SFTP 会话正忙或已关闭")
 	}
 	ctx, cancel := context.WithCancel(ctx)
+	f.active.Add(1)
 	f.cancel = cancel
 	f.task, f.meter = task, meter
 	f.mu.Unlock()
+	defer f.active.Done()
 	defer func() {
 		cancel()
 		f.mu.Lock()

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 
 	"github.com/kannafay/termigo/internal/host"
 )
@@ -10,6 +11,60 @@ import (
 type countedConnection struct{ stops int }
 
 func (c *countedConnection) stop() { c.stops++ }
+
+type closingConnection struct{ started, release chan struct{} }
+
+func (c closingConnection) stop() {
+	close(c.started)
+	<-c.release
+}
+
+func TestShutdownWaitsForOpenAndClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := New(nil, "")
+		old := closingConnection{make(chan struct{}), make(chan struct{})}
+		s.tabs["old"] = old
+		go s.Close("old")
+		<-old.started
+
+		late := &countedConnection{}
+		started, release := make(chan struct{}), make(chan struct{})
+		go func() {
+			_, err := s.open(t.Context(), nil, Login{}, func(ctx context.Context, _, _ *host.Host, _ Login) (connection, error) {
+				close(started)
+				<-ctx.Done()
+				<-release
+				return late, nil
+			})
+			if err == nil {
+				t.Error("published a session during shutdown")
+			}
+		}()
+		<-started
+		done := make(chan struct{}, 2)
+		for range 2 {
+			go func() {
+				s.Shutdown()
+				done <- struct{}{}
+			}()
+		}
+		synctest.Wait()
+		if len(done) != 0 {
+			t.Error("shutdown returned during open")
+		}
+		close(release)
+		synctest.Wait()
+		if late.stops != 1 || len(done) != 0 {
+			t.Errorf("shutdown missed cleanup: stops=%d returned=%d", late.stops, len(done))
+		}
+		close(old.release)
+		<-done
+		<-done
+		if len(s.pending)+len(s.tabs) != 0 {
+			t.Fatal("connections left after shutdown")
+		}
+	})
+}
 
 func TestCancelOpenDuringConnect(t *testing.T) {
 	s := New(nil, t.TempDir())

@@ -21,6 +21,9 @@ type connections struct {
 	tabs    map[string]connection
 	pending map[string]context.CancelFunc
 	stopped bool
+	// Register work under mu before a connection can disappear from tabs.
+	// Shutdown seals both entry points before waiting outside the lock.
+	draining sync.WaitGroup
 }
 
 type connectFunc func(context.Context, *host.Host, *host.Host, Login) (connection, error)
@@ -47,7 +50,9 @@ func (s *connections) open(ctx context.Context, target *host.Host, login Login, 
 		return OpenResult{}, errors.New("连接请求重复")
 	}
 	s.pending[attempt] = cancel
+	s.draining.Add(1)
 	s.mu.Unlock()
+	defer s.draining.Done()
 	defer func() {
 		s.mu.Lock()
 		delete(s.pending, attempt)
@@ -98,11 +103,15 @@ func (s *connections) CancelOpen(attempt string) {
 func (s *connections) Close(id string) {
 	s.mu.Lock()
 	t := s.tabs[id]
-	delete(s.tabs, id)
-	s.mu.Unlock()
-	if t != nil {
-		t.stop()
+	if t == nil {
+		s.mu.Unlock()
+		return
 	}
+	delete(s.tabs, id)
+	s.draining.Add(1)
+	s.mu.Unlock()
+	defer s.draining.Done()
+	t.stop()
 }
 
 //wails:ignore
@@ -112,10 +121,10 @@ func (s *connections) Shutdown() {
 	for _, cancel := range s.pending {
 		cancel()
 	}
-	tabs := s.tabs
-	s.tabs = make(map[string]connection)
-	s.mu.Unlock()
-	for _, t := range tabs {
-		t.stop()
+	for _, t := range s.tabs {
+		s.draining.Go(t.stop)
 	}
+	clear(s.tabs)
+	s.mu.Unlock()
+	s.draining.Wait()
 }
