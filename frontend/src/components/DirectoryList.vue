@@ -390,6 +390,7 @@ watch([() => props.directory.path, column, reverse], () => {
 
 <style scoped>
 .directory-list {
+  --permissions-width: 52px;
   container-type: inline-size;
   min-height: 0;
   display: grid;
@@ -398,6 +399,9 @@ watch([() => props.directory.path, column, reverse], () => {
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+.directory-list:lang(en) {
+  --permissions-width: 88px;
 }
 .line {
   display: grid;
@@ -534,12 +538,12 @@ footer span {
 }
 @container (width >= 456px) {
   .remote .line {
-    grid-template-columns: minmax(0, 1fr) 76px 52px 112px;
+    grid-template-columns: minmax(0, 1fr) 76px var(--permissions-width) 112px;
   }
 }
 @container (308px <= width < 456px) {
   .remote .line {
-    grid-template-columns: minmax(0, 1fr) 76px 52px;
+    grid-template-columns: minmax(0, 1fr) 76px var(--permissions-width);
   }
   .remote .modified {
     display: none;

@@ -100,22 +100,24 @@ defineExpose({ focus: () => quick.value?.focus(), create })
           </button>
         </AppTooltip>
       </form>
-      <p v-if="error" :id="errorId" class="warning" role="alert">{{ error }}</p>
-      <div class="shortcuts">
-        <button class="text-action" @click="create">
-          <Plus />
-          {{ t('新建主机') }}
-          <kbd v-if="shortcutLabel('newHost')">{{ shortcutLabel('newHost', ' ') }}</kbd>
-        </button>
-        <button class="text-action" @click="$emit('local')">
-          <SquareTerminal />
-          {{ t('本地终端') }}
-          <kbd v-if="shortcutLabel('local')">{{ shortcutLabel('local', ' ') }}</kbd>
-        </button>
-        <button class="text-action" @click="connect(true)">
-          <FolderOpen />
-          SFTP
-        </button>
+      <div>
+        <p :id="errorId" class="warning" role="alert">{{ error }}</p>
+        <div class="shortcuts">
+          <button class="text-action" @click="create">
+            <Plus />
+            {{ t('新建主机') }}
+            <kbd v-if="shortcutLabel('newHost')">{{ shortcutLabel('newHost', ' ') }}</kbd>
+          </button>
+          <button class="text-action" @click="$emit('local')">
+            <SquareTerminal />
+            {{ t('本地终端') }}
+            <kbd v-if="shortcutLabel('local')">{{ shortcutLabel('local', ' ') }}</kbd>
+          </button>
+          <button class="text-action" @click="connect(true)">
+            <FolderOpen />
+            SFTP
+          </button>
+        </div>
       </div>
     </section>
   </ScrollArea>
@@ -198,13 +200,11 @@ h1 {
     var(--quick-shadow),
     0 0 0 1px var(--error);
 }
-.warning,
-.shortcuts {
-  grid-area: 3 / 1;
-  align-self: start;
-}
 .warning {
   line-height: 22px;
+  min-height: 1lh;
+  word-break: keep-all;
+  text-wrap: balance;
 }
 .prompt {
   color: var(--accent);
@@ -239,7 +239,6 @@ h1 {
   display: flex;
   justify-content: center;
   gap: 18px;
-  margin: 22px auto 0;
 }
 .shortcuts button {
   border-radius: var(--control-radius);
