@@ -215,22 +215,13 @@ h3 {
 .pref-card {
   border-radius: 10px;
   background: var(--group-surface);
+  padding-block: 4px;
   overflow: hidden;
 }
 .command {
-  position: relative;
-  min-height: 42px;
+  min-height: 38px;
   padding: 4px 10px 4px 14px;
   font-size: 13px;
-}
-.command + .command::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 14px;
-  right: 14px;
-  height: 1px;
-  background: var(--group-divider);
 }
 .binding {
   flex-shrink: 0;

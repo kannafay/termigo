@@ -222,25 +222,16 @@ async function openDirectory() {
 .pref-card {
   border-radius: 10px;
   background: var(--group-surface);
+  padding-block: 4px;
   overflow: hidden;
 }
 .pref {
-  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 48px;
-  padding: 8px 14px;
-}
-.pref + .pref::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 14px;
-  right: 14px;
-  height: 1px;
-  background: var(--group-divider);
+  min-height: 44px;
+  padding: 6px 14px;
 }
 .pref-label {
   color: var(--ink);

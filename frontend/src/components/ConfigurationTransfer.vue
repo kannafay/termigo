@@ -457,24 +457,15 @@ function cancel() {
 .pref-card {
   border-radius: 10px;
   background: var(--group-surface);
+  padding-block: 4px;
   overflow: hidden;
 }
 .row {
-  position: relative;
   display: flex;
   gap: var(--field-gap);
   align-items: center;
   justify-content: space-between;
-  padding: 12px 14px;
-}
-.row + .row::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 14px;
-  right: 14px;
-  height: 1px;
-  background: var(--group-divider);
+  padding: 10px 14px;
 }
 .row h3 {
   font-size: 13.5px;

@@ -319,24 +319,15 @@ const preview = computed(() => ({
 }
 .section-rows {
   display: grid;
+  padding-block: 4px;
 }
 .pref-row {
-  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 48px;
-  padding: 8px 14px;
-}
-.pref-row + .pref-row::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 14px;
-  right: 14px;
-  height: 1px;
-  background: var(--group-divider);
+  min-height: 44px;
+  padding: 6px 14px;
 }
 .row-label {
   display: inline-flex;
