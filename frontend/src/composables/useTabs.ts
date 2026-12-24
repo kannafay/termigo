@@ -4,9 +4,10 @@ import { computed, shallowReactive, shallowRef } from 'vue'
 import type { Host } from '../desktop'
 import type { EditStatus } from './useExitProtection'
 import type { Project } from './sftpConnection'
-import { createPaneLayout, type PaneLayout } from '../terminal/layout.ts'
+import { createPaneLayout, type PaneLayout, type SplitSnapshot } from '../terminal/layout.ts'
 import { defaultLocalShell, localShellName } from '../terminal/shells.ts'
 import { sameJumpChain } from '../hosts/jumpChain.ts'
+import type { SessionPreset } from '../workspace/presets.ts'
 
 type Activity = { edits?: EditStatus; transfers: number }
 
@@ -65,6 +66,7 @@ export function useTabs() {
     skipForwards = false,
     shell?: string,
     initialPath?: string,
+    layoutSnapshot?: SplitSnapshot,
   ) {
     const localShell = host ? undefined : shell || defaultLocalShell.value.id
     insert(
@@ -73,7 +75,7 @@ export function useTabs() {
         kind: 'terminal',
         host,
         title: host?.name || localShellName(localShell),
-        layout: createPaneLayout(),
+        layout: createPaneLayout(layoutSnapshot),
         skipForwards,
         shell: localShell,
         initialPath: host && initialPath ? initialPath : undefined,
@@ -113,6 +115,51 @@ export function useTabs() {
   function openTerminalAt(host: Host, path = '', afterTabKey?: number) {
     const index = afterTabKey === undefined ? tabs.value.length : tabs.value.findIndex((t) => t.key === afterTabKey) + 1
     open(host, index > 0 ? index : tabs.value.length, false, undefined, path)
+  }
+
+  function restorePreset(preset: SessionPreset, hosts: readonly Host[]) {
+    const byId = new Map(hosts.map((h) => [h.id, h]))
+    let firstKey = 0
+    for (const item of preset.tabs) {
+      if (item.kind === 'terminal') {
+        if (item.hostId) {
+          const host = byId.get(item.hostId)
+          if (!host) continue
+          const key = next
+          open(host, tabs.value.length, false, undefined, undefined, item.layout)
+          if (!firstKey) firstKey = key
+        } else {
+          const key = next
+          open(null, tabs.value.length, false, item.shell, undefined, item.layout)
+          if (!firstKey) firstKey = key
+        }
+      } else if (item.kind === 'sftp') {
+        const host = byId.get(item.hostId)
+        if (!host) continue
+        const key = next
+        files(host, tabs.value.length, item.initialPath)
+        if (!firstKey) firstKey = key
+      } else if (item.kind === 'project') {
+        const host = byId.get(item.hostId)
+        if (!host) continue
+        const key = next++
+        insert(
+          {
+            key,
+            kind: 'project',
+            host,
+            title: remoteName(item.root),
+            project: { root: item.root },
+            activity: createActivity(),
+          },
+          tabs.value.length,
+          false,
+        )
+        if (!firstKey) firstKey = key
+      }
+    }
+    if (firstKey) active.value = firstKey
+    return firstKey !== 0
   }
 
   function chooseProject(host: Host) {
@@ -198,6 +245,7 @@ export function useTabs() {
     files,
     openSftpAt,
     openTerminalAt,
+    restorePreset,
     chooseProject,
     openProject,
     setTarget,

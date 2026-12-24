@@ -6,6 +6,7 @@ import { parseBindings } from './shortcuts.ts'
 import { parseAppearance } from './terminal/preferences.ts'
 import { parseHighlights } from './terminal/highlights.ts'
 import { parseLocalShell } from './terminal/shells.ts'
+import { parsePresets } from './workspace/presets.ts'
 import { minWidth, maxWidth, defaultWidth } from './composables/useSidebar.ts'
 
 export const maxBackupSize = 8 * 1024 * 1024
@@ -25,6 +26,7 @@ function preferences(storage: Storage) {
     localShell: parseLocalShell(storage.getItem('localShell')),
     terminalAppearance: parseAppearance(storage.getItem('terminalAppearance'), storage.getItem('fontSize')),
     terminalHighlights: parseHighlights(storage.getItem('terminalHighlights')),
+    sessionPresets: parsePresets(storage.getItem('sessionPresets')),
     shortcuts: parseBindings(storage.getItem('shortcuts')),
   }
 }
@@ -94,6 +96,8 @@ export function readConfig(text: string): Backup {
       !sameRecord(prefs.terminalAppearance, parseAppearance(JSON.stringify(prefs.terminalAppearance), null)) ||
       (prefs.terminalHighlights !== undefined &&
         !sameRecord(prefs.terminalHighlights, parseHighlights(JSON.stringify(prefs.terminalHighlights)))) ||
+      (prefs.sessionPresets !== undefined &&
+        !sameRecord(prefs.sessionPresets, parsePresets(JSON.stringify(prefs.sessionPresets)))) ||
       !sameRecord(prefs.shortcuts, parseBindings(JSON.stringify(prefs.shortcuts)))) {
     fail('配置中的偏好设置无效')
   }
@@ -115,6 +119,10 @@ export function readConfig(text: string): Backup {
         prefs.terminalHighlights === undefined
           ? parseHighlights(null)
           : parseHighlights(JSON.stringify(prefs.terminalHighlights)),
+      sessionPresets:
+        prefs.sessionPresets === undefined
+          ? parsePresets(null)
+          : parsePresets(JSON.stringify(prefs.sessionPresets)),
       shortcuts,
     },
   }

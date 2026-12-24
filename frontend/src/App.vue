@@ -4,6 +4,7 @@ import { refreshBindings } from './shortcuts'
 import { refreshTerminalPreferences } from './terminal/preferences'
 import { refreshTerminalHighlights } from './terminal/highlights'
 import { loadLocalShells, refreshLocalShell } from './terminal/shells'
+import { refreshSessionPresets } from './workspace/presets'
 import type { Backup } from './configuration'
 import { computed, defineAsyncComponent, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { FolderInput, FolderPlus, Pencil, Server, Settings2, Trash2 } from 'lucide-vue-next'
@@ -17,6 +18,7 @@ import GroupEditor from './components/GroupEditor.vue'
 import Preferences from './components/Preferences.vue'
 import ConfigurationTransfer from './components/ConfigurationTransfer.vue'
 import SSHConfigImportDialog from './components/SSHConfigImportDialog.vue'
+import SessionPresetsDialog from './components/SessionPresetsDialog.vue'
 import RecentConnections from './components/RecentConnections.vue'
 import BroadcastDialog from './components/BroadcastDialog.vue'
 import AppDialog from './components/ui/AppDialog.vue'
@@ -42,6 +44,7 @@ const {
   files,
   openSftpAt,
   openTerminalAt,
+  restorePreset,
   chooseProject,
   openProject,
   setTarget,
@@ -60,12 +63,13 @@ const autoReconnect = shallowRef(localStorage.getItem('autoReconnect') === 'true
 const selected = computed(() => tabs.value.find((t) => t.key === active.value)?.host?.id)
 const broadcast = provideBroadcast()
 const sshImportOpen = shallowRef(false)
+const presetsOpen = shallowRef(false)
 const { modal, draft, show, dismiss, saveHost, saveGroup, forgetGroup, toggleFavorite, deleteHost } =
   useAppDialogs(hostStore, library, sidebar)
 const { profile, mode, initError, loadProfile, updates, exit } = useAppLifecycle(
   tabs,
   busy,
-  () => !!modal.value || broadcast.dialogOpen.value || sshImportOpen.value,
+  () => !!modal.value || broadcast.dialogOpen.value || sshImportOpen.value || presetsOpen.value,
 )
 
 function onSshImported(items: Host[], group: string, added: number) {
@@ -86,6 +90,7 @@ function imported(items: Host[], prefs?: Backup['preferences']) {
   refreshTerminalPreferences()
   refreshTerminalHighlights()
   refreshLocalShell()
+  refreshSessionPresets()
   sidebar.value = prefs.sidebar !== 'hidden'
   setWidth(prefs.sidebarWidth)
   autoReconnect.value = prefs.autoReconnect
@@ -111,7 +116,9 @@ function openLocal(shell?: string) {
   open(null, undefined, false, shell)
 }
 
-useAppShortcuts(() => !!modal.value || !!exit.pending.value || broadcast.dialogOpen.value || sshImportOpen.value, {
+useAppShortcuts(
+  () => !!modal.value || !!exit.pending.value || broadcast.dialogOpen.value || sshImportOpen.value || presetsOpen.value,
+  {
   local: () => openLocal(),
   newHost() {
     if (active.value) show('editor')
@@ -152,6 +159,7 @@ onMounted(async () => {
       @project="chooseProject"
       @move="move"
       @close="close"
+      @presets="presetsOpen = true"
       @toggle="sidebar = !sidebar"
     />
     <div class="workspace">
@@ -313,6 +321,13 @@ onMounted(async () => {
     :groups="groups"
     @close="sshImportOpen = false"
     @imported="onSshImported"
+  />
+  <SessionPresetsDialog
+    :open="presetsOpen"
+    :tabs="tabs"
+    :hosts="hosts ?? []"
+    @close="presetsOpen = false"
+    @restore="restorePreset($event, hosts ?? [])"
   />
   <BroadcastDialog />
   <ExitDialog :exit="exit" :version="updates.offered.value" />

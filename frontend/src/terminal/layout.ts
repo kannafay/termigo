@@ -3,6 +3,7 @@ import { computed, reactive, ref, shallowRef } from 'vue'
 export type Axis = 'x' | 'y'
 type Section = number | Split
 type Split = { key: number; axis: Axis; ratio: number; first: Section; second: Section }
+export type SplitSnapshot = number | { axis: Axis; ratio: number; first: SplitSnapshot; second: SplitSnapshot }
 type Rect = { x: number; y: number; width: number; height: number }
 type Pane = Rect & { key: number }
 type Divider = Rect & { split: Split; size: number; min: number; max: number; available: number }
@@ -26,9 +27,42 @@ function measure(node: Section): { width: number; height: number } {
     : { width: Math.max(a.width, b.width), height: a.height + gap + b.height }
 }
 
-export function createPaneLayout() {
+export function sanitizeSplitSnapshot(input: unknown, maxPanes = 16): SplitSnapshot {
+  let leaves = 0
+  function walk(node: unknown, depth: number): SplitSnapshot | null {
+    if (typeof node === 'number') {
+      if (leaves >= maxPanes) return null
+      return leaves++
+    }
+    if (!node || typeof node !== 'object' || depth >= 6) return null
+    const candidate = node as Record<string, unknown>
+    const axis = candidate.axis === 'x' || candidate.axis === 'y' ? candidate.axis : null
+    const rawRatio = typeof candidate.ratio === 'number' && Number.isFinite(candidate.ratio) ? candidate.ratio : 0.5
+    if (!axis) return null
+    const first = walk(candidate.first, depth + 1)
+    const second = walk(candidate.second, depth + 1)
+    if (first === null || second === null) return first ?? second
+    const ratio = Math.round(Math.min(0.85, Math.max(0.15, rawRatio)) * 1000) / 1000
+    return { axis, ratio, first, second }
+  }
+  return walk(input, 0) ?? 0
+}
+
+export function countSplitPanes(node: SplitSnapshot | undefined): number {
+  if (node === undefined || typeof node === 'number') return 1
+  return countSplitPanes(node.first) + countSplitPanes(node.second)
+}
+
+export function createPaneLayout(initial?: SplitSnapshot) {
   let next = 1
-  const root = ref<Section>(0)
+  function hydrate(node: SplitSnapshot): Section {
+    if (typeof node === 'number') return node === 0 ? 0 : next++
+    const first = hydrate(node.first)
+    const second = hydrate(node.second)
+    return { key: next++, axis: node.axis, ratio: node.ratio, first, second }
+  }
+  const initialRoot = initial !== undefined ? hydrate(sanitizeSplitSnapshot(initial)) : 0
+  const root = ref<Section>(initialRoot)
   const current = shallowRef(0)
   const bounds = shallowRef({ x: 0, y: 0, width: 0, height: 0 })
   const preview = shallowRef<{ key: number; size: number }>()
@@ -89,7 +123,17 @@ export function createPaneLayout() {
     else if (divider.available) divider.split.ratio = size / divider.available
   }
 
-  return reactive({ current, bounds, geometry, preview, canSplit, split, close, resize })
+  function snapshot(): SplitSnapshot {
+    let leaf = 0
+    function encode(node: Section): SplitSnapshot {
+      if (typeof node === 'number') return leaf++
+      const ratio = Math.round(Math.min(0.85, Math.max(0.15, node.ratio)) * 1000) / 1000
+      return { axis: node.axis, ratio, first: encode(node.first), second: encode(node.second) }
+    }
+    return encode(root.value)
+  }
+
+  return reactive({ current, bounds, geometry, preview, canSplit, split, close, resize, snapshot })
 }
 
 export type PaneLayout = ReturnType<typeof createPaneLayout>

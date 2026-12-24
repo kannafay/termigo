@@ -9,6 +9,7 @@ import {
   FolderCode,
   FolderOpen,
   House,
+  LayoutGrid,
   Minus,
   PanelLeft,
   Plus,
@@ -40,6 +41,7 @@ const emit = defineEmits<{
   files: [host: Host]
   project: [host: Host]
   local: [shell?: string]
+  presets: []
   toggle: []
 }>()
 const shellActions = computed(() =>
@@ -336,6 +338,11 @@ watch(labels, measureSessions, { flush: 'post' })
           </button>
         </template>
       </ActionMenu>
+      <AppTooltip :text="t('会话预设')">
+        <button type="button" class="icon-btn" :aria-label="t('会话预设')" @click="$emit('presets')">
+          <LayoutGrid :size="15" />
+        </button>
+      </AppTooltip>
     </div>
     <div class="drag-space" />
     <div
