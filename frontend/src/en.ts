@@ -1183,4 +1183,9 @@ export const english = {
   '不支持的加密备份格式': 'Unsupported encrypted backup format.',
   '备份口令错误或文件已损坏': 'Incorrect backup passphrase or corrupted file.',
   '加密备份内容无效': 'Invalid encrypted backup payload.',
+  'ANSI 16 色': 'ANSI 16 colors',
+  '饱和度与明度': 'Saturation and brightness',
+  '色相': 'Hue',
+  '十六进制色值': 'Hex color',
+  '屏幕取色': 'Pick color from screen',
 } as const

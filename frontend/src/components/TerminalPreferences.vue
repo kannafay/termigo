@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, shallowRef, useId, watch } from 'vue'
-import { Highlighter, Minus, Plus, RotateCcw, Type } from 'lucide-vue-next'
+import { ChevronDown, Highlighter, Minus, Plus, RotateCcw, Type } from 'lucide-vue-next'
 import { activeTheme } from '../appearance'
 import { ansiKeys } from '../terminal/palette'
 import {
@@ -24,6 +24,8 @@ import HighlightRules from './HighlightRules.vue'
 
 const { family, size, setColor, resetColors, customized, error } = useTerminalPreferences()
 const highlightOpen = shallowRef(false)
+const ansiExpanded = shallowRef(false)
+const ansiPreviewKeys = ansiKeys.slice(0, 8)
 const enabledHighlightCount = computed(() => highlightRules.value.filter((rule) => rule.enabled).length)
 const shellOptions = computed(() =>
   localShells.value.map((shell) => ({
@@ -246,30 +248,52 @@ const preview = computed(() => ({
           <RotateCcw :size="13" aria-hidden="true" />{{ t('恢复默认配色') }}
         </button>
       </div>
-      <div class="pref-card colors-body">
+      <div class="pref-card colors-card">
         <div class="base-grid">
           <ColorSwatch
             v-for="[key, label] in base"
             :key="key"
-            variant="chip"
+            variant="row"
             :color="terminalColors[key].slice(0, 7)"
             :label="label"
             @change="setColor(key, $event)"
           />
         </div>
-        <div class="ansi-grid" role="group" :aria-label="t('ANSI 颜色')">
-          <template v-for="row in ansiRows" :key="row.key">
-            <span class="ansi-label">{{ row.label }}</span>
-            <div class="ansi-strip">
-              <ColorSwatch
-                v-for="{ name, label } in row.items"
-                :key="name"
-                :color="terminalColors[name]"
-                :label="'ANSI ' + label"
-                @change="setColor(name, $event)"
-              />
-            </div>
-          </template>
+        <div class="ansi-section">
+          <button
+            type="button"
+            class="ansi-toggle"
+            :aria-expanded="ansiExpanded"
+            @click="ansiExpanded = !ansiExpanded"
+          >
+            <span class="row-label">{{ t('ANSI 16 色') }}</span>
+            <span class="ansi-toggle-right">
+              <span class="ansi-preview" :class="{ hidden: ansiExpanded }" aria-hidden="true">
+                <span
+                  v-for="name in ansiPreviewKeys"
+                  :key="name"
+                  class="ansi-mini-dot"
+                  :style="{ backgroundColor: terminalColors[name] }"
+                />
+              </span>
+              <ChevronDown class="ansi-chevron" :size="15" aria-hidden="true" />
+            </span>
+          </button>
+          <div v-if="ansiExpanded" class="ansi-panel" role="group" :aria-label="t('ANSI 颜色')">
+            <template v-for="row in ansiRows" :key="row.key">
+              <span class="ansi-label">{{ row.label }}</span>
+              <div class="ansi-dots">
+                <ColorSwatch
+                  v-for="{ name, label } in row.items"
+                  :key="name"
+                  variant="dot"
+                  :color="terminalColors[name]"
+                  :label="'ANSI ' + label"
+                  @change="setColor(name, $event)"
+                />
+              </div>
+            </template>
+          </div>
         </div>
       </div>
     </section>
@@ -444,39 +468,121 @@ const preview = computed(() => ({
   color: var(--accent);
   background: var(--hover);
 }
-.colors-body {
+.colors-card {
   display: grid;
-  gap: 12px;
-  padding: 14px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .base-grid {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.ansi-grid {
+.base-grid::before,
+.base-grid::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  background: var(--group-divider);
+}
+.base-grid::before {
+  top: 50%;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+}
+.base-grid::after {
+  left: 50%;
+  top: 10px;
+  bottom: 10px;
+  width: 1px;
+}
+.ansi-section {
+  position: relative;
+}
+.ansi-section::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: var(--group-divider);
+}
+.ansi-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 14px;
+  color: var(--ink);
+}
+.ansi-toggle:hover {
+  background: var(--hover);
+}
+.ansi-toggle-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.ansi-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ansi-preview.hidden {
+  opacity: 0;
+}
+.ansi-mini-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent);
+}
+.ansi-chevron {
+  color: var(--muted);
+}
+.ansi-toggle[aria-expanded='true'] .ansi-chevron {
+  transform: rotate(180deg);
+}
+.ansi-panel {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   align-items: center;
-  gap: 8px 12px;
+  gap: 10px 16px;
+  padding: 4px 14px 14px;
 }
 .ansi-label {
   font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
 }
-.ansi-strip {
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 3px;
-  padding: 3px;
-  border-radius: 8px;
-  background: var(--segment-track);
-  border: 1px solid var(--separator);
+.ansi-dots {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
 }
-@media (max-width: 560px) {
+@media (prefers-reduced-motion: no-preference) {
+  .ansi-preview {
+    transition: opacity 140ms var(--ease);
+  }
+  .ansi-chevron {
+    transition: transform 160ms var(--ease);
+  }
+}
+@media (max-width: 480px) {
   .base-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .base-grid::before,
+  .base-grid::after {
+    display: none;
+  }
+  .ansi-dots {
+    justify-content: space-between;
+    gap: 4px;
   }
 }
 .compact-btn {
