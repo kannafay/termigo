@@ -254,27 +254,37 @@ async function submit() {
 }
 .startup-command {
   width: 100%;
-  min-height: 54px;
+  min-width: 0;
+  min-height: 62px;
   max-height: 120px;
-  padding: 7px 10px;
-  border: 1px solid var(--field-border);
+  padding: 8px 12px;
+  border: 1px solid var(--input-border);
   border-radius: var(--control-radius);
-  background: var(--field);
+  background: var(--field-surface);
   color: var(--ink);
-  font: 12.5px/1.45 var(--mono);
+  font: 12.5px/1.5 var(--mono);
   resize: vertical;
+}
+.startup-command:enabled:hover:not(:focus, [aria-invalid='true']) {
+  border-color: color-mix(in srgb, var(--input-border) 70%, var(--muted));
 }
 .startup-command:focus {
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
   outline: none;
 }
+.startup-command[aria-invalid='true'] {
+  border-color: var(--error);
+}
+.startup-command[aria-invalid='true']:focus {
+  box-shadow: 0 0 0 1px var(--error);
+}
 
 .host-fields {
   min-width: 0;
 }
 .host-tabs {
-  height: clamp(280px, calc(90vh - 180px), 336px);
+  height: clamp(280px, calc(90vh - 180px), 396px);
 }
 .actions {
   margin-top: 0;

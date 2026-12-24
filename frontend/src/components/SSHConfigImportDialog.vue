@@ -126,7 +126,7 @@ async function confirmImport() {
 
       <template v-else>
         <div class="controls">
-          <div class="group-picker">
+          <div class="group-picker form">
             <AppCombobox
               v-model="targetGroup"
               :label="t('导入到分组')"
@@ -252,7 +252,7 @@ async function confirmImport() {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding-bottom: 2px;
+  height: var(--control-height);
 }
 .text-btn {
   height: 28px;
