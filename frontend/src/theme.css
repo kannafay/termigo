@@ -1,6 +1,12 @@
 @import 'tailwindcss';
 @import 'overlayscrollbars/overlayscrollbars.css';
 @import './scrollbar.css';
+@font-face {
+  font-family: 'Source Han Sans CN';
+  src: url('./assets/fonts/source-han-sans/SourceHanSansCN-VF.woff2') format('woff2');
+  font-weight: 250 900;
+  font-display: swap;
+}
 /* Only the open/closed fraction animates. A resized window uses its new width immediately. */
 @property --rail-fold {
   syntax: '<number>';
@@ -9,7 +15,7 @@
 }
 :root {
   color-scheme: dark;
-  --font: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --font: 'Source Han Sans CN', 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   --mono: 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', monospace;
   --titlebar-height: 48px;
   --control-height: 36px;
@@ -76,10 +82,13 @@
   --settle: cubic-bezier(0.22, 0.82, 0.32, 1.18);
   --rail-motion: --rail-fold 250ms var(--ease);
   --focus-ease: cubic-bezier(0.2, 0.75, 0.3, 1);
-  font: 14px/1.5 var(--font);
+  font: 415 14px/1.5 var(--font);
   color: var(--ink);
   background: var(--canvas);
   user-select: none;
+}
+:root:lang(en) {
+  font-weight: 400;
 }
 :root[data-theme='light'] {
   color-scheme: light;
@@ -368,6 +377,7 @@ kbd {
   gap: 10px;
   min-height: 32px;
   font-size: 13px;
+  line-height: 1.2;
   padding-inline: 10px;
   border-radius: 7px;
   cursor: pointer;

@@ -503,6 +503,7 @@ nav {
   flex: none;
   color: var(--muted);
   font-size: 13px;
+  line-height: 1.2;
 }
 .session {
   width: var(--session-width, 0px);
@@ -592,6 +593,7 @@ nav {
   gap: 8px;
   border-radius: 6px;
   flex: 1;
+  line-height: 1.2;
 }
 .tab-broadcast {
   flex: none;

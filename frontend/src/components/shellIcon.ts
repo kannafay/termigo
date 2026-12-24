@@ -15,7 +15,7 @@ function createShellIcon(name: string, children: IconChild[]): Component {
           fill: 'none',
           'aria-hidden': 'true',
           class: 'shell-icon',
-          style: { flex: 'none' },
+          style: { flex: 'none', display: 'block' },
         },
         children.map(([tag, attrs]) => h(tag, attrs)),
       )
@@ -23,62 +23,62 @@ function createShellIcon(name: string, children: IconChild[]): Component {
   })
 }
 
-// Windows PowerShell: classic blue rounded console badge with slanted prompt.
+// Windows PowerShell: 13x13 optical square badge centered at (8, 8).
 export const PowerShellIcon = createShellIcon('PowerShellIcon', [
-  ['rect', { x: 1, y: 2, width: 14, height: 12, rx: 3, fill: '#2563EB' }],
-  ['path', { d: 'M4.5 5.4L8.1 8L4.5 10.6', stroke: '#FFFFFF', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }],
-  ['path', { d: 'M8.7 10.6H11.8', stroke: '#FFFFFF', 'stroke-width': 1.7, 'stroke-linecap': 'round' }],
+  ['rect', { x: 1.5, y: 1.5, width: 13, height: 13, rx: 3, fill: '#2563EB' }],
+  ['path', { d: 'M4.7 5.5L8 8L4.7 10.5', stroke: '#FFFFFF', 'stroke-width': 1.65, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }],
+  ['path', { d: 'M8.5 10.5H11.5', stroke: '#FFFFFF', 'stroke-width': 1.65, 'stroke-linecap': 'round' }],
 ])
 
-// PowerShell 7 (pwsh): dark slate console badge with bright sky-blue prompt.
+// PowerShell 7 (pwsh): matching 13x13 dark slate badge with sky-blue prompt.
 export const PwshIcon = createShellIcon('PwshIcon', [
-  ['rect', { x: 1, y: 2, width: 14, height: 12, rx: 3, fill: '#1F2430', stroke: '#525C76', 'stroke-width': 0.9 }],
-  ['path', { d: 'M4.5 5.4L8.1 8L4.5 10.6', stroke: '#60C5FF', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }],
-  ['path', { d: 'M8.7 10.6H11.8', stroke: '#60C5FF', 'stroke-width': 1.7, 'stroke-linecap': 'round' }],
+  ['rect', { x: 1.5, y: 1.5, width: 13, height: 13, rx: 3, fill: '#1F2430', stroke: '#55607B', 'stroke-width': 0.9 }],
+  ['path', { d: 'M4.7 5.5L8 8L4.7 10.5', stroke: '#60C5FF', 'stroke-width': 1.65, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }],
+  ['path', { d: 'M8.5 10.5H11.5', stroke: '#60C5FF', 'stroke-width': 1.65, 'stroke-linecap': 'round' }],
 ])
 
-// Git Bash: iconic orange-red Git diamond with white branch graph.
+// Git Bash: centered orange-red Git diamond with symmetric branch nodes.
 export const GitBashIcon = createShellIcon('GitBashIcon', [
-  ['rect', { x: 8, y: 0.7, width: 10.3, height: 10.3, rx: 2, transform: 'rotate(45 8 0.7)', fill: '#F05032' }],
-  ['path', { d: 'M6.3 3.7L9.8 7.2M7.6 5V10.6', stroke: '#FFFFFF', 'stroke-width': 1.35, 'stroke-linecap': 'round' }],
-  ['circle', { cx: 7.6, cy: 5.1, r: 1.25, fill: '#FFFFFF' }],
-  ['circle', { cx: 7.6, cy: 10.7, r: 1.25, fill: '#FFFFFF' }],
-  ['circle', { cx: 10.2, cy: 7.6, r: 1.25, fill: '#FFFFFF' }],
+  ['rect', { x: 3.1, y: 3.1, width: 9.8, height: 9.8, rx: 1.8, transform: 'rotate(45 8 8)', fill: '#F05032' }],
+  ['path', { d: 'M6 4.2L9.8 8M7.3 5.5V10.6', stroke: '#FFFFFF', 'stroke-width': 1.35, 'stroke-linecap': 'round' }],
+  ['circle', { cx: 7.3, cy: 5.5, r: 1.2, fill: '#FFFFFF' }],
+  ['circle', { cx: 7.3, cy: 10.6, r: 1.2, fill: '#FFFFFF' }],
+  ['circle', { cx: 10, cy: 8.1, r: 1.2, fill: '#FFFFFF' }],
 ])
 
-// WSL Ubuntu: Ubuntu orange circle with crisp 3-node circle of friends.
+// WSL Ubuntu: 13.6px circle matching the optical weight of the 13x13 squares.
 export const UbuntuIcon = createShellIcon('UbuntuIcon', [
-  ['circle', { cx: 8, cy: 8, r: 7, fill: '#E95420' }],
-  ['circle', { cx: 8, cy: 8, r: 3.3, stroke: '#FFFFFF', 'stroke-width': 1.35 }],
-  ['circle', { cx: 4.5, cy: 8, r: 1.25, fill: '#FFFFFF' }],
-  ['circle', { cx: 9.8, cy: 5, r: 1.25, fill: '#FFFFFF' }],
-  ['circle', { cx: 9.8, cy: 11, r: 1.25, fill: '#FFFFFF' }],
+  ['circle', { cx: 8, cy: 8, r: 6.8, fill: '#E95420' }],
+  ['circle', { cx: 8, cy: 8, r: 3.2, stroke: '#FFFFFF', 'stroke-width': 1.35 }],
+  ['circle', { cx: 4.6, cy: 8, r: 1.2, fill: '#FFFFFF' }],
+  ['circle', { cx: 9.7, cy: 5.1, r: 1.2, fill: '#FFFFFF' }],
+  ['circle', { cx: 9.7, cy: 10.9, r: 1.2, fill: '#FFFFFF' }],
 ])
 
-// WSL Debian: crimson badge with clean spiral swirl.
+// WSL Debian: matching 13.6px crimson badge.
 export const DebianIcon = createShellIcon('DebianIcon', [
-  ['circle', { cx: 8, cy: 8, r: 7, fill: '#D70A53' }],
-  ['path', { d: 'M9.8 11.4C7.2 12.1 4.6 10.4 4.6 7.8C4.6 5.4 6.5 3.9 8.7 4.2C10.5 4.4 11.4 5.9 10.9 7.5C10.5 8.8 9 9.4 7.9 8.9C7.1 8.5 7 7.4 7.7 6.9', stroke: '#FFFFFF', 'stroke-width': 1.45, 'stroke-linecap': 'round' }],
+  ['circle', { cx: 8, cy: 8, r: 6.8, fill: '#D70A53' }],
+  ['path', { d: 'M9.7 11.3C7.2 12 4.7 10.3 4.7 7.8C4.7 5.5 6.5 4.1 8.7 4.4C10.4 4.6 11.3 6 10.8 7.5C10.4 8.7 9 9.3 7.9 8.8C7.1 8.4 7.1 7.4 7.7 6.9', stroke: '#FFFFFF', 'stroke-width': 1.4, 'stroke-linecap': 'round' }],
 ])
 
-// Generic WSL / Linux: recognizable Tux penguin silhouette.
+// Generic WSL / Linux: matching 13.6px badge with Tux penguin.
 export const WslIcon = createShellIcon('WslIcon', [
-  ['circle', { cx: 8, cy: 8, r: 7, fill: '#2B313E' }],
-  ['ellipse', { cx: 8, cy: 9.7, rx: 3.3, ry: 3.4, fill: '#FFFFFF' }],
-  ['circle', { cx: 8, cy: 5.5, r: 2.3, fill: '#11141B' }],
-  ['circle', { cx: 7.1, cy: 5.1, r: 0.65, fill: '#FFFFFF' }],
-  ['circle', { cx: 8.9, cy: 5.1, r: 0.65, fill: '#FFFFFF' }],
-  ['path', { d: 'M6.8 6.4L8 7.5L9.2 6.4Z', fill: '#F59E0B' }],
-  ['ellipse', { cx: 6.2, cy: 13.1, rx: 1.5, ry: 0.8, fill: '#F59E0B' }],
-  ['ellipse', { cx: 9.8, cy: 13.1, rx: 1.5, ry: 0.8, fill: '#F59E0B' }],
+  ['circle', { cx: 8, cy: 8, r: 6.8, fill: '#2B313E' }],
+  ['ellipse', { cx: 8, cy: 9.6, rx: 3.2, ry: 3.3, fill: '#FFFFFF' }],
+  ['circle', { cx: 8, cy: 5.5, r: 2.2, fill: '#11141B' }],
+  ['circle', { cx: 7.1, cy: 5.2, r: 0.65, fill: '#FFFFFF' }],
+  ['circle', { cx: 8.9, cy: 5.2, r: 0.65, fill: '#FFFFFF' }],
+  ['path', { d: 'M6.8 6.4L8 7.4L9.2 6.4Z', fill: '#F59E0B' }],
+  ['ellipse', { cx: 6.3, cy: 12.9, rx: 1.4, ry: 0.75, fill: '#F59E0B' }],
+  ['ellipse', { cx: 9.7, cy: 12.9, rx: 1.4, ry: 0.75, fill: '#F59E0B' }],
 ])
 
-// Windows CMD: classic titlebar + dark console frame with crisp prompt.
+// Windows CMD: matching 13x13 console frame with classic titlebar strip.
 export const CmdIcon = createShellIcon('CmdIcon', [
-  ['rect', { x: 1, y: 2, width: 14, height: 12, rx: 2.5, fill: '#181B22', stroke: '#6E7485', 'stroke-width': 0.9 }],
-  ['path', { d: 'M1.5 4.8H14.5', stroke: '#6E7485', 'stroke-width': 0.9 }],
-  ['path', { d: 'M4.4 7.3L7 9.1L4.4 10.9', stroke: '#E5E7EB', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }],
-  ['path', { d: 'M8.2 10.9H11.5', stroke: '#E5E7EB', 'stroke-width': 1.5, 'stroke-linecap': 'round' }],
+  ['rect', { x: 1.5, y: 1.5, width: 13, height: 13, rx: 2.5, fill: '#181B22', stroke: '#6E7485', 'stroke-width': 0.9 }],
+  ['path', { d: 'M2 4.6H14', stroke: '#6E7485', 'stroke-width': 0.9 }],
+  ['path', { d: 'M4.5 7.4L7.1 9.2L4.5 11', stroke: '#E5E7EB', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }],
+  ['path', { d: 'M8.2 11H11.4', stroke: '#E5E7EB', 'stroke-width': 1.5, 'stroke-linecap': 'round' }],
 ])
 
 export function shellIcon(id?: string, name = ''): Component {

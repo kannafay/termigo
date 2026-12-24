@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"strings"
 )
 
 func main() {
@@ -26,7 +27,12 @@ func main() {
 			return err
 		}
 		defer src.Close()
-		dst, err := archive.Create(name)
+		var dst io.Writer
+		if strings.HasSuffix(name, ".woff2") || strings.HasSuffix(name, ".webp") {
+			dst, err = archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+		} else {
+			dst, err = archive.Create(name)
+		}
 		if err != nil {
 			return err
 		}
