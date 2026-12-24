@@ -26,10 +26,14 @@ type Host struct {
 	Proxy          Proxy     `json:"proxy,omitzero"`
 	JumpID         string    `json:"jumpId,omitempty"`
 	JumpIDs        []string  `json:"jumpIds,omitempty"`
+	StartupCommand string    `json:"startupCommand,omitempty"`
 	Forwards       []Forward `json:"forwards,omitempty"`
 }
 
-const MaxJumpHops = 8
+const (
+	MaxJumpHops            = 8
+	MaxStartupCommandBytes = 4096
+)
 
 // JumpChain returns the host's configured jump IDs in dial order.
 func (h Host) JumpChain() []string {
@@ -121,6 +125,10 @@ func Normalize(h Host) (Host, error) {
 	if err != nil {
 		return Host{}, err
 	}
+	h.StartupCommand, err = normalizeStartupCommand(h.StartupCommand)
+	if err != nil {
+		return Host{}, err
+	}
 	h.JumpID, h.JumpIDs, err = normalizeJumpChain(h.ID, h.JumpID, h.JumpIDs)
 	if err != nil {
 		return Host{}, err
@@ -159,6 +167,29 @@ func Normalize(h Host) (Host, error) {
 		return Host{}, errors.New("不支持的 SSH 认证方式")
 	}
 	return h, nil
+}
+
+func normalizeStartupCommand(command string) (string, error) {
+	if command == "" {
+		return "", nil
+	}
+	command = strings.ReplaceAll(command, "\r\n", "\n")
+	command = strings.ReplaceAll(command, "\r", "\n")
+	if strings.TrimSpace(command) == "" {
+		return "", nil
+	}
+	if len(command) > MaxStartupCommandBytes {
+		return "", errors.New("登录后自动执行命令不能超过 4096 字节")
+	}
+	for _, r := range command {
+		if r == '\n' || r == '\t' {
+			continue
+		}
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return "", errors.New("登录后自动执行命令包含无效控制字符")
+		}
+	}
+	return command, nil
 }
 
 // A portable profile must not cause OpenSSH to open UNC paths or expand

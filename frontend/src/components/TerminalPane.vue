@@ -33,6 +33,7 @@ import { useBroadcastContext } from '../composables/useBroadcast'
 import { formatTarget } from '../composables/useHosts'
 import { mergeLogin } from '../hosts/jumpChain'
 import { bindTerminalInput, selectText } from '../terminal/input'
+import { createStartupRunner } from '../terminal/startup'
 import { ScrollbarAddon } from '../terminal/scrollbar'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -105,6 +106,7 @@ const id = shallowRef('')
 const snippetSession = shallowRef('')
 let input: ReturnType<typeof bindTerminalInput>
 let highlighter: ReturnType<typeof attachTerminalHighlights> | undefined
+let startupRunner: ReturnType<typeof createStartupRunner> | undefined
 let running = false
 let disposed = false
 let inputQueue = Promise.resolve()
@@ -284,6 +286,8 @@ function fail(error: unknown) {
 }
 function finish() {
   const old = id.value
+  startupRunner?.cancel()
+  startupRunner = undefined
   input?.cancelPaste()
   snippetSession.value = ''
   logPath.value = ''
@@ -324,6 +328,7 @@ function writeSession(key: string, text: string) {
 }
 
 function send(key: string, text: string) {
+  startupRunner?.onUserInput()
   broadcast.dispatch(paneId, text, () => writeSession(key, text))
 }
 
@@ -387,6 +392,18 @@ async function start(automatic = false) {
     terminal.reset()
     expectRepaint()
     scheduleResize()
+    const startupCommand = props.host?.startupCommand ?? ''
+    const startupDecoder = startupCommand ? new TextDecoder('utf-8') : undefined
+    startupRunner?.cancel()
+    startupRunner = startupCommand
+      ? createStartupRunner({
+          command: startupCommand,
+          authenticated: !!props.host?.hasSecret,
+          send: (payload) => {
+            if (!disposed && id.value === key) writeSession(key, payload)
+          },
+        })
+      : undefined
     if (document.activeElement === origin || document.activeElement === document.body) focusActivePane()
     while (!disposed) {
       const { data, disconnected } = await Sessions.Read(key)
@@ -402,6 +419,9 @@ async function start(automatic = false) {
       const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
       await new Promise<void>((resolve) => terminal.write(bytes, resolve))
       repaintUntil = 0
+      if (startupRunner && startupDecoder) {
+        startupRunner.onOutput(startupDecoder.decode(bytes, { stream: true }))
+      }
     }
   } catch (e) {
     login = {}

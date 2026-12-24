@@ -90,3 +90,33 @@ func TestUnreadableStoreStaysUntouched(t *testing.T) {
 		t.Fatalf("file changed: %v", err)
 	}
 }
+
+func TestStartupCommandNormalization(t *testing.T) {
+	book := New(t.TempDir())
+	list, err := book.Save(Host{
+		Address:        "app.test",
+		User:           "ops",
+		Port:           22,
+		StartupCommand: "cd /srv/app\r\n\tls -la\r",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list[0].StartupCommand != "cd /srv/app\n\tls -la\n" {
+		t.Fatalf("unexpected normalized command: %q", list[0].StartupCommand)
+	}
+	h, err := Normalize(Host{Address: "app.test", User: "ops", Port: 22, StartupCommand: "   \r\n\t "})
+	if err != nil || h.StartupCommand != "" {
+		t.Fatalf("whitespace-only command should clear: %q %v", h.StartupCommand, err)
+	}
+	for _, bad := range []string{
+		strings.Repeat("a", MaxStartupCommandBytes+1),
+		"echo \x1b[31mhi",
+		"echo \x00",
+		"echo a\u2028b",
+	} {
+		if _, err := Normalize(Host{Address: "app.test", User: "ops", Port: 22, StartupCommand: bad}); err == nil {
+			t.Errorf("accepted invalid startup command: %q", bad)
+		}
+	}
+}

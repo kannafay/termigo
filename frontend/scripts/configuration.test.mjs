@@ -18,7 +18,7 @@ function storage() {
 test('versioned backups carry public host fields and normalized preferences only', () => {
   const host = {
     id: 'a', user: 'dev', address: 'a.test', port: 22, favorite: true, group: 'Production',
-    name: 'node', jumpId: 'b', jumpIds: ['b', 'c'], auth: 'key', identityFile: 'SECRET', keyFingerprint: 'SECRET', hasSecret: true,
+    name: 'node', jumpId: 'b', jumpIds: ['b', 'c'], startupCommand: 'cd /srv/app', auth: 'key', identityFile: 'SECRET', keyFingerprint: 'SECRET', hasSecret: true,
     sealed: 'SECRET', forwards: [{ direction: 'local', address: 'localhost', port: 80, listenPort: 8080, unknown: 'SECRET' }],
   }
   const jump = { id: 'b', proxy: { type: 'http', address: 'p.test', port: 8080, password: 'SECRET' } }
@@ -28,6 +28,7 @@ test('versioned backups carry public host fields and normalized preferences only
   assert.deepEqual(groups, ['Production', 'Empty'])
   assert.equal(hosts[0].jumpId, hosts[1].id)
   assert.deepEqual(hosts[0].jumpIds, ['b', 'c'])
+  assert.equal(hosts[0].startupCommand, 'cd /srv/app')
   assert.equal(hosts[0].forwards[0].listenPort, 8080)
   assert.equal(hosts[1].proxy.type, 'http')
   assert.equal(preferences.language, 'en')

@@ -3,6 +3,7 @@ import { t } from '../i18n.ts'
 import { nextTick, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { ArrowLeftRight, Folder, KeyRound, Network, Server, Star } from 'lucide-vue-next'
 import { Hosts, message, type CredentialEdit, type Host } from '../desktop'
+import { normalizeStartupCommand, validateStartupCommand } from '../terminal/startup'
 import EndpointFields from './EndpointFields.vue'
 import HostAuth from './HostAuth.vue'
 import HostForwards from './HostForwards.vue'
@@ -35,7 +36,9 @@ const forwards = useTemplateRef('forwards')
 const endpoint = useTemplateRef('endpoint')
 const user = useTemplateRef('user')
 const userInvalid = shallowRef(false)
+const startupIssue = shallowRef<'length' | 'control' | ''>('')
 const errorId = useId()
+const startupErrorId = useId()
 
 // A quick reopen can reuse the outgoing dialog. Start all four panels afresh.
 watch(
@@ -47,6 +50,7 @@ watch(
     vault.value = undefined
     vaultError.value = ''
     userInvalid.value = false
+    startupIssue.value = ''
   },
 )
 
@@ -79,10 +83,16 @@ async function cancelVault() {
 async function submit() {
   if (props.busy || checking.value || vault.value) return
   userInvalid.value = false
+  startupIssue.value = ''
   vaultError.value = ''
   if (!endpoint.value?.validate()) return showIssue('basic')
   if (!form.value.user || !user.value?.validity.valid) {
     userInvalid.value = true
+    return showIssue('basic')
+  }
+  const startupError = validateStartupCommand(form.value.startupCommand ?? '')
+  if (startupError) {
+    startupIssue.value = startupError
     return showIssue('basic')
   }
   const credentials = authentication.value?.prepare()
@@ -112,11 +122,13 @@ async function submit() {
     }
   }
   const group = form.value.group.trim()
+  const startupCommand = normalizeStartupCommand(form.value.startupCommand ?? '')
   emit(
     'save',
     {
       ...form.value,
       ...route,
+      startupCommand: startupCommand || undefined,
       forwards: rules.length ? rules : undefined,
       group: group === t('未分组') && !props.groups.includes(group) ? '' : group,
       auth,
@@ -184,6 +196,27 @@ async function submit() {
                 :maxlength="40"
               />
             </div>
+            <div class="validated">
+              <label>
+                {{ t('登录后自动执行命令') }}
+                <textarea
+                  v-model="form.startupCommand"
+                  class="startup-command"
+                  rows="2"
+                  spellcheck="false"
+                  :placeholder="t('可选，连接成功后自动发送，例如：cd /srv/app')"
+                  :aria-invalid="!!startupIssue"
+                  :aria-describedby="startupIssue ? startupErrorId : undefined"
+                  @input="startupIssue = ''"
+                />
+              </label>
+              <span v-if="startupIssue === 'length'" :id="startupErrorId" class="warning" role="alert">
+                {{ t('登录后自动执行命令不能超过 4096 字节') }}
+              </span>
+              <span v-else-if="startupIssue === 'control'" :id="startupErrorId" class="warning" role="alert">
+                {{ t('登录后自动执行命令包含无效控制字符') }}
+              </span>
+            </div>
           </div>
           <HostAuth v-else-if="value === 'auth'" ref="authentication" :initial="initial" />
           <HostProxy v-else-if="value === 'proxy'" ref="proxy" :initial="initial" :hosts="hosts" />
@@ -218,6 +251,23 @@ async function submit() {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+.startup-command {
+  width: 100%;
+  min-height: 54px;
+  max-height: 120px;
+  padding: 7px 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--control-radius);
+  background: var(--field);
+  color: var(--ink);
+  font: 12.5px/1.45 var(--mono);
+  resize: vertical;
+}
+.startup-command:focus {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+  outline: none;
 }
 
 .host-fields {

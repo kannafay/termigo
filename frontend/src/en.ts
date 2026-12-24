@@ -1013,4 +1013,8 @@ export const english = {
   '无法连接本机 SSH Agent，请确认已启动 OpenSSH Authentication Agent 服务': 'Cannot connect to local SSH Agent. Check that the OpenSSH Authentication Agent service is running.',
   '无法注册 SSH Agent 转发通道': 'Cannot register SSH agent forwarding channel.',
   '服务器拒绝开启 SSH Agent 转发': 'Server refused SSH agent forwarding.',
+  '登录后自动执行命令': 'Startup command',
+  '可选，连接成功后自动发送，例如：cd /srv/app': 'Optional command sent after login, e.g. cd /srv/app',
+  '登录后自动执行命令不能超过 4096 字节': 'Startup command cannot exceed 4096 bytes.',
+  '登录后自动执行命令包含无效控制字符': 'Startup command contains invalid control characters.',
 } as const
