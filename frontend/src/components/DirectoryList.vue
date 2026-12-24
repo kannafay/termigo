@@ -231,11 +231,14 @@ function focus() {
 }
 defineExpose({ reveal, focus })
 const rowHeight = 36
+const listPadding = 8
 const rows = useVirtualizer(
   computed(() => ({
     count: entries.value.length,
     getScrollElement: () => area.value?.viewport ?? null,
     estimateSize: () => rowHeight,
+    paddingStart: listPadding,
+    paddingEnd: listPadding,
     overscan: 5,
   })),
 )
@@ -306,7 +309,7 @@ function drag(event: DragEvent, index: number) {
 }
 
 function firstVisible() {
-  return Math.ceil((area.value?.viewport?.scrollTop ?? 0) / rowHeight)
+  return Math.ceil(Math.max(0, (area.value?.viewport?.scrollTop ?? 0) - listPadding) / rowHeight)
 }
 
 function focusList(event: FocusEvent) {
