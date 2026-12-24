@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, shallowRef, watch } from 'vue'
-import { Minus, Plus, RotateCcw, Terminal, Type } from 'lucide-vue-next'
+import { Highlighter, Minus, Plus, RotateCcw, Terminal, Type } from 'lucide-vue-next'
 import { activeTheme } from '../appearance'
 import { ansiKeys } from '../terminal/palette'
 import { maxSize, minSize, parseFont, terminalColors, terminalFont, useTerminalPreferences } from '../terminal/preferences'
+import { highlightRules, highlightsEnabled } from '../terminal/highlights'
 import { defaultLocalShell, localShellError, localShells, setDefaultLocalShell } from '../terminal/shells'
 import AppCombobox from './ui/AppCombobox.vue'
 import AppSelect from './ui/AppSelect.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ColorSwatch from './ui/ColorSwatch.vue'
+import HighlightRules from './HighlightRules.vue'
 
 const { family, size, setColor, resetColors, customized, error } = useTerminalPreferences()
+const highlightOpen = shallowRef(false)
+const enabledHighlightCount = computed(() => highlightRules.value.filter((rule) => rule.enabled).length)
 const shellOptions = computed(() =>
   localShells.value.map((shell) => ({ value: shell.id, label: shell.name, detail: shell.path || undefined })),
 )
@@ -101,6 +105,18 @@ const preview = computed(() => ({
         :icon="Terminal"
       />
     </div>
+    <div class="highlight-row">
+      <span class="highlight-label">
+        {{ t('关键词高亮') }}
+        <small class="highlight-meta">
+          {{ highlightsEnabled ? t('已启用 · {0} 条', enabledHighlightCount) : t('已关闭') }}
+        </small>
+      </span>
+      <button type="button" class="button" @click="highlightOpen = true">
+        <Highlighter :size="14" aria-hidden="true" />
+        {{ t('管理规则') }}
+      </button>
+    </div>
     <div class="colors">
       <div class="heading">
         {{ activeTheme === 'dark' ? t('深色方案') : t('浅色方案') }}
@@ -126,6 +142,7 @@ const preview = computed(() => ({
     </div>
     <p v-if="error || localShellError" class="warning" role="alert">{{ error || localShellError }}</p>
   </div>
+  <HighlightRules :open="highlightOpen" @close="highlightOpen = false" />
 </template>
 
 <style scoped>
@@ -210,5 +227,22 @@ const preview = computed(() => ({
 .ansi {
   grid-template-columns: repeat(8, 1fr);
   padding: 4px 0;
+}
+.highlight-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.highlight-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--label);
+}
+.highlight-meta {
+  font-size: 12px;
+  color: var(--muted);
 }
 </style>

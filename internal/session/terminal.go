@@ -20,6 +20,7 @@ import (
 
 type terminalService struct {
 	sessions *connections
+	pickLog  LogPicker
 }
 
 // Open starts a local shell or SSH session. Pending prompts have no live socket.
@@ -185,6 +186,8 @@ type terminal struct {
 	done         chan struct{}
 	inputMu      sync.Mutex
 	mu           sync.Mutex
+	logMu        sync.Mutex
+	logger       *sessionLogger
 	exited       bool
 	disconnected bool
 }
@@ -228,7 +231,10 @@ func start(program string, args []string, cols, rows int) (*terminal, error) {
 const outputChunk = 32 << 10
 
 func (t *terminal) pump(r io.Reader) {
-	defer close(t.out)
+	defer func() {
+		_ = t.closeLog()
+		close(t.out)
+	}()
 	buf := make([]byte, outputChunk)
 	for {
 		n, err := r.Read(buf)
@@ -259,6 +265,57 @@ func encodeOutput(data []byte) string {
 	return result
 }
 
+func (t *terminal) attachLogger(logger *sessionLogger) bool {
+	t.logMu.Lock()
+	defer t.logMu.Unlock()
+	select {
+	case <-t.cancel:
+		return false
+	default:
+	}
+	if t.logger != nil {
+		return false
+	}
+	t.logger = logger
+	return true
+}
+
+func (t *terminal) logPath() string {
+	t.logMu.Lock()
+	defer t.logMu.Unlock()
+	if t.logger == nil {
+		return ""
+	}
+	return t.logger.path
+}
+
+func (t *terminal) writeLog(data []byte) {
+	t.logMu.Lock()
+	logger := t.logger
+	t.logMu.Unlock()
+	if logger == nil {
+		return
+	}
+	if err := logger.write(data); err != nil {
+		t.logMu.Lock()
+		if t.logger == logger {
+			t.logger = nil
+		}
+		t.logMu.Unlock()
+	}
+}
+
+func (t *terminal) closeLog() error {
+	t.logMu.Lock()
+	logger := t.logger
+	t.logger = nil
+	t.logMu.Unlock()
+	if logger == nil {
+		return nil
+	}
+	return logger.close()
+}
+
 // Write streams PTY output to the renderer, including concurrent SSH stderr.
 func (t *terminal) Write(data []byte) (int, error) {
 	select {
@@ -266,6 +323,7 @@ func (t *terminal) Write(data []byte) (int, error) {
 		return len(data), nil
 	default:
 	}
+	t.writeLog(data)
 	select {
 	case t.out <- encodeOutput(data):
 	case <-t.cancel: // Drain outstanding output during shutdown.
@@ -277,4 +335,5 @@ func (t *terminal) stop() {
 	close(t.cancel)
 	_ = t.kill()
 	<-t.done
+	_ = t.closeLog()
 }

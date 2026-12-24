@@ -44,6 +44,7 @@ test('invalid backup data fails before any writes and unknown keys do not reach 
     d => d.version++, d => d.preferences.language = 'fr', d => d.groups.push(' '), d => d.preferences.shortcuts.local = 'Ctrl+K',
     d => d.preferences.sidebarWidth = 2000, d => d.preferences.terminalAppearance.size = '12px',
     d => d.preferences.localShell = 'C:\\bad.exe',
+    d => d.preferences.terminalHighlights = { enabled: 'yes', rules: [] },
   ]) {
     const d = JSON.parse(raw)
     mutate(d)

@@ -2,6 +2,7 @@
 import { refreshLanguage, t } from './i18n.ts'
 import { refreshBindings } from './shortcuts'
 import { refreshTerminalPreferences } from './terminal/preferences'
+import { refreshTerminalHighlights } from './terminal/highlights'
 import { loadLocalShells, refreshLocalShell } from './terminal/shells'
 import type { Backup } from './configuration'
 import { computed, defineAsyncComponent, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
@@ -70,6 +71,7 @@ function imported(items: Host[], prefs?: Backup['preferences']) {
   refreshLanguage()
   refreshBindings()
   refreshTerminalPreferences()
+  refreshTerminalHighlights()
   refreshLocalShell()
   sidebar.value = prefs.sidebar !== 'hidden'
   setWidth(prefs.sidebarWidth)

@@ -155,6 +155,7 @@ func openShell(client *ssh.Client, transport *monitoredConn, cols, rows int, clo
 		t.exited = true
 		t.mu.Unlock()
 		closeSession()
+		_ = t.closeLog()
 		close(t.out)
 		close(t.done)
 	}()

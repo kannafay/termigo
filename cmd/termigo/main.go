@@ -106,6 +106,14 @@ func main() {
 		DefaultContextMenuDisabled: true,
 		EnableFileDrop:             true,
 	})
+	sessions.SetLogPicker(func(defaultName string, english bool) (string, error) {
+		filter := "日志文件"
+		if english {
+			filter = "Log files"
+		}
+		return application.Get().Dialog.SaveFile().AttachToWindow(window).
+			SetFilename(defaultName).AddFilter(filter, "*.log;*.txt").PromptForSingleSelection()
+	})
 	app.RegisterService(application.NewService(newOpener(window)))
 	window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
 		target := event.Context().DropTargetDetails()

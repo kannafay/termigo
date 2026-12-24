@@ -1,7 +1,21 @@
 <script setup lang="ts">
-import { t } from '../i18n.ts'
+import { language, t } from '../i18n.ts'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { ClipboardPaste, Copy, Radio, RotateCw, Search, SquareDashed, SquareTerminal, X } from 'lucide-vue-next'
+import {
+  CircleDot,
+  CircleStop,
+  ClipboardPaste,
+  Copy,
+  Download,
+  FileText,
+  Highlighter,
+  Radio,
+  RotateCw,
+  Search,
+  SquareDashed,
+  SquareTerminal,
+  X,
+} from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
@@ -9,7 +23,10 @@ import '@xterm/xterm/css/xterm.css'
 import { Sessions, type Host, type Login, type OpenResult } from '../desktop'
 import { message, rawMessage } from '../errors'
 import { shortcutLabel, type ShortcutId } from '../shortcuts'
+import { activeTheme } from '../appearance'
 import { terminalFont, terminalColors } from '../terminal/preferences'
+import { extractTerminalText } from '../terminal/buffer'
+import { attachTerminalHighlights, highlightRules, highlightsEnabled } from '../terminal/highlights'
 import { useReconnect } from '../composables/useReconnect'
 import { beginSession } from '../composables/sessionAttempt'
 import { useBroadcastContext } from '../composables/useBroadcast'
@@ -20,6 +37,7 @@ import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import TerminalSearch from './TerminalSearch.vue'
 import CommandSnippets from './CommandSnippets.vue'
+import HighlightRules from './HighlightRules.vue'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
@@ -75,16 +93,21 @@ const { seconds, pending, schedule, reset, stop } = useReconnect(
   },
 )
 const warning = shallowRef('')
+const notice = shallowRef('')
+const logPath = shallowRef('')
+const highlightOpen = shallowRef(false)
 let terminal: Terminal
 let fit: FitAddon
 let observer: ResizeObserver
 const id = shallowRef('')
 const snippetSession = shallowRef('')
 let input: ReturnType<typeof bindTerminalInput>
+let highlighter: ReturnType<typeof attachTerminalHighlights> | undefined
 let running = false
 let disposed = false
 let inputQueue = Promise.resolve()
 let warningTimer: number | undefined
+let noticeTimer: number | undefined
 let resizeTimer: number | undefined
 let resizing = false
 let repaintUntil = 0
@@ -176,6 +199,40 @@ async function insertSnippet(text: string, execute = false) {
   input.paste(text, execute)
 }
 
+async function startLog() {
+  const key = id.value
+  if (!key) return
+  try {
+    const path = await Sessions.StartLog(key, props.title, language.value === 'en')
+    if (path && key === id.value) logPath.value = path
+  } catch (e) {
+    warn(rawMessage(e))
+  }
+}
+
+async function stopLog() {
+  const key = id.value
+  logPath.value = ''
+  if (!key) return
+  try {
+    await Sessions.StopLog(key)
+    notify(t('已停止记录日志'))
+  } catch (e) {
+    warn(rawMessage(e))
+  }
+}
+
+async function exportLog() {
+  const content = extractTerminalText(terminal)
+  if (!content) return notify(t('当前终端没有可导出的输出'))
+  try {
+    const path = await Sessions.ExportLog(props.title, content, language.value === 'en')
+    if (path) notify(t('已导出终端输出'))
+  } catch (e) {
+    warn(rawMessage(e))
+  }
+}
+
 function actions(): Action[] {
   const tabBroadcastActive =
     broadcast.mode.value === 'tab' && broadcast.scopeTabKey.value === props.tabKey
@@ -204,6 +261,18 @@ function actions(): Action[] {
       disabled: !id.value,
       run: () => broadcast.openDialog(props.tabKey),
     },
+    logPath.value
+      ? { label: t('停止记录日志'), icon: CircleStop, checked: true, separatorBefore: true, run: stopLog }
+      : { label: t('开始记录日志…'), icon: FileText, disabled: !id.value, separatorBefore: true, run: startLog },
+    { label: t('导出终端输出…'), icon: Download, run: exportLog },
+    {
+      label: t('关键词高亮…'),
+      icon: Highlighter,
+      checked: highlightsEnabled.value,
+      run: () => {
+        highlightOpen.value = true
+      },
+    },
     ...props.paneActions().map((action, index) => ({ ...action, separatorBefore: index === 0 })),
   ]
 }
@@ -215,6 +284,7 @@ function finish() {
   const old = id.value
   input?.cancelPaste()
   snippetSession.value = ''
+  logPath.value = ''
   id.value = ''
   repaintUntil = 0
   if (old) void Sessions.Close(old).catch(fail)
@@ -234,6 +304,13 @@ function warn(text: string) {
   warning.value = text
   window.clearTimeout(warningTimer)
   warningTimer = window.setTimeout(() => (warning.value = ''), 2500)
+}
+
+function notify(text: string) {
+  if (disposed || !props.active) return
+  notice.value = text
+  window.clearTimeout(noticeTimer)
+  noticeTimer = window.setTimeout(() => (notice.value = ''), 2500)
 }
 
 function writeSession(key: string, text: string) {
@@ -353,6 +430,11 @@ onMounted(() => {
   terminal.loadAddon(fit)
   terminal.open(surface.value!)
   terminal.loadAddon(new ScrollbarAddon())
+  highlighter = attachTerminalHighlights(
+    terminal,
+    () => (highlightsEnabled.value ? highlightRules.value : []),
+    () => activeTheme.value,
+  )
   input = bindTerminalInput(terminal, {
     session: () => id.value,
     send,
@@ -408,6 +490,9 @@ watch(
   },
   { flush: 'post' },
 )
+watch([highlightsEnabled, highlightRules, activeTheme], () => {
+  highlighter?.refresh()
+})
 watch(terminalFont, (font) => {
   terminal.options = font
   scheduleResize()
@@ -415,12 +500,14 @@ watch(terminalFont, (font) => {
 onBeforeUnmount(() => {
   disposed = true
   unregisterBroadcast?.()
+  highlighter?.dispose()
   input?.dispose()
   window.removeEventListener('mouseup', finishSelection)
   login = {}
   connecting?.cancel()
   window.clearTimeout(resizeTimer)
   window.clearTimeout(warningTimer)
+  window.clearTimeout(noticeTimer)
   observer?.disconnect()
   finish()
 })
@@ -444,9 +531,20 @@ onUnmounted(() => terminal?.dispose())
         />
       </ActionMenu>
       <TerminalSearch v-if="searching" ref="searchBox" :terminal="terminal" @close="closeSearch" />
+      <div v-if="logPath" class="log-pill popup popup-surface" data-state="open" role="status">
+        <AppTooltip :text="logPath" side="top">
+          <span class="log-status">
+            <CircleDot class="log-dot" :size="13" aria-hidden="true" />
+            {{ t('记录日志中') }}
+          </span>
+        </AppTooltip>
+        <button type="button" class="log-stop" @click="stopLog">{{ t('停止') }}</button>
+      </div>
     </div>
     <div v-if="warning" class="pane-warning warning" role="status">{{ message(warning) }}</div>
+    <div v-else-if="notice" class="pane-notice" role="status">{{ notice }}</div>
     <CommandSnippets :open="!!snippetSession" @close="snippetSession = ''" @insert="insertSnippet" />
+    <HighlightRules :open="highlightOpen" @close="highlightOpen = false" />
     <div v-if="ended || pending" class="ended" role="status">
       <ScrollArea class="reason">
         <template v-if="pending">{{ t('正在重新连接…') }}</template>
@@ -502,7 +600,8 @@ onUnmounted(() => terminal?.dispose())
 .surface :deep(.xterm-selection) {
   display: none;
 }
-.pane-warning {
+.pane-warning,
+.pane-notice {
   position: absolute;
   bottom: 16px;
   right: 20px;
@@ -511,6 +610,42 @@ onUnmounted(() => terminal?.dispose())
   border: 1px solid var(--border);
   border-radius: var(--control-radius);
   pointer-events: none;
+  z-index: 4;
+}
+.pane-notice {
+  color: var(--ink);
+  font-size: 13px;
+}
+.log-pill {
+  position: absolute;
+  bottom: 8px;
+  right: var(--scrollbar-space);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  font-size: 12px;
+}
+.log-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+.log-dot {
+  color: var(--error);
+}
+.log-stop {
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--label);
+  background: var(--button);
+}
+.log-stop:hover {
+  color: var(--ink);
+  background: var(--button-hover);
 }
 .ended {
   display: flex;

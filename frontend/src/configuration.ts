@@ -4,6 +4,7 @@ import type { Host } from './desktop.ts'
 import { themeOptions } from './appearance.ts'
 import { parseBindings } from './shortcuts.ts'
 import { parseAppearance } from './terminal/preferences.ts'
+import { parseHighlights } from './terminal/highlights.ts'
 import { parseLocalShell } from './terminal/shells.ts'
 import { minWidth, maxWidth, defaultWidth } from './composables/useSidebar.ts'
 
@@ -23,6 +24,7 @@ function preferences(storage: Storage) {
     rememberConnections: storage.getItem('rememberConnections') !== 'false',
     localShell: parseLocalShell(storage.getItem('localShell')),
     terminalAppearance: parseAppearance(storage.getItem('terminalAppearance'), storage.getItem('fontSize')),
+    terminalHighlights: parseHighlights(storage.getItem('terminalHighlights')),
     shortcuts: parseBindings(storage.getItem('shortcuts')),
   }
 }
@@ -53,7 +55,15 @@ export function exportConfig(hosts: Host[], groups: string[], storage: Storage) 
 
 function sameRecord(a: unknown, b: unknown): boolean {
   if (a === b) return true
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b))
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, index) => sameRecord(item, b[index]))
+    )
+  }
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object')
     return false
   const entries = Object.entries(a)
   return entries.length === Object.keys(b).length && entries.every(([key, value]) =>
@@ -80,6 +90,8 @@ export function readConfig(text: string): Backup {
       (prefs.localShell !== undefined &&
         (typeof prefs.localShell !== 'string' || parseLocalShell(prefs.localShell) !== prefs.localShell)) ||
       !sameRecord(prefs.terminalAppearance, parseAppearance(JSON.stringify(prefs.terminalAppearance), null)) ||
+      (prefs.terminalHighlights !== undefined &&
+        !sameRecord(prefs.terminalHighlights, parseHighlights(JSON.stringify(prefs.terminalHighlights)))) ||
       !sameRecord(prefs.shortcuts, parseBindings(JSON.stringify(prefs.shortcuts)))) {
     fail('配置中的偏好设置无效')
   }
@@ -97,6 +109,10 @@ export function readConfig(text: string): Backup {
       rememberConnections,
       localShell: parseLocalShell(prefs.localShell),
       terminalAppearance,
+      terminalHighlights:
+        prefs.terminalHighlights === undefined
+          ? parseHighlights(null)
+          : parseHighlights(JSON.stringify(prefs.terminalHighlights)),
       shortcuts,
     },
   }

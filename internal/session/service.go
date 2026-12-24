@@ -30,3 +30,8 @@ func New(book *host.Service, directory string) *Service {
 		toolService:     toolService{lookup: c.file},
 	}
 }
+
+//wails:ignore
+func (s *Service) SetLogPicker(picker LogPicker) {
+	s.terminalService.pickLog = picker
+}
