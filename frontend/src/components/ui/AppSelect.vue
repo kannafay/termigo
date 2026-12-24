@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useId, type Component } from 'vue'
+import { computed, useId, type Component } from 'vue'
 import { Check, ChevronDown } from 'lucide-vue-next'
 import {
   SelectContent,
@@ -18,9 +18,10 @@ export type SelectOption = {
   value: string
   label: string
   detail?: string
+  icon?: Component
 }
 
-defineProps<{
+const props = defineProps<{
   label: string
   items: readonly SelectOption[]
   icon?: Component
@@ -28,6 +29,9 @@ defineProps<{
 }>()
 const value = defineModel<string>({ required: true })
 const id = useId()
+const selectedIcon = computed(
+  () => props.items.find((item) => item.value === value.value)?.icon ?? props.icon,
+)
 </script>
 
 <template>
@@ -35,7 +39,7 @@ const id = useId()
     <label :for="id">{{ label }}</label>
     <SelectRoot v-model="value" :disabled="disabled">
       <SelectTrigger :id="id" class="select-trigger" :aria-label="label">
-        <component :is="icon" v-if="icon" class="select-icon" :size="15" aria-hidden="true" />
+        <component :is="selectedIcon" v-if="selectedIcon" class="select-icon" :size="15" aria-hidden="true" />
         <SelectValue class="select-value" />
         <ChevronDown class="select-arrow" :size="16" aria-hidden="true" />
       </SelectTrigger>
@@ -54,7 +58,7 @@ const id = useId()
                 class="menu-item select-item"
                 :value="item.value"
               >
-                <component :is="icon" v-if="icon" :size="15" aria-hidden="true" />
+                <component :is="item.icon ?? icon" v-if="item.icon ?? icon" :size="15" aria-hidden="true" />
                 <span class="select-text">
                   <SelectItemText>{{ item.label }}</SelectItemText>
                   <small v-if="item.detail" class="select-detail truncate">{{ item.detail }}</small>

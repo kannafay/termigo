@@ -10,6 +10,16 @@ import {
   setDefaultLocalShell,
 } from '../src/terminal/shells.ts'
 import { useTabs } from '../src/composables/useTabs.ts'
+import {
+  CmdIcon,
+  DebianIcon,
+  GitBashIcon,
+  PowerShellIcon,
+  PwshIcon,
+  UbuntuIcon,
+  WslIcon,
+  shellIcon,
+} from '../src/components/shellIcon.ts'
 
 test('local shell IDs are validated, persisted, and resolved with fallback names', async (t) => {
   const store = new Map()
@@ -59,4 +69,14 @@ test('local shell IDs are validated, persisted, and resolved with fallback names
   delete globalThis.localStorage
   assert.match(setDefaultLocalShell('powershell'), /本地终端设置/)
   assert.ok(localShellError.value)
+})
+
+test('shellIcon maps each shell and WSL distribution to a distinct icon', () => {
+  assert.equal(shellIcon('powershell'), PowerShellIcon)
+  assert.equal(shellIcon('pwsh'), PwshIcon)
+  assert.equal(shellIcon('gitbash'), GitBashIcon)
+  assert.equal(shellIcon('cmd'), CmdIcon)
+  assert.equal(shellIcon('wsl', 'WSL · Ubuntu'), UbuntuIcon)
+  assert.equal(shellIcon('wsl:Debian'), DebianIcon)
+  assert.equal(shellIcon('wsl', 'WSL'), WslIcon)
 })

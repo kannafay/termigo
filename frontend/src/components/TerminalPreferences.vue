@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, shallowRef, watch } from 'vue'
-import { Highlighter, Minus, Plus, RotateCcw, Terminal, Type } from 'lucide-vue-next'
+import { Highlighter, Minus, Plus, RotateCcw, Type } from 'lucide-vue-next'
 import { activeTheme } from '../appearance'
 import { ansiKeys } from '../terminal/palette'
 import { maxSize, minSize, parseFont, terminalColors, terminalFont, useTerminalPreferences } from '../terminal/preferences'
 import { highlightRules, highlightsEnabled } from '../terminal/highlights'
 import { defaultLocalShell, localShellError, localShells, setDefaultLocalShell } from '../terminal/shells'
+import { shellIcon } from './shellIcon'
 import AppCombobox from './ui/AppCombobox.vue'
 import AppSelect from './ui/AppSelect.vue'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -17,7 +18,12 @@ const { family, size, setColor, resetColors, customized, error } = useTerminalPr
 const highlightOpen = shallowRef(false)
 const enabledHighlightCount = computed(() => highlightRules.value.filter((rule) => rule.enabled).length)
 const shellOptions = computed(() =>
-  localShells.value.map((shell) => ({ value: shell.id, label: shell.name, detail: shell.path || undefined })),
+  localShells.value.map((shell) => ({
+    value: shell.id,
+    label: shell.name,
+    detail: shell.path || undefined,
+    icon: shellIcon(shell.id, shell.name),
+  })),
 )
 const selectedShell = computed({
   get: () => defaultLocalShell.value.id,
@@ -102,7 +108,6 @@ const preview = computed(() => ({
         v-model="selectedShell"
         :label="t('默认本地终端')"
         :items="shellOptions"
-        :icon="Terminal"
       />
     </div>
     <div class="highlight-row">

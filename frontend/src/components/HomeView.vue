@@ -7,6 +7,7 @@ import type { Host } from '../desktop'
 import { message, rawMessage } from '../errors'
 import { parseTarget } from '../composables/useHosts'
 import { defaultLocalShell, localShells } from '../terminal/shells'
+import { shellIcon } from './shellIcon'
 import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ScrollArea from './ui/ScrollArea.vue'
@@ -21,7 +22,7 @@ const emit = defineEmits<{
 const shellActions = computed(() =>
   localShells.value.map((shell) => ({
     label: shell.name,
-    icon: Terminal,
+    icon: shellIcon(shell.id, shell.name),
     checked: shell.id === defaultLocalShell.value.id,
     run: () => emit('local', shell.id),
   })),

@@ -15,12 +15,12 @@ import {
   Radio,
   Square,
   SquareTerminal,
-  Terminal,
   X,
 } from 'lucide-vue-next'
 import type { Host } from '../desktop'
 import type { Tab } from '../composables/useTabs'
 import { defaultLocalShell, localShells } from '../terminal/shells'
+import { shellIcon } from './shellIcon'
 import { useTabActions } from '../composables/useTabActions'
 import { useTabDrag } from '../composables/useTabDrag'
 import { useTabScroll } from '../composables/useTabScroll'
@@ -45,7 +45,7 @@ const emit = defineEmits<{
 const shellActions = computed(() =>
   localShells.value.map((shell) => ({
     label: shell.name,
-    icon: Terminal,
+    icon: shellIcon(shell.id, shell.name),
     checked: shell.id === defaultLocalShell.value.id,
     run: () => emit('local', shell.id),
   })),
@@ -96,7 +96,12 @@ const labels = computed(() => {
   }
   return props.tabs.map((tab) => {
     const { key, host, title, kind } = tab
-    const icon = kind === 'sftp' ? FolderOpen : host ? SquareTerminal : Terminal
+    const icon =
+      kind === 'sftp'
+        ? FolderOpen
+        : host
+          ? SquareTerminal
+          : shellIcon(tab.kind === 'terminal' ? tab.shell : undefined, title)
     const duplicate = duplicates.has(title)
     const broadcasting = broadcast.isTabBroadcasting(key)
     if (!host) {
