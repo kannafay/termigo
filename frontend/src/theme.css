@@ -100,7 +100,6 @@
   --motion-veil-in: 180ms;
   --motion-veil-out: 140ms;
   --motion-tab: 210ms;
-  --motion-tab-out: 140ms;
   --motion-tab-ease: cubic-bezier(0.22, 1, 0.36, 1);
   font: 415 14px/1.5 var(--font);
   color: var(--ink);

@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends string">
-import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch, type Component } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, type Component } from 'vue'
 import { TabsContent, TabsIndicator, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import ScrollArea from './ScrollArea.vue'
 
@@ -19,22 +19,11 @@ const props = defineProps<{
 }>()
 const active = defineModel<T>({ required: true })
 const activeIndex = computed(() => props.items.findIndex((item) => item.value === active.value))
-const direction = shallowRef<1 | -1>(1)
 const compact = shallowRef(false)
 const indicatorReady = shallowRef(false)
 const rootEl = useTemplateRef('rootEl')
 const bar = useTemplateRef('bar')
 const panels = useTemplateRef('panels')
-
-watch(
-  activeIndex,
-  (next, prev) => {
-    if (prev !== undefined && next >= 0 && prev >= 0 && next !== prev) {
-      direction.value = next > prev ? 1 : -1
-    }
-  },
-  { flush: 'sync' },
-)
 
 const isRail = computed(() => props.variant === 'rail')
 const orientation = computed<'vertical' | 'horizontal'>(() =>
@@ -53,7 +42,6 @@ onMounted(() => {
     })
     resizeObserver.observe(rootEl.value)
   }
-  // Enable indicator gliding only after the initial active tab position is measured.
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       indicatorReady.value = true
@@ -97,7 +85,7 @@ defineExpose({ focus, focusInvalid })
     >
       <div ref="bar" class="bar">
         <TabsList class="tabs-list" :aria-label="label">
-          <TabsIndicator class="indicator" />
+          <TabsIndicator v-if="!isRail" class="indicator" />
           <TabsTrigger v-for="item in items" :key="item.value" class="trigger" :value="item.value">
             <component
               :is="item.icon"
@@ -112,7 +100,7 @@ defineExpose({ focus, focusInvalid })
         <slot name="actions" />
       </div>
       <div class="viewport">
-        <div ref="panels" class="panels" :style="{ '--tab-dir': direction }">
+        <div ref="panels" class="panels">
           <TabsContent
             v-for="(item, index) in items"
             :key="item.value"
@@ -284,7 +272,7 @@ defineExpose({ focus, focusInvalid })
   display: none !important;
 }
 
-/* Vertical two-column sidebar rail variant (Settings, HostEditor) */
+/* Vertical two-column sidebar rail variant (Settings, HostEditor): clean fade only, instant content swap */
 .rail-tabs {
   flex-direction: row;
 }
@@ -323,27 +311,7 @@ defineExpose({ focus, focusInvalid })
 }
 .rail-tabs .trigger[data-state='active'] {
   color: var(--strong);
-  background: transparent;
-}
-.rail-tabs .indicator {
-  top: 0;
-  bottom: auto;
-  left: 10px;
-  width: var(--reka-tabs-indicator-thickness);
-  height: var(--reka-tabs-indicator-size);
-  transform: translateY(var(--reka-tabs-indicator-position));
-  border-radius: 8px;
   background: var(--accent-soft);
-}
-.rail-tabs:not(.rail-compact) .indicator::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 9px;
-  bottom: 9px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--accent);
 }
 .rail-tabs .viewport {
   margin-inline-end: 0;
@@ -369,30 +337,22 @@ defineExpose({ focus, focusInvalid })
   padding: 0 10px;
   font-size: 13px;
 }
-.rail-tabs.rail-compact .indicator {
-  top: 8px;
-  left: 0;
-  width: var(--reka-tabs-indicator-size);
-  height: var(--reka-tabs-indicator-thickness);
-  transform: translateX(var(--reka-tabs-indicator-position));
-}
 
 @media (prefers-reduced-motion: no-preference) {
   .trigger {
     transition:
-      color 150ms var(--motion-tab-ease),
+      color 140ms var(--motion-tab-ease),
       background-color 140ms var(--motion-tab-ease);
   }
   .trigger svg {
     transition:
-      color 150ms var(--motion-tab-ease),
-      fill 150ms var(--motion-tab-ease);
+      color 140ms var(--motion-tab-ease),
+      fill 140ms var(--motion-tab-ease);
   }
   .indicator-ready .indicator {
     transition:
       transform var(--motion-tab) var(--motion-tab-ease),
-      width var(--motion-tab) var(--motion-tab-ease),
-      height var(--motion-tab) var(--motion-tab-ease);
+      width var(--motion-tab) var(--motion-tab-ease);
   }
   /* Horizontal tabs: directional horizontal slide across the viewport */
   .tabs:not(.rail-tabs) .panel {
@@ -418,61 +378,6 @@ defineExpose({ focus, focusInvalid })
   @keyframes slide-out {
     to {
       visibility: hidden;
-    }
-  }
-
-  /* Vertical rail tabs: crisp directional micro-glide + cross-fade */
-  .rail-tabs .panel[data-state='active'] {
-    animation: rail-tab-in var(--motion-tab) var(--motion-tab-ease) both;
-  }
-  .rail-tabs .panel[data-state='inactive']:not([hidden]) {
-    pointer-events: none;
-    animation: rail-tab-out var(--motion-tab-out) var(--motion-dialog-ease-out) both;
-  }
-  .rail-tabs.rail-compact .panel[data-state='active'] {
-    animation-name: rail-tab-in-x;
-  }
-  .rail-tabs.rail-compact .panel[data-state='inactive']:not([hidden]) {
-    animation-name: rail-tab-out-x;
-  }
-  @keyframes rail-tab-in {
-    from {
-      opacity: 0;
-      transform: translateY(calc(var(--tab-dir, 1) * 10px));
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-  @keyframes rail-tab-out {
-    from {
-      opacity: 1;
-      transform: translateY(0);
-    }
-    to {
-      opacity: 0;
-      transform: translateY(calc(var(--tab-dir, 1) * -8px));
-    }
-  }
-  @keyframes rail-tab-in-x {
-    from {
-      opacity: 0;
-      transform: translateX(calc(var(--tab-dir, 1) * 14px));
-    }
-    to {
-      opacity: 1;
-      transform: translateX(0);
-    }
-  }
-  @keyframes rail-tab-out-x {
-    from {
-      opacity: 1;
-      transform: translateX(0);
-    }
-    to {
-      opacity: 0;
-      transform: translateX(calc(var(--tab-dir, 1) * -10px));
     }
   }
 }
