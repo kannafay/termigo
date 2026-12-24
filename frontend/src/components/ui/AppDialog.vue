@@ -215,10 +215,13 @@ function requestClose(open: boolean) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding: 18px var(--dialog-inset) 4px;
+}
+.dialog.flush .heading {
   padding: 14px var(--dialog-inset);
   background: var(--sidebar);
 }
-.heading.rail-head {
+.dialog.flush .heading.rail-head {
   justify-content: flex-start;
   padding: 14px 16px 10px 0;
   background: linear-gradient(
@@ -227,7 +230,7 @@ function requestClose(open: boolean) {
     var(--panel) var(--dialog-rail-width)
   );
 }
-.heading.rail-head .title {
+.dialog.flush .heading.rail-head .title {
   width: var(--dialog-rail-width);
   flex: none;
   padding-inline: 22px 12px;
