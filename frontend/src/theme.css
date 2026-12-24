@@ -523,6 +523,16 @@ kbd {
   .dialog-panel[data-state='closed'] {
     animation: dialog-panel-out var(--motion-dialog-out) var(--motion-dialog-ease-out) both;
   }
+  :root.theme-switching *,
+  :root.theme-switching *::before,
+  :root.theme-switching *::after {
+    transition: none !important;
+  }
+  :root.theme-switching .segments.ready .slider {
+    transition:
+      transform var(--motion-tab) var(--motion-tab-ease),
+      width var(--motion-tab) var(--motion-tab-ease) !important;
+  }
   @keyframes dialog-veil-in {
     from {
       opacity: 0;

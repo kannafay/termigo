@@ -125,6 +125,56 @@ test('a blocked profile does not prevent switching in the current window', (t) =
   assert.equal(root.dataset.theme, 'light')
 })
 
+test('switching themes suppresses stale CSS transitions until the new theme frame paints', (t) => {
+  const { start, root } = environment(t, 'dark')
+  const frames = new Map()
+  let nextId = 1
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCancel = globalThis.cancelAnimationFrame
+  globalThis.requestAnimationFrame = (cb) => {
+    const id = nextId++
+    frames.set(id, cb)
+    return id
+  }
+  globalThis.cancelAnimationFrame = (id) => {
+    frames.delete(id)
+  }
+  t.after(() => {
+    if (prevRaf === undefined) delete globalThis.requestAnimationFrame
+    else globalThis.requestAnimationFrame = prevRaf
+    if (prevCancel === undefined) delete globalThis.cancelAnimationFrame
+    else globalThis.cancelAnimationFrame = prevCancel
+  })
+
+  const stop = start()
+  assert.equal(root['theme-switching'], undefined)
+
+  themeMode.value = 'light'
+  assert.equal(root.dataset.theme, 'light')
+  assert.equal(root['theme-switching'], true)
+  assert.equal(frames.size, 1)
+
+  const [[firstId, firstCb]] = [...frames.entries()]
+  frames.delete(firstId)
+  firstCb()
+  assert.equal(root['theme-switching'], true)
+  assert.equal(frames.size, 1)
+
+  const [[secondId, secondCb]] = [...frames.entries()]
+  frames.delete(secondId)
+  secondCb()
+  assert.equal(root['theme-switching'], false)
+  assert.equal(frames.size, 0)
+
+  // Stopping mid-switch cancels pending frames and clears the flag.
+  themeMode.value = 'dark'
+  assert.equal(root['theme-switching'], true)
+  assert.equal(frames.size, 1)
+  stop()
+  assert.equal(root['theme-switching'], false)
+  assert.equal(frames.size, 0)
+})
+
 test('expand short CSS colors before passing them to Monaco or xterm', () => {
   for (const [short, full] of [
     [' #fff ', '#ffffff'],

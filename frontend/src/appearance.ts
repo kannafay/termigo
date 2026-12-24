@@ -57,16 +57,41 @@ export function startAppearance() {
   }
   syncSystem()
   refreshTheme()
+  let frame1: number | undefined
+  let frame2: number | undefined
+  const clearSwitch = () => {
+    if (frame1 !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame1)
+    if (frame2 !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame2)
+    frame1 = frame2 = undefined
+    document.documentElement.classList?.toggle('theme-switching', false)
+  }
   const stop = watch(
     activeTheme,
-    (theme) => {
-      document.documentElement.dataset.theme = theme
+    (theme, previous) => {
+      const root = document.documentElement
+      if (previous !== undefined && typeof requestAnimationFrame === 'function') {
+        clearSwitch()
+        root.classList?.toggle('theme-switching', true)
+        root.dataset.theme = theme
+        // Flush styles while transitions are suppressed so every surface switches in the same frame.
+        void root.offsetWidth
+        frame1 = requestAnimationFrame(() => {
+          frame1 = undefined
+          frame2 = requestAnimationFrame(() => {
+            frame2 = undefined
+            root.classList?.toggle('theme-switching', false)
+          })
+        })
+        return
+      }
+      root.dataset.theme = theme
     },
     { immediate: true, flush: 'sync' },
   )
   media.addEventListener('change', syncSystem)
   window.addEventListener('storage', syncWindow)
   return () => {
+    clearSwitch()
     stop()
     media.removeEventListener('change', syncSystem)
     window.removeEventListener('storage', syncWindow)
