@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { FolderCode, ListTree, SquareTerminal } from 'lucide-vue-next'
+import { FolderCode, ListTree, Search, SquareTerminal } from 'lucide-vue-next'
 import { t } from '../i18n.ts'
-import { Sessions, type Directory, type Entry, type Host } from '../desktop'
+import { Sessions, type Directory, type Entry, type Host, type RemoteSearchHit } from '../desktop'
 import type { Project } from '../composables/sftpConnection'
 import { childPath, useDirectory } from '../composables/useDirectory'
 import { useDirectoryActions } from '../composables/useDirectoryActions'
@@ -19,7 +19,10 @@ import ProjectTerminal from './ProjectTerminal.vue'
 import ProjectTree from './ProjectTree.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 import FileChangeDialog from './FileChangeDialog.vue'
+import FileDiffDialog, { type CompareRequest } from './FileDiffDialog.vue'
 import OpenWithDialog from './OpenWithDialog.vue'
+import RemoteArchiveDialog from './RemoteArchiveDialog.vue'
+import RemoteFileSearch from './RemoteFileSearch.vue'
 
 const {
   remote,
@@ -135,6 +138,60 @@ const { edit, external, beginEdit, openWith, changed } = useDirectoryActions(
   () => !!files?.saving.value,
   (name, index) => list.value?.reveal(name, index),
 )
+
+const archiveTarget = shallowRef<{ session: string; dir: string; names: string[] }>()
+const remoteSearchOpen = shallowRef(false)
+const compareRequest = shallowRef<CompareRequest>()
+const extracting = shallowRef(false)
+
+function openCompress(names: string[]) {
+  if (!remote?.id || !current.value || !names.length) return
+  archiveTarget.value = { session: remote.id, dir: current.value.path, names }
+}
+
+async function onCompressed(archive: string) {
+  archiveTarget.value = undefined
+  await refresh()
+  await nextTick()
+  list.value?.reveal(archive, 0)
+}
+
+async function runExtract(entry: Entry) {
+  if (!remote?.id || !current.value || extracting.value) return
+  extracting.value = true
+  try {
+    await Sessions.ExtractRemote(remote.id, current.value.path, entry.name)
+    await refresh()
+  } catch (e) {
+    error.value = e
+  } finally {
+    extracting.value = false
+  }
+}
+
+async function onSearchSelect(hit: RemoteSearchHit) {
+  remoteSearchOpen.value = false
+  if (hit.kind === 'directory') {
+    browse(hit.dir === '/' ? '/' + hit.name : hit.dir + '/' + hit.name)
+    return
+  }
+  await navigate(hit.dir)
+  await nextTick()
+  list.value?.reveal(hit.name, 0)
+}
+
+function openCompare(entry: Entry) {
+  const localPane = transfers.local.value
+  const remotePane = transfers.remote.value
+  if (!localPane || !remotePane || !current.value) return
+  compareRequest.value = {
+    session: remotePane.id,
+    localDir: localPane.path,
+    localName: entry.name,
+    remoteDir: remotePane.path,
+    remoteName: entry.name,
+  }
+}
 
 const canOpenProject = computed(
   () =>
@@ -287,6 +344,16 @@ onMounted(() => {
             <SquareTerminal />
           </button>
         </AppTooltip>
+        <AppTooltip v-if="remote && projectRoot === undefined" :text="t('搜索远程文件')">
+          <button
+            class="icon-btn"
+            :aria-label="t('搜索远程文件')"
+            :disabled="!current || loading || !remote.id"
+            @click="remoteSearchOpen = true"
+          >
+            <Search />
+          </button>
+        </AppTooltip>
         <AppTooltip v-if="remote && projectRoot === undefined" :text="t('在当前目录打开终端')">
           <button
             class="icon-btn"
@@ -352,13 +419,16 @@ onMounted(() => {
             :label="label"
             :loading="loading"
             :remote="!!remote"
-            :blocked="!!error || !!edit || !!files?.saving.value"
+            :blocked="!!error || !!edit || !!files?.saving.value || extracting"
             @open-with="openWith(current?.path, $event)"
             :project-root="projectRoot"
             :can-open-project="!!canOpenProject"
             @project="openProject"
             @open="open"
             @edit="beginEdit"
+            @compress="openCompress"
+            @extract="runExtract"
+            @compare="openCompare"
           />
         </div>
         <ResizeHandle
@@ -394,6 +464,16 @@ onMounted(() => {
     <p v-else-if="loading" class="loading" role="status">{{ t('正在读取…') }}</p>
     <OpenWithDialog :target="external" @close="external = undefined" />
     <FileChangeDialog :edit="edit" @close="edit = undefined" @changed="changed" @refresh="refresh" />
+    <RemoteArchiveDialog :target="archiveTarget" @close="archiveTarget = undefined" @done="onCompressed" />
+    <RemoteFileSearch
+      v-if="remote"
+      :open="remoteSearchOpen"
+      :session="remote.id"
+      :dir="current?.path ?? ''"
+      @close="remoteSearchOpen = false"
+      @select="onSearchSelect"
+    />
+    <FileDiffDialog :request="compareRequest" @close="compareRequest = undefined" />
   </section>
 </template>
 

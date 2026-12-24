@@ -5,6 +5,7 @@ export { Opener, type Program } from '../bindings/github.com/kannafay/termigo/in
 export type {
   Directory,
   Entry,
+  FileDiff,
   Progress,
   TextDocument,
   TextEdit,
@@ -21,6 +22,7 @@ export {
 } from '../bindings/github.com/kannafay/termigo/internal/host'
 export {
   Service as Sessions,
+  type ArchiveRequest,
   type GitBranch,
   type GitCommit,
   type GitFile,
@@ -29,6 +31,7 @@ export {
   type LocalShell,
   type Login,
   type OpenResult,
+  type RemoteSearchHit,
   type ServerMetrics,
 } from '../bindings/github.com/kannafay/termigo/internal/session'
 

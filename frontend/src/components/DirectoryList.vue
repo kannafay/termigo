@@ -9,12 +9,15 @@ import {
   Download,
   ExternalLink,
   File,
+  FileArchive,
   FilePenLine,
   FilePlus2,
   Folder,
   FolderCode,
   FolderOpen,
+  FolderOutput,
   FolderPlus,
+  GitCompareArrows,
   HardDrive,
   Link2,
   LockKeyhole,
@@ -48,6 +51,9 @@ const emit = defineEmits<{
   openWith: [entry: Entry]
   project: [entry?: Entry]
   edit: [action: FileAction, items: Entry[], index: number]
+  compress: [names: string[]]
+  extract: [entry: Entry]
+  compare: [entry: Entry]
 }>()
 const choosing = computed(() => props.projectRoot === '')
 const columns = computed(() => ({
@@ -82,6 +88,14 @@ const selected = computed(() => entries.value.filter((entry) => selection.value.
 const folder = computed(() => {
   const item = selected.value.length === 1 ? selected.value[0] : undefined
   return item?.kind === 'directory' ? item : undefined
+})
+const singleFile = computed(() => {
+  const item = selected.value.length === 1 ? selected.value[0] : undefined
+  return item?.kind === 'file' ? item : undefined
+})
+const isArchive = computed(() => {
+  const name = singleFile.value?.name.toLowerCase() ?? ''
+  return /\.(tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar|zip)$/.test(name)
 })
 const locked = computed(
   () => props.loading || props.blocked || busy.value || props.directory.path === '此电脑',
@@ -125,6 +139,37 @@ const actions = computed(() => {
       disabled: locked.value || selected.value.length !== 1 || !transferable(selected.value[0]!),
       run: () => selected.value[0] && emit('openWith', selected.value[0]),
     },
+    ...(!props.projectRoot && singleFile.value && ready.value
+      ? [
+          {
+            label: t('与对端同名文件对比'),
+            icon: GitCompareArrows,
+            disabled: locked.value,
+            run: () => singleFile.value && emit('compare', singleFile.value),
+          },
+        ]
+      : []),
+    ...(props.remote
+      ? [
+          {
+            label: t('打包压缩…'),
+            icon: FileArchive,
+            separatorBefore: true,
+            disabled: locked.value || !selected.value.length || selected.value.some((item) => !transferable(item)),
+            run: () => emit('compress', selected.value.map((item) => item.name)),
+          },
+          ...(isArchive.value
+            ? [
+                {
+                  label: t('解压到当前目录'),
+                  icon: FolderOutput,
+                  disabled: locked.value,
+                  run: () => singleFile.value && emit('extract', singleFile.value),
+                },
+              ]
+            : []),
+        ]
+      : []),
     { label: t('新建文件'), separatorBefore: true, icon: FilePlus2, ...action('file') },
     { label: t('新建文件夹'), icon: FolderPlus, shortcut: shortcutLabel('newFolder'), ...action('directory') },
     { label: t('重命名'), icon: Pencil, shortcut: shortcutLabel('rename'), separatorBefore: true, ...action('rename') },

@@ -25,6 +25,7 @@ type TransferRequest struct {
 	Name     string `json:"name"`
 	Upload   bool   `json:"upload"`
 	Conflict string `json:"conflict,omitempty"`
+	Resume   bool   `json:"resume,omitempty"`
 	// Opening an external copy must not accidentally download a directory
 	// if the selected file has since been replaced (or vice versa).
 	Kind string `json:"kind,omitempty"`
@@ -32,6 +33,7 @@ type TransferRequest struct {
 
 type TransferResult struct {
 	Bytes      int64  `json:"bytes"`
+	Resumed    int64  `json:"resumed,omitempty"`
 	Name       string `json:"name"`
 	Conflict   bool   `json:"conflict"`
 	CanReplace bool   `json:"canReplace"`
@@ -102,14 +104,23 @@ func Transfer(ctx context.Context, client *sftp.Client, req TransferRequest, met
 	}
 	meter.total.Store(tree.size)
 	meter.ready.Store(true)
+	resumable := req.Resume && !source.IsDir() && tree.size > 0
 	tmp := ".termigo-" + rand.Text() + ".part"
+	if resumable {
+		tmp = resumePartName(req, source)
+	}
 	local := req.Name
 	if req.Upload {
 		remote = path.Join(req.Remote, tmp)
 	} else {
 		local = tmp
 	}
-	err = t.copy(ctx, local, remote, tree)
+	var resumed int64
+	if resumable {
+		resumed, err = t.copyResumableFile(ctx, local, remote, tree.size)
+	} else {
+		err = t.copy(ctx, local, remote, tree)
+	}
 	if err == nil {
 		err = ctx.Err()
 	}
@@ -117,11 +128,27 @@ func Transfer(ctx context.Context, client *sftp.Client, req TransferRequest, met
 		err = t.publish(ctx, req.Remote, tmp, result.Name, tree.size)
 	}
 	if err != nil {
-		t.rollback()
+		// Keep a resumable single-file partial on network/transport failure so a
+		// retry or reconnect can continue from the written offset. Always remove
+		// staging files on explicit user cancellation.
+		if !resumable || errors.Is(err, context.Canceled) {
+			t.rollback()
+		}
 		return TransferResult{}, err
 	}
 	result.Bytes = tree.size
+	result.Resumed = resumed
 	return result, nil
+}
+
+func resumePartName(req TransferRequest, source fs.FileInfo) string {
+	dir := "down"
+	if req.Upload {
+		dir = "up"
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "termigo/resume/1:%s:%s:%s:%s:%d:%d", dir, filepath.Clean(req.Local), path.Clean(req.Remote), req.Name, source.Size(), source.ModTime().Unix())
+	return fmt.Sprintf(".termigo-resume-%x.part", h.Sum(nil)[:8])
 }
 
 func (t *transfer) destination(ctx context.Context, req TransferRequest, directory bool) (TransferResult, fs.FileInfo, error) {

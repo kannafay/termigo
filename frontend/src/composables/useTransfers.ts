@@ -262,6 +262,7 @@ export function useTransfers(api: Transport, active: () => boolean) {
       items.map((item) => ({
         name: item.name,
         upload,
+        resume: true,
         local: upload ? item.local : target,
         remote: upload ? target : path,
       })),

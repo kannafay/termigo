@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -127,4 +128,120 @@ func (t *transfer) copyFile(ctx context.Context, local, remote string, size int6
 		return errors.New("源文件大小已变化，请刷新后重试")
 	}
 	return nil
+}
+
+// copyResumableFile checks for a matching partial staging file and resumes
+// copying from its written offset when valid.
+func (t *transfer) copyResumableFile(ctx context.Context, local, remote string, size int64) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	info, err := t.source(local, remote)
+	if err != nil {
+		return 0, err
+	}
+	if info.IsDir() || info.Size() != size {
+		return 0, errors.New("源文件已变化，请刷新后重试")
+	}
+
+	var offset int64
+	if t.upload {
+		if existing, e := t.remote.Lstat(remote); e == nil {
+			if existing.Mode().IsRegular() && existing.Size() > 0 && existing.Size() <= size {
+				offset = existing.Size()
+			} else {
+				_ = t.remote.Remove(remote)
+			}
+		}
+	} else {
+		if existing, e := t.local.Lstat(local); e == nil {
+			if existing.Mode().IsRegular() && existing.Size() > 0 && existing.Size() <= size {
+				offset = existing.Size()
+			} else {
+				_ = t.local.Remove(local)
+			}
+		}
+	}
+
+	if offset == 0 {
+		if err := t.copyFile(ctx, local, remote, size); err != nil {
+			return 0, fmt.Errorf("传输「%s」失败，%w", path.Base(remote), err)
+		}
+		return 0, nil
+	}
+
+	t.meter.bytes.Store(offset)
+	if t.upload {
+		t.created = append(t.created, stagedEntry{remote, false})
+	} else {
+		t.created = append(t.created, stagedEntry{local, false})
+	}
+	if offset == size {
+		return offset, nil
+	}
+
+	var written int64
+	var copyErr, closeErr error
+	if t.upload {
+		src, e := t.local.Open(local)
+		if e != nil {
+			return offset, e
+		}
+		defer func() { _ = src.Close() }()
+		if _, e := src.Seek(offset, io.SeekStart); e != nil {
+			return offset, e
+		}
+		dst, e := t.remote.OpenFile(remote, os.O_WRONLY)
+		if e != nil {
+			return offset, e
+		}
+		if _, e := dst.Seek(offset, io.SeekStart); e != nil {
+			_ = dst.Close()
+			return offset, e
+		}
+		written, copyErr = io.Copy(dst, readerFunc(func(p []byte) (int, error) {
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
+			t.activity()
+			count, e := src.Read(p)
+			t.meter.bytes.Add(int64(count))
+			return count, e
+		}))
+		closeErr = dst.Close()
+	} else {
+		src, e := t.remote.Open(remote)
+		if e != nil {
+			return offset, e
+		}
+		defer func() { _ = src.Close() }()
+		if _, e := src.Seek(offset, io.SeekStart); e != nil {
+			return offset, e
+		}
+		dst, e := t.local.OpenFile(local, os.O_WRONLY, 0600)
+		if e != nil {
+			return offset, e
+		}
+		if _, e := dst.Seek(offset, io.SeekStart); e != nil {
+			_ = dst.Close()
+			return offset, e
+		}
+		written, copyErr = io.Copy(writerFunc(func(p []byte) (int, error) {
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
+			t.activity()
+			count, e := dst.Write(p)
+			t.meter.bytes.Add(int64(count))
+			return count, e
+		}), src)
+		closeErr = dst.Close()
+	}
+	if copyErr != nil || closeErr != nil {
+		return offset, errors.Join(copyErr, closeErr)
+	}
+	if offset+written != size {
+		return offset, errors.New("源文件大小已变化，请刷新后重试")
+	}
+	return offset, nil
 }
