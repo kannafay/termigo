@@ -227,7 +227,6 @@ function release(event: PointerEvent) {
   gap: var(--segment-gap);
   padding: 3px;
   background: var(--segment-track);
-  border: 1px solid var(--separator);
   border-radius: 9px;
   touch-action: pan-y;
 }
@@ -293,6 +292,9 @@ function release(event: PointerEvent) {
   }
 }
 @media (forced-colors: active) {
+  .segments {
+    border: 1px solid CanvasText;
+  }
   .slider {
     border: 2px solid Highlight;
   }
