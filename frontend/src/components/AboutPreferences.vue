@@ -67,7 +67,7 @@ const status = computed(() => {
         </button>
       </div>
     </div>
-    <CrashLogs v-if="logs" @close="logs = false" />
+    <CrashLogs :open="logs" @close="logs = false" />
   </section>
 </template>
 

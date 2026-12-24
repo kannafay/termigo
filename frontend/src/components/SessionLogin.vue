@@ -7,19 +7,24 @@ import type { Host, Login, OpenResult } from '../desktop'
 import AppDialog from './ui/AppDialog.vue'
 import VaultDialog from './VaultDialog.vue'
 
-const props = defineProps<{ host: Host; prompt: OpenResult }>()
+const props = withDefaults(defineProps<{ open?: boolean; host: Host; prompt?: OpenResult }>(), { open: true })
 const emit = defineEmits<{ submit: [reply: Login]; close: [] }>()
 const password = useTemplateRef('password')
 const missing = shallowRef(false)
 const errorId = useId()
-const firstJump = computed(() => props.prompt.jumps?.[0] ?? props.prompt.jump)
-const activeJump = computed(() => props.prompt.jumps?.[props.prompt.jumpIndex ?? 0] ?? props.prompt.jump)
-const hopCount = computed(() => props.prompt.jumps?.length ?? (props.prompt.jump ? 1 : 0))
-const hopNumber = computed(() => (props.prompt.jumpIndex ?? 0) + 1)
+const visible = computed(() => props.open && !!props.prompt)
+// Preserve the previous prompt while the dialog fades out so copy does not vanish mid-exit.
+const current = computed<OpenResult | undefined>((prev) => props.prompt ?? prev)
+const firstJump = computed(() => current.value?.jumps?.[0] ?? current.value?.jump)
+const activeJump = computed(() => current.value?.jumps?.[current.value?.jumpIndex ?? 0] ?? current.value?.jump)
+const hopCount = computed(() => current.value?.jumps?.length ?? (current.value?.jump ? 1 : 0))
+const hopNumber = computed(() => (current.value?.jumpIndex ?? 0) + 1)
 const proxy = computed(() => (firstJump.value ?? props.host).proxy)
-const jumpLogin = computed(() => props.prompt.step === 'jump')
-const fileLogin = computed(() => props.prompt.step === 'sftp')
-const trustJump = computed(() => props.prompt.step === 'trustJump')
+const jumpLogin = computed(() => current.value?.step === 'jump')
+const fileLogin = computed(() => current.value?.step === 'sftp')
+const trustJump = computed(() => current.value?.step === 'trustJump')
+const passwordStep = computed(() => current.value?.step === 'proxy' || jumpLogin.value || fileLogin.value)
+const trustStep = computed(() => !passwordStep.value && current.value?.step !== 'unlock' && !!current.value?.fingerprint)
 const secretLabel = computed(() => {
   if (fileLogin.value) return props.host.auth === 'key' ? t('私钥口令') : t('SSH 密码')
   if (jumpLogin.value) return activeJump.value?.auth === 'key' ? t('私钥口令') : t('跳板机密码')
@@ -36,14 +41,15 @@ const trustTitle = computed(() => {
   return hopCount.value > 1 ? t('确认跳板机指纹（{0}/{1}）', hopNumber.value, hopCount.value) : t('确认跳板机指纹')
 })
 const endpoint = computed(() => {
-  if (props.prompt.step === 'proxy' && proxy.value)
+  if (current.value?.step === 'proxy' && proxy.value)
     return proxy.value.type.toUpperCase() + ' · ' + formatTarget(proxy.value)
   return formatTarget((trustJump.value || jumpLogin.value) && activeJump.value ? activeJump.value : props.host)
 })
 
 watch(
-  () => props.prompt,
-  async () => {
+  [() => props.open, () => props.prompt],
+  async ([isOpen, nextPrompt]) => {
+    if (!isOpen || !nextPrompt) return
     missing.value = false
     if (password.value) {
       password.value.value = ''
@@ -70,18 +76,20 @@ function submitPassword() {
   emit('submit', { proxyPassword: secret })
 }
 function confirm() {
-  if (!trustJump.value) return emit('submit', { confirmed: props.prompt.fingerprint })
+  const fp = current.value?.fingerprint
+  if (!fp) return
+  if (!trustJump.value) return emit('submit', { confirmed: fp })
   const hopId = activeJump.value?.id
-  if (hopId) return emit('submit', { jumpConfirms: { [hopId]: props.prompt.fingerprint } })
-  emit('submit', { jumpConfirmed: props.prompt.fingerprint })
+  if (hopId) return emit('submit', { jumpConfirms: { [hopId]: fp } })
+  emit('submit', { jumpConfirmed: fp })
 }
 </script>
 
 <template>
-  <VaultDialog v-if="prompt.step === 'unlock'" @unlocked="emit('submit', {})" @close="emit('close')" />
+  <VaultDialog :open="visible && current?.step === 'unlock'" @unlocked="emit('submit', {})" @close="emit('close')" />
   <AppDialog
-    v-else-if="prompt.step === 'proxy' || jumpLogin || fileLogin"
-    open
+    :open="visible && passwordStep"
+    :width="440"
     :icon="fileLogin ? FolderOpen : Network"
     :title="dialogTitle"
     :description="endpoint"
@@ -110,24 +118,29 @@ function confirm() {
     </form>
   </AppDialog>
   <AppDialog
-    v-else-if="prompt.fingerprint"
-    open
+    :open="visible && trustStep"
+    :width="460"
     :icon="Fingerprint"
     :title="trustTitle"
     :description="t('首次连接 {0}，请先核对指纹。', endpoint)"
     @close="emit('close')"
   >
-    <code class="fingerprint">{{ prompt.fingerprint }}</code>
+    <code class="fingerprint">{{ current?.fingerprint }}</code>
     <div class="actions">
       <button class="button" data-autofocus @click="emit('close')">{{ t('取消') }}</button>
       <button class="button primary" @click="confirm">{{ t('信任并连接') }}</button>
     </div>
   </AppDialog>
 </template>
+
 <style scoped>
 .fingerprint {
   display: block;
-  font: 13px/1.5 var(--mono);
+  padding: 10px 12px;
+  border-radius: var(--control-radius);
+  border: 1px solid var(--separator);
+  background: var(--segment-track);
+  font: 12.5px/1.6 var(--mono);
   color: var(--ink);
   overflow-wrap: anywhere;
   user-select: text;

@@ -37,7 +37,7 @@ const checked = defineModel<boolean>({ required: true })
   box-shadow: 0 1px 2px #00000038;
 }
 .switch[aria-checked='true']::before {
-  background: var(--accent);
+  background: var(--accent-fill);
   box-shadow: none;
 }
 .switch[aria-checked='true'] .thumb {
@@ -48,7 +48,7 @@ const checked = defineModel<boolean>({ required: true })
   background: color-mix(in srgb, var(--button-hover) 75%, var(--muted));
 }
 .switch[aria-checked='true']:enabled:hover::before {
-  background: var(--accent-hover);
+  background: var(--accent-fill-hover);
 }
 .switch:focus-visible {
   outline-offset: 1px;

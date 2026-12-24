@@ -14,6 +14,7 @@ import {
 } from 'reka-ui'
 import AppTooltip from './AppTooltip.vue'
 import ScrollArea from './ScrollArea.vue'
+import { useOverlayZIndex } from './dialogLayer'
 
 const props = defineProps<{
   label: string
@@ -27,6 +28,7 @@ const props = defineProps<{
 const value = defineModel<string>({ required: true })
 const id = useId()
 const open = shallowRef(false)
+const overlayZ = useOverlayZIndex(5)
 const draft = computed(() => value.value.trim())
 const custom = computed(() => draft.value !== '' && !props.items.includes(draft.value))
 // Keep free text separate from the selected option. Enter should accept an
@@ -70,6 +72,7 @@ const selected = computed(() => (custom.value ? '' : draft.value || null))
           :collision-padding="10"
           hide-when-detached
           class="popup popup-surface combo-menu"
+          :style="{ zIndex: overlayZ }"
           aria-live="off"
           :aria-label="label"
           :inert="!open"

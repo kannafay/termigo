@@ -36,7 +36,9 @@
   --ink: #ecedf5;
   --accent: #b79aff;
   --accent-hover: #c9b9ff;
-  --accent-ink: #221638;
+  --accent-fill: #7656e4;
+  --accent-fill-hover: #8668ef;
+  --accent-ink: #ffffff;
   --accent-soft: #b79aff1a;
   --muted: #a3a6b8;
   --label: #c3c5d8;
@@ -91,6 +93,12 @@
   --settle: cubic-bezier(0.22, 0.82, 0.32, 1.18);
   --rail-motion: --rail-fold 250ms var(--ease);
   --focus-ease: cubic-bezier(0.2, 0.75, 0.3, 1);
+  --motion-dialog-in: 210ms;
+  --motion-dialog-out: 150ms;
+  --motion-dialog-ease-in: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-dialog-ease-out: cubic-bezier(0.4, 0, 1, 1);
+  --motion-veil-in: 180ms;
+  --motion-veil-out: 140ms;
   font: 415 14px/1.5 var(--font);
   color: var(--ink);
   background: var(--canvas);
@@ -108,6 +116,8 @@
   --ink: #202234;
   --accent: #6841c5;
   --accent-hover: #5630af;
+  --accent-fill: var(--accent);
+  --accent-fill-hover: var(--accent-hover);
   --accent-ink: #ffffff;
   --accent-soft: #7041d315;
   --muted: #5e637a;
@@ -288,12 +298,12 @@ kbd {
   background: var(--button-hover);
 }
 :where(button).button.primary {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-ink);
   font-weight: 550;
 }
 :where(button).button.primary:enabled:hover {
-  background: var(--accent-hover);
+  background: var(--accent-fill-hover);
 }
 :where(button).button:focus-visible {
   outline-offset: 2px;
@@ -412,10 +422,14 @@ kbd {
   }
 }
 /* Portalled menus and dialogs can cover the native title bar. */
-.popup {
+.popup,
+.dialog-veil,
+.dialog-panel {
   app-region: no-drag;
 }
-.popup[data-state='closed'] {
+.popup[data-state='closed'],
+.dialog-veil[data-state='closed'],
+.dialog-panel[data-state='closed'] {
   pointer-events: none !important;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -485,6 +499,59 @@ kbd {
   @keyframes dismiss {
     to {
       visibility: hidden;
+    }
+  }
+  .dialog-veil[data-state='open'] {
+    animation: dialog-veil-in var(--motion-veil-in) var(--motion-dialog-ease-in) both;
+  }
+  .dialog-veil[data-state='closed'] {
+    animation: dialog-veil-out var(--motion-veil-out) var(--motion-dialog-ease-out) both;
+  }
+  .dialog-panel {
+    transition:
+      scale var(--motion-dialog-in) var(--motion-dialog-ease-in),
+      filter var(--motion-dialog-in) var(--motion-dialog-ease-in);
+  }
+  .dialog-panel[data-state='open'] {
+    animation: dialog-panel-in var(--motion-dialog-in) var(--motion-dialog-ease-in) both;
+  }
+  .dialog-panel[data-state='closed'] {
+    animation: dialog-panel-out var(--motion-dialog-out) var(--motion-dialog-ease-out) both;
+  }
+  @keyframes dialog-veil-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes dialog-veil-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes dialog-panel-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.968);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  @keyframes dialog-panel-out {
+    from {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: translateY(6px) scale(0.974);
     }
   }
 }

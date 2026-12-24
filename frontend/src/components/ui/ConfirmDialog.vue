@@ -21,6 +21,7 @@ defineEmits<{ close: []; confirm: [] }>()
 <template>
   <AppDialog
     :open="open"
+    :width="440"
     :title="title"
     :icon="icon ?? CircleAlert"
     :description="description"

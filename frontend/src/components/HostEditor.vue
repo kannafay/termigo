@@ -243,7 +243,7 @@ async function submit() {
       </div>
     </fieldset>
   </form>
-  <VaultDialog v-if="vault" :create="vault.create" @close="cancelVault" @unlocked="resumeSave" />
+  <VaultDialog :open="!!vault" :create="vault?.create" @close="cancelVault" @unlocked="resumeSave" />
 </template>
 
 <style scoped>

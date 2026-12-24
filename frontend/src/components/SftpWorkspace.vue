@@ -33,6 +33,7 @@ const transfers = useTransfers(Sessions, () => props.active && !props.project)
 provide(transferKey, transfers)
 watch(transfers.pending, (count) => emit('transfers', count), { flush: 'sync' })
 const { prompt, answer } = transfers
+const promptView = computed<typeof prompt.value>((prev) => prompt.value ?? prev)
 const surface = useTemplateRef('surface')
 const local = useTemplateRef('local')
 const remote = useTemplateRef('remote')
@@ -127,19 +128,20 @@ onBeforeUnmount(() => observer.disconnect())
   <AppDialog
     v-if="!project"
     :open="active && !!prompt"
-    :title="prompt?.title ?? ''"
-    :description="prompt?.description"
-    :icon="prompt?.external ? Upload : Files"
+    :width="460"
+    :title="promptView?.title ?? ''"
+    :description="promptView?.description"
+    :icon="promptView?.external ? Upload : Files"
     @close="answer('cancel')"
   >
     <div class="actions">
-      <template v-if="prompt?.external">
+      <template v-if="promptView?.external">
         <button class="button" data-autofocus @click="answer('cancel')">{{ t('取消') }}</button>
         <button class="button primary" @click="answer('upload')">{{ t('上传') }}</button>
       </template>
       <template v-else>
         <button class="button" data-autofocus @click="answer('skip')">{{ t('跳过') }}</button>
-        <button v-if="prompt?.canReplace" class="button delete" @click="answer('replace')">{{ t('替换') }}</button>
+        <button v-if="promptView?.canReplace" class="button delete" @click="answer('replace')">{{ t('替换') }}</button>
         <button class="button primary" @click="answer('keep')">{{ t('保留两者') }}</button>
       </template>
     </div>

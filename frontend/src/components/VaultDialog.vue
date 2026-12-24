@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { shallowRef, useId, useTemplateRef } from 'vue'
+import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { LockKeyhole } from 'lucide-vue-next'
 import { Hosts, message } from '../desktop'
 import AppDialog from './ui/AppDialog.vue'
 
-const props = defineProps<{ create?: boolean }>()
+const props = withDefaults(defineProps<{ open?: boolean; create?: boolean }>(), { open: true })
 const emit = defineEmits<{ unlocked: []; close: [] }>()
 const password = useTemplateRef('password')
 const repeat = useTemplateRef('repeat')
@@ -13,6 +13,19 @@ const busy = shallowRef(false)
 const error = shallowRef('')
 const errorId = useId()
 const mismatch = shallowRef(false)
+// Keep the mode stable during the exit animation so title and fields do not flicker while closing.
+const creating = computed<boolean>((prev) => (props.open ? !!props.create : prev ?? !!props.create))
+
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) return
+    error.value = ''
+    mismatch.value = false
+    if (password.value) password.value.value = ''
+    if (repeat.value) repeat.value.value = ''
+  },
+)
 
 async function submit() {
   if (busy.value || !password.value) return
@@ -22,7 +35,7 @@ async function submit() {
     password.value.focus()
     return
   }
-  if (props.create && repeat.value?.value !== password.value.value) {
+  if (creating.value && repeat.value?.value !== password.value.value) {
     mismatch.value = true
     error.value = repeat.value?.value ? t('两次输入的主密码不一致') : t('请再次输入主密码')
     repeat.value?.select()
@@ -31,7 +44,7 @@ async function submit() {
   busy.value = true
   error.value = ''
   try {
-    await Hosts.UnlockVault(password.value.value, !!props.create)
+    await Hosts.UnlockVault(password.value.value, creating.value)
     emit('unlocked')
   } catch (e) {
     error.value = message(e)
@@ -44,10 +57,11 @@ async function submit() {
 
 <template>
   <AppDialog
-    open
-    :title="create ? t('设置主密码') : t('解锁凭据库')"
+    :open="open"
+    :width="440"
+    :title="creating ? t('设置主密码') : t('解锁凭据库')"
     :icon="LockKeyhole"
-    :description="create ? t('换电脑时也需要这个主密码。忘记后无法恢复已保存的凭据。') : undefined"
+    :description="creating ? t('换电脑时也需要这个主密码。忘记后无法恢复已保存的凭据。') : undefined"
     :busy="busy"
     @close="emit('close')"
   >
@@ -60,14 +74,14 @@ async function submit() {
           autocomplete="new-password"
           data-autofocus
           required
-          :placeholder="create ? t('至少 8 个字符') : t('输入主密码')"
+          :placeholder="creating ? t('至少 8 个字符') : t('输入主密码')"
           :aria-invalid="!!error && !mismatch"
           :aria-describedby="error && !mismatch ? errorId : undefined"
           :readonly="busy"
           @input="error = ''"
         />
       </label>
-      <label v-if="create">
+      <label v-if="creating">
         {{ t('确认主密码') }}
         <input
           ref="repeat"
@@ -85,7 +99,7 @@ async function submit() {
       <div class="actions">
         <button type="button" class="button" :disabled="busy" @click="emit('close')">{{ t('取消') }}</button>
         <button class="button primary" type="submit" :disabled="busy">
-          {{ busy ? t('处理中…') : create ? t('设置主密码') : t('解锁') }}
+          {{ busy ? t('处理中…') : creating ? t('设置主密码') : t('解锁') }}
         </button>
       </div>
     </form>

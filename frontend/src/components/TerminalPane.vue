@@ -629,7 +629,8 @@ onUnmounted(() => terminal?.dispose())
       </AppTooltip>
     </div>
     <SessionLogin
-      v-if="active && focused && host && prompt"
+      v-if="host"
+      :open="active && focused && !!prompt"
       :host="host"
       :prompt="prompt"
       @submit="resume"

@@ -25,9 +25,9 @@ const diff = shallowRef<FileDiff>()
 watch(
   () => props.request,
   async (req) => {
+    if (!req) return
     diff.value = undefined
     error.value = ''
-    if (!req) return
     loading.value = true
     try {
       const result = await Sessions.CompareFiles(

@@ -84,11 +84,10 @@ async function submit() {
 
 <template>
   <ConfirmDialog
-    v-if="deleting && target"
-    :open="!!edit"
+    :open="!!edit && edit.action === 'delete'"
     :title="t('确认删除')"
     :icon="Trash2"
-    :description="deleteDescription(target)"
+    :description="target && target.action === 'delete' ? deleteDescription(target) : ''"
     :confirm-label="t('删除')"
     :error="error"
     :busy="busy"
@@ -96,8 +95,8 @@ async function submit() {
     @confirm="submit"
   />
   <AppDialog
-    v-else
-    :open="!!edit"
+    :open="!!edit && edit.action !== 'delete'"
+    :width="changingMode ? 480 : 440"
     :title="heading.title"
     :icon="heading.icon"
     :busy="busy"

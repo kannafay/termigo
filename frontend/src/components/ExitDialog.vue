@@ -7,13 +7,16 @@ import ConfirmDialog from './ui/ConfirmDialog.vue'
 
 const { exit, version } = defineProps<{ exit: ReturnType<typeof useExitProtection>; version: string }>()
 const { pending, impact, description, confirm } = exit
+// Keep title, icon, and description stable while the dialog plays its leave animation.
+const kind = computed<typeof pending.value>((prev) => pending.value ?? prev)
+const detail = computed<string>((prev) => (pending.value ? description.value : prev ?? description.value))
 const exitTitle = computed(() => {
-  if (pending.value === 'update') return t('更新到 v{0}？', version)
-  return pending.value === 'quit' ? t('退出 Termigo') : t('重启 Termigo')
+  if (kind.value === 'update') return t('更新到 v{0}？', version)
+  return kind.value === 'quit' ? t('退出 Termigo') : t('重启 Termigo')
 })
 const exitLabel = computed(() => {
-  if (pending.value === 'update') return t('重启并更新')
-  return pending.value === 'quit' ? t('退出') : t('重启')
+  if (kind.value === 'update') return t('重启并更新')
+  return kind.value === 'quit' ? t('退出') : t('重启')
 })
 </script>
 
@@ -21,11 +24,11 @@ const exitLabel = computed(() => {
   <ConfirmDialog
     :open="!!pending"
     :title="exitTitle"
-    :icon="pending === 'quit' ? Power : RotateCw"
-    :description="description"
+    :icon="kind === 'quit' ? Power : RotateCw"
+    :description="detail"
     :confirm-label="exitLabel"
     :confirm-disabled="impact.blocked"
-    :primary="pending === 'update' && !impact.needsConfirmation"
+    :primary="kind === 'update' && !impact.needsConfirmation"
     @confirm="confirm"
     @close="pending = undefined"
   />

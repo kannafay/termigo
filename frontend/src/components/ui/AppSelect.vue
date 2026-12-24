@@ -13,6 +13,7 @@ import {
   SelectViewport,
 } from 'reka-ui'
 import ScrollArea from './ScrollArea.vue'
+import { useOverlayZIndex } from './dialogLayer'
 
 export type SelectOption = {
   value: string
@@ -29,6 +30,7 @@ const props = defineProps<{
 }>()
 const value = defineModel<string>({ required: true })
 const id = useId()
+const overlayZ = useOverlayZIndex(5)
 const selectedIcon = computed(
   () => props.items.find((item) => item.value === value.value)?.icon ?? props.icon,
 )
@@ -49,6 +51,7 @@ const selectedIcon = computed(
           :side-offset="6"
           :collision-padding="10"
           class="popup popup-surface select-menu"
+          :style="{ zIndex: overlayZ }"
         >
           <ScrollArea class="menu-scroll" padding="var(--menu-padding)">
             <SelectViewport>

@@ -45,7 +45,9 @@ const focusEditor = useEditorFocus(page, input)
 const hasDocument = computed(() => tabs.value.some((tab) => !!tab.source.value))
 const ids = computed(() => tabs.value.map((tab) => tab.id))
 const { confirm, request, discard } = useEditorActions(close)
+const confirmView = computed<typeof confirm.value>((prev) => confirm.value ?? prev)
 const pending = computed(() => confirm.value?.file)
+const pendingView = computed(() => confirmView.value?.file)
 const ready = computed(() => (file.value?.source.value ? file.value : undefined))
 const notice = computed(() => file.value?.notice.value)
 
@@ -185,29 +187,30 @@ defineExpose({ shortcut, focus, replace })
     </div>
     <AppDialog
       :open="!!confirm"
-      :title="confirm?.action === 'reload' ? t('重新加载文件？') : t('保存修改？')"
+      :width="440"
+      :title="confirmView?.action === 'reload' ? t('重新加载文件？') : t('保存修改？')"
       :description="
-        confirm?.action === 'reload'
-          ? t('远程版本将替换「{0}」的草稿。', pending?.name)
-          : t('「{0}」有未保存的修改。', pending?.fullPath)
+        confirmView?.action === 'reload'
+          ? t('远程版本将替换「{0}」的草稿。', pendingView?.name)
+          : t('「{0}」有未保存的修改。', pendingView?.fullPath)
       "
-      :busy="pending?.saving.value"
+      :busy="pendingView?.saving.value"
       @close="confirm = undefined"
     >
       <div class="actions">
-        <button class="button" data-autofocus :disabled="pending?.saving.value" @click="confirm = undefined">
+        <button class="button" data-autofocus :disabled="pendingView?.saving.value" @click="confirm = undefined">
           {{ t('取消') }}
         </button>
-        <button class="button delete" :disabled="pending?.saving.value" @click="discard">
-          {{ confirm?.action === 'reload' ? t('放弃并重新加载') : t('放弃修改') }}
+        <button class="button delete" :disabled="pendingView?.saving.value" @click="discard">
+          {{ confirmView?.action === 'reload' ? t('放弃并重新加载') : t('放弃修改') }}
         </button>
         <button
-          v-if="confirm?.action === 'close' && pending?.connected.value && !pending.source.value?.readOnly"
+          v-if="confirmView?.action === 'close' && pendingView?.connected.value && !pendingView.source.value?.readOnly"
           class="button primary"
-          :disabled="!pending.canSave.value"
+          :disabled="!pendingView.canSave.value"
           @click="saveAndClose"
         >
-          {{ pending.saving.value ? t('保存中…') : t('保存并关闭') }}
+          {{ pendingView.saving.value ? t('保存中…') : t('保存并关闭') }}
         </button>
       </div>
     </AppDialog>

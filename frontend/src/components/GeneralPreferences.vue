@@ -127,7 +127,7 @@ async function copyPath(path: string) {
 
     <p v-if="error" class="warning" role="alert">{{ error }}</p>
   </div>
-  <VaultDialog v-if="unlock" :create="vault === 'new'" @unlocked="unlocked" @close="unlock = false" />
+  <VaultDialog :open="unlock" :create="vault === 'new'" @unlocked="unlocked" @close="unlock = false" />
 </template>
 
 <style scoped>

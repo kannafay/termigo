@@ -30,7 +30,7 @@ const props = defineProps<{
 defineSlots<{ default?(): unknown; actions?(): unknown }>()
 const emit = defineEmits<{ close: [] }>()
 const body = useTemplateRef('body')
-useDialogLayer(() => props.open)
+const { depth, covered } = useDialogLayer(() => props.open)
 
 // Restore focus when the layer becomes inert, even if it reopens before unmount.
 watch(
@@ -80,11 +80,14 @@ function requestClose(open: boolean) {
 <template>
   <DialogRoot :open="open" @update:open="requestClose">
     <DialogPortal>
-      <DialogOverlay class="veil popup" />
+      <DialogOverlay class="veil dialog-veil" :style="{ '--dialog-depth': depth }" />
       <DialogContent
-        class="dialog popup popup-surface"
-        :class="{ wide, flush }"
-        :style="width ? { '--dialog-width': width + 'px' } : undefined"
+        class="dialog dialog-panel popup-surface"
+        :class="{ wide, flush, covered }"
+        :style="{
+          '--dialog-depth': depth,
+          ...(width ? { '--dialog-width': width + 'px' } : {}),
+        }"
         v-bind="description ? {} : { 'aria-describedby': undefined }"
         :aria-busy="busy"
         :inert="!open"
@@ -135,11 +138,11 @@ function requestClose(open: boolean) {
   position: fixed;
   inset: var(--titlebar-height) 0 0;
   background: var(--overlay);
-  z-index: 10;
+  z-index: calc(20 + var(--dialog-depth, 0) * 10);
 }
 .dialog {
   position: fixed;
-  z-index: 11;
+  z-index: calc(21 + var(--dialog-depth, 0) * 10);
   top: 50%;
   left: 50%;
   /* Keep normal dialogs centered. Only shift down if the title bar would be covered. */
@@ -153,10 +156,13 @@ function requestClose(open: boolean) {
   border-radius: 14px;
   background: var(--panel);
   box-shadow: var(--dialog-shadow);
-  --popup-scale: 0.975;
   --dialog-inset: 24px;
   --field-gap: 16px;
   --label-gap: 6px;
+}
+.dialog.covered {
+  scale: 0.985;
+  filter: brightness(0.92);
 }
 .dialog.wide {
   width: min(940px, 92vw);
@@ -176,6 +182,11 @@ function requestClose(open: boolean) {
 .dialog-actions {
   flex: none;
   margin: 0 var(--dialog-inset) var(--dialog-inset);
+}
+.dialog.flush .dialog-actions {
+  margin: 0;
+  padding: 14px var(--dialog-inset);
+  background: color-mix(in srgb, var(--sidebar) 46%, transparent);
 }
 .heading {
   display: flex;

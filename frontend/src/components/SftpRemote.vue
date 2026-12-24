@@ -122,7 +122,7 @@ onBeforeUnmount(connection.detach)
       </div>
     </div>
   </ScrollArea>
-  <SessionLogin v-if="active && prompt" :host="host" :prompt="prompt" @submit="connect" @close="cancel" />
+  <SessionLogin :open="active && !!prompt" :host="host" :prompt="prompt" @submit="connect" @close="cancel" />
   <RemoteTextEditor
     v-if="!project?.root"
     :target="editor"

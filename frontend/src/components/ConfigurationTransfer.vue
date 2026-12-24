@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t, type Message } from '../i18n.ts'
 import { fail, useErrorMessage } from '../errors'
-import { shallowRef, useTemplateRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { Download, FileDown, FileJson, LockKeyhole, ShieldCheck, Upload } from 'lucide-vue-next'
 import { Config, Hosts, type Host } from '../desktop'
 import {
@@ -34,6 +34,8 @@ const pending = shallowRef<{
   data: Backup
   result: Awaited<ReturnType<typeof Hosts.ImportHosts>>
 }>()
+// Preserve displayed content while secondary dialogs play their exit animation.
+const pendingView = computed<typeof pending.value>((prev) => pending.value ?? prev)
 
 // Encrypted export dialog state
 const exportDialog = shallowRef(false)
@@ -43,6 +45,7 @@ const exportError = useErrorMessage()
 
 // Encrypted import dialog state
 const decryptPrompt = shallowRef<{ name: string; raw: string }>()
+const decryptPromptView = computed<typeof decryptPrompt.value>((prev) => decryptPrompt.value ?? prev)
 const decryptPass = shallowRef('')
 const decryptError = useErrorMessage()
 const encryptedPending = shallowRef<{
@@ -52,6 +55,7 @@ const encryptedPending = shallowRef<{
   bundle: ClientBundle
   result: Awaited<ReturnType<typeof Hosts.PreviewEncryptedBackup>>
 }>()
+const encryptedPendingView = computed<typeof encryptedPending.value>((prev) => encryptedPending.value ?? prev)
 
 async function run(work: () => Promise<void>, targetError = error) {
   if (busy.value) return
@@ -289,6 +293,7 @@ function cancel() {
 
   <AppDialog
     :open="exportDialog"
+    :width="440"
     :title="t('加密导出配置')"
     :icon="ShieldCheck"
     :busy="busy"
@@ -328,8 +333,9 @@ function cancel() {
 
   <AppDialog
     :open="!!decryptPrompt"
+    :width="440"
     :title="t('解密加密备份')"
-    :description="decryptPrompt?.name"
+    :description="decryptPromptView?.name"
     :icon="LockKeyhole"
     :busy="busy"
     :error="decryptError"
@@ -358,16 +364,17 @@ function cancel() {
 
   <AppDialog
     :open="!!pending"
+    :width="460"
     :title="t('导入配置')"
     :icon="FileJson"
     :busy="busy"
     :error="error"
     @close="cancel"
   >
-    <div v-if="pending" class="summary">
-      <bdi>{{ pending.name }}</bdi>
-      <p>{{ t('新增 {0} 台主机，跳过 {1} 台重复主机。', pending.result.added, pending.result.skipped) }}</p>
-      <p v-if="pending.result.keys" class="warning">{{ t('{0} 台主机将改用密码认证，请重新选择私钥。', pending.result.keys) }}</p>
+    <div v-if="pendingView" class="summary">
+      <bdi>{{ pendingView.name }}</bdi>
+      <p>{{ t('新增 {0} 台主机，跳过 {1} 台重复主机。', pendingView.result.added, pendingView.result.skipped) }}</p>
+      <p v-if="pendingView.result.keys" class="warning">{{ t('{0} 台主机将改用密码认证，请重新选择私钥。', pendingView.result.keys) }}</p>
       <AppCheckbox v-model="restore" :disabled="busy">{{ t('覆盖本机偏好设置') }}</AppCheckbox>
     </div>
     <template #actions>
@@ -378,29 +385,30 @@ function cancel() {
 
   <AppDialog
     :open="!!encryptedPending"
+    :width="460"
     :title="t('导入加密配置')"
     :icon="ShieldCheck"
     :busy="busy"
     :error="error"
     @close="cancel"
   >
-    <div v-if="encryptedPending" class="summary">
-      <bdi>{{ encryptedPending.name }}</bdi>
+    <div v-if="encryptedPendingView" class="summary">
+      <bdi>{{ encryptedPendingView.name }}</bdi>
       <p>
         {{
           t(
             '新增 {0} 台主机（含 {1} 项凭据），跳过 {2} 台重复主机。',
-            encryptedPending.result.added,
-            encryptedPending.result.secrets,
-            encryptedPending.result.skipped,
+            encryptedPendingView.result.added,
+            encryptedPendingView.result.secrets,
+            encryptedPendingView.result.skipped,
           )
         }}
       </p>
-      <p v-if="encryptedPending.result.keys" class="warning">
-        {{ t('{0} 台主机将改用密码认证，请重新选择私钥。', encryptedPending.result.keys) }}
+      <p v-if="encryptedPendingView.result.keys" class="warning">
+        {{ t('{0} 台主机将改用密码认证，请重新选择私钥。', encryptedPendingView.result.keys) }}
       </p>
-      <AppCheckbox v-if="encryptedPending.bundle.snippets.length" v-model="restoreSnippets" :disabled="busy">
-        {{ t('合并 {0} 条命令片段', encryptedPending.bundle.snippets.length) }}
+      <AppCheckbox v-if="encryptedPendingView.bundle.snippets.length" v-model="restoreSnippets" :disabled="busy">
+        {{ t('合并 {0} 条命令片段', encryptedPendingView.bundle.snippets.length) }}
       </AppCheckbox>
       <AppCheckbox v-model="restore" :disabled="busy">{{ t('覆盖本机偏好设置') }}</AppCheckbox>
     </div>
@@ -410,7 +418,7 @@ function cancel() {
     </template>
   </AppDialog>
 
-  <VaultDialog v-if="vault" :create="vault.create" @close="vault = undefined" @unlocked="onVaultUnlocked" />
+  <VaultDialog :open="!!vault" :create="vault?.create" @close="vault = undefined" @unlocked="onVaultUnlocked" />
 </template>
 
 <style scoped>

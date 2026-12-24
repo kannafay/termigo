@@ -254,11 +254,11 @@ h1 {
   display: grid;
   place-items: center;
   border-radius: var(--control-radius);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-ink);
 }
 .connect:hover {
-  background: var(--accent-hover);
+  background: var(--accent-fill-hover);
 }
 .connect:focus-visible {
   outline-color: var(--accent-ink);

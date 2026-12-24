@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { shallowRef, watchEffect } from 'vue'
 import { TooltipContent, TooltipPortal, TooltipRoot, TooltipTrigger } from 'reka-ui'
-import { useCoveredByDialog } from './dialogLayer'
+import { useCoveredByDialog, useOverlayZIndex } from './dialogLayer'
 
 const props = defineProps<{
   text: string
@@ -11,6 +11,7 @@ const props = defineProps<{
 }>()
 const open = shallowRef(false)
 const covered = useCoveredByDialog()
+const overlayZ = useOverlayZIndex(6)
 
 // A WebView hidden in the tray may never receive pointerleave.
 watchEffect((onCleanup) => {
@@ -32,6 +33,7 @@ watchEffect((onCleanup) => {
     <TooltipPortal>
       <TooltipContent
         class="app-tooltip"
+        :style="{ zIndex: overlayZ }"
         :aria-label="text"
         :side="side ?? 'bottom'"
         :side-offset="sideOffset ?? 6"

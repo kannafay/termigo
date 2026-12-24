@@ -51,14 +51,15 @@ const checked = defineModel<boolean>({ required: true })
   border-color: var(--accent-hover);
 }
 .checkbox[aria-checked='true'] .box {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
 }
 .checkbox[aria-checked='true'] .mark {
   opacity: 1;
 }
 .checkbox:enabled[aria-checked='true']:hover .box {
-  background: var(--accent-hover);
+  background: var(--accent-fill-hover);
+  border-color: var(--accent-fill-hover);
 }
 @media (prefers-reduced-motion: no-preference) {
   .box {

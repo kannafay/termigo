@@ -17,6 +17,7 @@ import {
 } from 'reka-ui'
 import AppTooltip from './AppTooltip.vue'
 import ScrollArea from './ScrollArea.vue'
+import { useOverlayZIndex } from './dialogLayer'
 
 export type Action = {
   label: string
@@ -43,6 +44,7 @@ const emit = defineEmits<{ closed: [] }>()
 const open = defineModel<boolean>('open', { default: false })
 const trigger = shallowRef<HTMLElement | null>(null)
 const anchor = useTemplateRef('anchor')
+const overlayZ = useOverlayZIndex(5)
 const placement = computed(() => {
   if (props.context) return { sideOffset: 0, prioritizePosition: true }
   if (props.standalone)
@@ -86,6 +88,7 @@ function select(item: Action) {
         :is="context ? ContextMenuContent : DropdownMenuContent"
         class="action-menu popup popup-surface"
         :class="{ standalone, 'native-backdrop': nativeBackdrop }"
+        :style="{ zIndex: overlayZ }"
         :aria-label="standalone || context ? label : undefined"
         :inert="!open"
         :loop="standalone || context"
