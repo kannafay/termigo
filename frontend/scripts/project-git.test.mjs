@@ -230,3 +230,55 @@ test('missing Git or denied SSH commands show a recoverable error', async (t) =>
   assert.equal(git.error.value, '')
   assert.deepEqual(git.status.value.files, [])
 })
+
+test('discard, branch checkout, remote sync and commit history work cleanly', async (t) => {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const calls = []
+  let current = snapshot(file('src/App.vue', '', 'M'))
+  const branches = [
+    { name: 'main', current: true, upstream: 'origin/main' },
+    { name: 'feat/demo' },
+  ]
+  const commits = [
+    { hash: '0123456789abcdef', short: '0123456', author: 'Dev', date: '2026-12-24', subject: 'Init' },
+  ]
+  const api = {
+    GitStatus: async () => current,
+    GitBranches: async () => branches,
+    GitLog: async () => commits,
+    GitAction: async (_, req) => {
+      calls.push(req)
+      if (req.action === 'show') return 'commit diff'
+      if (req.action === 'discard') current = snapshot()
+      if (req.action === 'checkout') current = { ...current, branch: req.branch }
+      return ''
+    },
+    async ReadRemoteText() {
+      return { text: '', revision: '1' }
+    },
+  }
+  const git = scope.run(() => {
+    const files = useProjectFiles(api, () => 's1', () => {})
+    return useProjectGit('/repo', () => 's1', files, api)
+  })
+  await git.show()
+  assert.equal(git.branches.value.length, 2)
+  await git.discard(git.groups.value[2].rows[0])
+  assert.equal(calls.some((c) => c.action === 'discard' && c.path === 'src/App.vue'), true)
+  assert.equal(git.notice.value, '已丢弃更改')
+
+  await git.checkout('feat/demo')
+  assert.equal(git.status.value.branch, 'feat/demo')
+  await git.syncRemote('fetch')
+  await git.syncRemote('pull')
+  await git.syncRemote('push')
+  assert.deepEqual(
+    calls.filter((c) => ['fetch', 'pull', 'push'].includes(c.action)).map((c) => c.action),
+    ['fetch', 'pull', 'push'],
+  )
+
+  await git.openTab('history')
+  assert.equal(git.commits.value.length, 1)
+  assert.equal(git.commitPatch.value, 'commit diff')
+})

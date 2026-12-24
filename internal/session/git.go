@@ -7,6 +7,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -27,13 +28,33 @@ type GitFile struct {
 	Conflict bool   `json:"conflict"`
 }
 
+type GitBranch struct {
+	Name     string `json:"name"`
+	Current  bool   `json:"current,omitempty"`
+	Remote   bool   `json:"remote,omitempty"`
+	Upstream string `json:"upstream,omitempty"`
+}
+
+type GitCommit struct {
+	Hash    string `json:"hash"`
+	Short   string `json:"short"`
+	Author  string `json:"author"`
+	Date    string `json:"date"`
+	Subject string `json:"subject"`
+	Refs    string `json:"refs,omitempty"`
+}
+
 type GitRequest struct {
-	Root    string `json:"root"`
-	Action  string `json:"action"`
-	Version string `json:"version"`
-	Path    string `json:"path"`
-	Staged  bool   `json:"staged"`
-	Message string `json:"message"`
+	Root         string `json:"root"`
+	Action       string `json:"action"`
+	Version      string `json:"version"`
+	Path         string `json:"path"`
+	Staged       bool   `json:"staged"`
+	Message      string `json:"message"`
+	Branch       string `json:"branch,omitempty"`
+	CreateBranch bool   `json:"createBranch,omitempty"`
+	Remote       bool   `json:"remote,omitempty"`
+	Ref          string `json:"ref,omitempty"`
 }
 
 type gitRepo struct {
@@ -53,6 +74,43 @@ func validGitPath(name string) bool {
 		return false
 	}
 	return name != "." && !strings.ContainsAny(name, "\x00\r\n")
+}
+
+func validBranchName(name string) bool {
+	if name == "" || len(name) > 200 || !utf8.ValidString(name) {
+		return false
+	}
+	if strings.HasPrefix(name, "-") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "/") ||
+		strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".") || strings.HasSuffix(name, ".lock") ||
+		strings.Contains(name, "..") || strings.Contains(name, "//") || strings.Contains(name, "@{") ||
+		name == "@" || strings.ContainsAny(name, " \t\r\n\\~^:?*[") {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if part == "" || strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return false
+		}
+	}
+	return true
+}
+
+func validCommitHash(ref string) bool {
+	if len(ref) < 7 || len(ref) > 40 {
+		return false
+	}
+	for i := range len(ref) {
+		c := ref[i]
+		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+		if !isHex {
+			return false
+		}
+	}
+	return true
 }
 
 // Porcelain v2 includes HEAD and the index object IDs, even when a new staged
@@ -125,6 +183,53 @@ func parseGitFile(record string) (GitFile, error) {
 	return file, nil
 }
 
+func parseGitBranches(raw string) []GitBranch {
+	branches := []GitBranch{}
+	for line := range strings.SplitSeq(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.Split(line, "\t")
+		if len(parts) < 4 {
+			continue
+		}
+		head, fullRef, shortName, upstream := parts[0], parts[1], parts[2], parts[3]
+		if shortName == "" || strings.HasSuffix(shortName, "/HEAD") {
+			continue
+		}
+		branches = append(branches, GitBranch{
+			Name:     shortName,
+			Current:  head == "*",
+			Remote:   strings.HasPrefix(fullRef, "refs/remotes/"),
+			Upstream: upstream,
+		})
+	}
+	return branches
+}
+
+func parseGitLog(raw string) []GitCommit {
+	commits := []GitCommit{}
+	for rec := range strings.SplitSeq(raw, "\x1e") {
+		rec = strings.TrimLeft(rec, "\r\n")
+		if rec == "" {
+			continue
+		}
+		parts := strings.SplitN(rec, "\x1f", 6)
+		if len(parts) < 6 || !validCommitHash(parts[0]) {
+			continue
+		}
+		commits = append(commits, GitCommit{
+			Hash:    parts[0],
+			Short:   parts[1],
+			Author:  parts[2],
+			Date:    parts[3],
+			Refs:    strings.TrimSpace(parts[4]),
+			Subject: strings.TrimRight(parts[5], "\r\n"),
+		})
+	}
+	return commits
+}
+
 func (r gitRepo) status() (GitStatus, error) {
 	raw, err := r.run("git_cmd status --porcelain=v2 -z --branch --no-renames --untracked-files=all", r.root+"\n")
 	if err != nil {
@@ -133,7 +238,44 @@ func (r gitRepo) status() (GitStatus, error) {
 	return parseGitStatus(raw)
 }
 
+func (r gitRepo) branches() ([]GitBranch, error) {
+	raw, err := r.run(
+		`git_cmd for-each-ref --sort=-HEAD --sort=refname --format="%(HEAD)%09%(refname)%09%(refname:short)%09%(upstream:short)" refs/heads refs/remotes`,
+		r.root+"\n",
+	)
+	if err != nil {
+		return nil, err
+	}
+	return parseGitBranches(raw), nil
+}
+
+func (r gitRepo) log(limit int) ([]GitCommit, error) {
+	if limit <= 0 {
+		limit = 40
+	}
+	limit = min(limit, 100)
+	// An unborn branch has no commits yet; check HEAD first so we return empty instead of exit 128.
+	raw, err := r.run(
+		`git_cmd rev-parse --verify -q HEAD >/dev/null 2>&1 || exit 0
+git_cmd log -n `+strconv.Itoa(limit)+` --date=short --format="%H%x1f%h%x1f%an%x1f%ad%x1f%D%x1f%s%x1e"`,
+		r.root+"\n",
+	)
+	if err != nil {
+		return nil, err
+	}
+	return parseGitLog(raw), nil
+}
+
 func (r gitRepo) action(req GitRequest) (string, error) {
+	if req.Action == "show" {
+		if req.Path != "" || !validCommitHash(req.Ref) {
+			return "", errors.New("无效的提交哈希")
+		}
+		return r.run(
+			"IFS= read -r ref || exit 81\n"+`git_cmd show --stat --patch --no-color --no-ext-diff --no-textconv --no-renames "$ref"`,
+			r.root+"\n"+req.Ref+"\n",
+		)
+	}
 	status, err := r.status()
 	if err != nil {
 		return "", err
@@ -141,8 +283,54 @@ func (r gitRepo) action(req GitRequest) (string, error) {
 	if status.Version != req.Version {
 		return "", errGitChanged
 	}
-	if req.Action == "commit" {
+	switch req.Action {
+	case "commit":
+		if req.Path != "" {
+			return "", errors.New("不支持此 Git 操作")
+		}
 		return r.commit(status, req.Message)
+	case "fetch":
+		if req.Path != "" {
+			return "", errors.New("不支持此 Git 操作")
+		}
+		return r.run("git_cmd fetch --prune", r.root+"\n")
+	case "pull":
+		if req.Path != "" {
+			return "", errors.New("不支持此 Git 操作")
+		}
+		if hasGitConflicts(status) {
+			return "", errors.New("请先解决合并冲突")
+		}
+		return r.run("git_cmd pull --no-edit", r.root+"\n")
+	case "push":
+		if req.Path != "" {
+			return "", errors.New("不支持此 Git 操作")
+		}
+		if hasGitConflicts(status) {
+			return "", errors.New("请先解决合并冲突")
+		}
+		if status.Upstream != "" {
+			return r.run("git_cmd push", r.root+"\n")
+		}
+		if status.Branch == "(detached)" || !validBranchName(status.Branch) {
+			return "", errors.New("当前处于游离 HEAD，请先切换到本地分支后再推送")
+		}
+		return r.run("IFS= read -r branch || exit 81\n"+`git_cmd push -u origin "$branch"`, r.root+"\n"+status.Branch+"\n")
+	case "checkout":
+		if req.Path != "" || !validBranchName(req.Branch) {
+			return "", errors.New("分支名称无效")
+		}
+		if hasGitConflicts(status) {
+			return "", errors.New("请先解决合并冲突")
+		}
+		switch {
+		case req.CreateBranch:
+			return r.run("IFS= read -r branch || exit 81\n"+`git_cmd checkout -b "$branch"`, r.root+"\n"+req.Branch+"\n")
+		case req.Remote:
+			return r.run("IFS= read -r branch || exit 81\n"+`git_cmd checkout --track "$branch"`, r.root+"\n"+req.Branch+"\n")
+		default:
+			return r.run("IFS= read -r branch || exit 81\n"+`git_cmd checkout "$branch"`, r.root+"\n"+req.Branch+"\n")
+		}
 	}
 	for _, file := range status.Files {
 		if file.Path == req.Path {
@@ -154,6 +342,15 @@ func (r gitRepo) action(req GitRequest) (string, error) {
 		}
 	}
 	return "", errGitChanged
+}
+
+func hasGitConflicts(status GitStatus) bool {
+	for _, file := range status.Files {
+		if file.Conflict {
+			return true
+		}
+	}
+	return false
 }
 
 func (r gitRepo) commit(status GitStatus, message string) (string, error) {
@@ -193,6 +390,13 @@ func (f GitFile) command(req GitRequest) (string, error) {
 	case "unstage":
 		if f.Index != "" && req.Staged {
 			return `git_cmd reset --quiet -- "$file"`, nil
+		}
+	case "discard":
+		if f.Worktree != "" && !req.Staged {
+			if f.Worktree == "?" {
+				return single + `rm -f -- "$file"`, nil
+			}
+			return `git_cmd checkout -- "$file"`, nil
 		}
 	case "diff":
 		switch {

@@ -140,4 +140,55 @@ func TestGitProject(t *testing.T) {
 	if got := status(); len(got.Files) != 1 || got.Files[0].Index != "D" {
 		t.Fatal(got)
 	}
+	apply("unstage", true)
+	// Discard restores the deleted tracked file and deletes an untracked file.
+	apply("discard", false)
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("discard did not restore tracked file: %v", err)
+	}
+	scratch := filepath.Join(dir, "scratch.tmp")
+	if err := os.WriteFile(scratch, []byte("temp"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.action(GitRequest{Version: status().Version, Action: "discard", Path: "scratch.tmp"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(scratch); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("discard did not remove untracked file: %v", err)
+	}
+
+	// Branch create/switch, commit log, commit show, and fetch/push/pull against a local bare remote.
+	if _, err := repo.action(GitRequest{Version: status().Version, Action: "checkout", Branch: "feat/test", CreateBranch: true}); err != nil {
+		t.Fatal(err)
+	}
+	branches, err := repo.branches()
+	if err != nil || len(branches) < 2 {
+		t.Fatalf("branches: %+v %v", branches, err)
+	}
+	commits, err := repo.log(20)
+	if err != nil || len(commits) != 1 {
+		t.Fatalf("log: %+v %v", commits, err)
+	}
+	showPatch, err := repo.action(GitRequest{Action: "show", Ref: commits[0].Hash})
+	if err != nil || !strings.Contains(showPatch, "+first") {
+		t.Fatalf("show: %q %v", showPatch, err)
+	}
+	remoteDir := filepath.Join(t.TempDir(), "origin.git")
+	must("git init --bare -q " + `"` + filepath.ToSlash(remoteDir) + `"`)
+	must("git remote add origin " + `"` + filepath.ToSlash(remoteDir) + `"`)
+	if _, err := repo.action(GitRequest{Version: status().Version, Action: "push"}); err != nil {
+		t.Fatalf("push failed: %v", err)
+	}
+	if _, err := repo.action(GitRequest{Version: status().Version, Action: "fetch"}); err != nil {
+		t.Fatalf("fetch failed: %v", err)
+	}
+	if _, err := repo.action(GitRequest{Version: status().Version, Action: "pull"}); err != nil {
+		t.Fatalf("pull failed: %v", err)
+	}
+	if _, err := repo.action(GitRequest{Version: status().Version, Action: "checkout", Branch: "main"}); err != nil {
+		t.Fatalf("checkout main failed: %v", err)
+	}
+	if got := status(); got.Branch != "main" {
+		t.Fatalf("expected main branch, got %q", got.Branch)
+	}
 }

@@ -15,7 +15,7 @@ import (
 const gitSetup = `sh -c '
 IFS= read -r root || exit 81
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR CDPATH
-export LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0
+export LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 GIT_EDITOR=true
 command -v git >/dev/null 2>&1 || exit 82
 cd -P "$root" 2>/dev/null && [ "$PWD" = "$root" ] || exit 81
 [ -e .git ] || exit 83
@@ -95,10 +95,11 @@ type gitService struct {
 	lookup func(string) *fileSession
 }
 
-func (s *gitService) withGit(
+func (s *gitService) withGitTimeout(
 	ctx context.Context,
 	id string,
 	root string,
+	timeout time.Duration,
 	action func(gitRepo) error,
 ) error {
 	if !validProjectRoot(root) {
@@ -112,12 +113,21 @@ func (s *gitService) withGit(
 		func(ctx context.Context, activity func()) error {
 			return action(gitRepo{root: root, run: func(script, input string) (string, error) {
 				activity()
-				command, cancel := context.WithTimeout(ctx, 30*time.Second)
+				command, cancel := context.WithTimeout(ctx, timeout)
 				defer cancel()
 				return f.runGit(command, script, input)
 			}})
 		},
 	)
+}
+
+func (s *gitService) withGit(
+	ctx context.Context,
+	id string,
+	root string,
+	action func(gitRepo) error,
+) error {
+	return s.withGitTimeout(ctx, id, root, 30*time.Second, action)
 }
 
 // GitStatus inspects the workspace root without opening a new SSH connection.
@@ -136,13 +146,51 @@ func (s *gitService) GitStatus(ctx context.Context, id, root string) (GitStatus,
 	return status, err
 }
 
-// GitAction checks the reviewed snapshot before previewing, staging or committing.
-func (s *gitService) GitAction(ctx context.Context, id string, req GitRequest) (string, error) {
-	var output string
+// GitBranches lists local and remote branches for the workspace repository.
+func (s *gitService) GitBranches(ctx context.Context, id, root string) ([]GitBranch, error) {
+	var branches []GitBranch
 	err := s.withGit(
 		ctx,
 		id,
+		root,
+		func(repo gitRepo) error {
+			var err error
+			branches, err = repo.branches()
+			return err
+		},
+	)
+	return branches, err
+}
+
+// GitLog lists recent commits on HEAD for the workspace repository.
+func (s *gitService) GitLog(ctx context.Context, id, root string, limit int) ([]GitCommit, error) {
+	var commits []GitCommit
+	err := s.withGit(
+		ctx,
+		id,
+		root,
+		func(repo gitRepo) error {
+			var err error
+			commits, err = repo.log(limit)
+			return err
+		},
+	)
+	return commits, err
+}
+
+// GitAction checks the reviewed snapshot before previewing, staging, discarding,
+// switching branches, syncing remotes, or committing.
+func (s *gitService) GitAction(ctx context.Context, id string, req GitRequest) (string, error) {
+	timeout := 30 * time.Second
+	if req.Action == "fetch" || req.Action == "pull" || req.Action == "push" {
+		timeout = 60 * time.Second
+	}
+	var output string
+	err := s.withGitTimeout(
+		ctx,
+		id,
 		req.Root,
+		timeout,
 		func(repo gitRepo) error {
 			var err error
 			output, err = repo.action(req)

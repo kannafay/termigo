@@ -80,8 +80,12 @@ func TestGitActionsRejectInvalidTargets(t *testing.T) {
 		{Action: "unstage", Staged: true, Path: "new"},
 		{Action: "diff", Staged: true, Path: "new"},
 		{Action: "stage", Path: "staged"},
+		{Action: "discard", Staged: true, Path: "staged"},
 		{Action: "commit", Message: "  "},
 		{Action: "push", Path: "new"},
+		{Action: "checkout", Branch: "-bad"},
+		{Action: "checkout", Branch: "feat..bad"},
+		{Action: "show", Ref: "not-a-hash!"},
 	} {
 		req.Version = status.Version
 		if _, err := repo.action(req); err == nil {
@@ -130,5 +134,34 @@ func TestGitSessionScope(t *testing.T) {
 	}
 	if _, err := s.GitStatus(t.Context(), "busy", "/project/.."); err == nil {
 		t.Fatal("accepted invalid project")
+	}
+}
+
+func TestParseGitBranchesAndLog(t *testing.T) {
+	t.Parallel()
+	rawBranches := "*\trefs/heads/main\tmain\torigin/main\n \trefs/heads/feat/ui\tfeat/ui\t\n \trefs/remotes/origin/HEAD\torigin/HEAD\t\n \trefs/remotes/origin/dev\torigin/dev\t\n"
+	branches := parseGitBranches(rawBranches)
+	wantBranches := []GitBranch{
+		{Name: "main", Current: true, Upstream: "origin/main"},
+		{Name: "feat/ui"},
+		{Name: "origin/dev", Remote: true},
+	}
+	if !slices.Equal(branches, wantBranches) {
+		t.Fatalf("branches = %+v, want %+v", branches, wantBranches)
+	}
+	rawLog := "0123456789abcdef0123456789abcdef01234567\x1f0123456\x1fAlice\x1f2026-12-24\x1fHEAD -> main\x1fInitial commit\x1e\n"
+	commits := parseGitLog(rawLog)
+	if len(commits) != 1 || commits[0].Short != "0123456" || commits[0].Author != "Alice" || commits[0].Subject != "Initial commit" {
+		t.Fatalf("commits = %+v", commits)
+	}
+	for _, valid := range []string{"main", "feat/git-flow", "v1.2.3"} {
+		if !validBranchName(valid) {
+			t.Errorf("rejected valid branch %q", valid)
+		}
+	}
+	for _, bad := range []string{"", "-main", "a..b", "a//b", "a.lock", "a b", "bad~1"} {
+		if validBranchName(bad) {
+			t.Errorf("accepted invalid branch %q", bad)
+		}
 	}
 }

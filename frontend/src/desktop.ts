@@ -21,6 +21,8 @@ export {
 } from '../bindings/github.com/kannafay/termigo/internal/host'
 export {
   Service as Sessions,
+  type GitBranch,
+  type GitCommit,
   type GitFile,
   type GitStatus,
   type GitRequest,

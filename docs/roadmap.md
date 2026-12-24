@@ -190,7 +190,7 @@ go test -count=1 '-tags=integration,soak' -timeout=10m -v ./internal/session ./i
 
 - [x] 服务器资源监控栏：复用内置 SSH 连接按需采集并展示 CPU、内存、磁盘、网络与负载
 - [x] 工作区集成终端与终端 ↔ SFTP 目录联动：远程项目内置底部终端，支持终端与 SFTP 互开及目录跟随
-- [ ] Git 完整工作流：补齐分支切换、fetch/pull/push、丢弃更改与提交历史查看
+- [x] Git 完整工作流：补齐分支切换、fetch/pull/push、丢弃更改与提交历史查看
 - [ ] SFTP 进阶：远程打包/解压、断点续传、远程文件名搜索与本地/远程文件对比
 
 ### 第 4 批 · 复用与同步
