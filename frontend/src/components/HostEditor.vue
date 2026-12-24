@@ -285,9 +285,6 @@ async function submit() {
   font: 12.5px/1.5 var(--mono);
   resize: vertical;
 }
-.startup-command:enabled:hover:not(:focus, [aria-invalid='true']) {
-  border-color: color-mix(in srgb, var(--input-border) 70%, var(--muted));
-}
 .startup-command:focus {
   border-color: var(--accent);
   box-shadow: var(--focus-ring);

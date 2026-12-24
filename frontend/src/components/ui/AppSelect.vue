@@ -100,9 +100,6 @@ const selectedIcon = computed(
   height: 34px;
   font-size: 13px;
 }
-.select-trigger:enabled:hover:not(:focus) {
-  border-color: color-mix(in srgb, var(--input-border) 70%, var(--muted));
-}
 .select-trigger:focus-visible,
 .select-trigger[data-state='open'] {
   outline: none;

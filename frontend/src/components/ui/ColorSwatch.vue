@@ -510,9 +510,6 @@ async function pickFromScreen() {
   border-radius: 7px;
   background: var(--field-surface);
 }
-.hex-field:hover:not(:focus-within):not([data-invalid='true']) {
-  border-color: color-mix(in srgb, var(--input-border) 70%, var(--muted));
-}
 .hex-field:focus-within {
   border-color: var(--accent);
   box-shadow: var(--focus-ring);

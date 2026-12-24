@@ -415,9 +415,6 @@ const preview = computed(() => ({
   border-radius: var(--control-radius);
   font-variant-numeric: tabular-nums;
 }
-.stepper:hover:not(:focus-within):not([data-invalid='true']) {
-  border-color: color-mix(in srgb, var(--input-border) 70%, var(--muted));
-}
 .stepper:focus-within {
   border-color: var(--accent);
   box-shadow: var(--focus-ring);

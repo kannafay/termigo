@@ -507,9 +507,6 @@ function onSearchKeydown(event: KeyboardEvent) {
   font: 13px/1.5 var(--mono);
   user-select: text;
 }
-.command-area:hover:not(:focus, [aria-invalid='true']) {
-  border-color: color-mix(in srgb, var(--input-border) 70%, var(--muted));
-}
 .command-area:focus {
   outline: none;
   border-color: var(--accent);
