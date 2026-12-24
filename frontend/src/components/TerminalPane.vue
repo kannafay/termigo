@@ -9,6 +9,7 @@ import {
   Copy,
   Download,
   FileText,
+  FolderOpen,
   Highlighter,
   Radio,
   RotateCw,
@@ -35,6 +36,7 @@ import { formatTarget } from '../composables/useHosts'
 import { mergeLogin } from '../hosts/jumpChain'
 import { bindTerminalInput, selectText } from '../terminal/input'
 import { createStartupRunner } from '../terminal/startup'
+import { combineStartupCommands, parseOsc7Path, parseTitlePath } from '../terminal/cwd'
 import { serverMonitorEnabled, setServerMonitor, toggleServerMonitor } from '../terminal/monitor'
 import { ScrollbarAddon } from '../terminal/scrollbar'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
@@ -53,13 +55,14 @@ const props = defineProps<{
   title: string
   host: Host | null
   shell?: string
+  initialPath?: string
   active: boolean
   focused: boolean
   skipForwards: boolean
   paneActions: () => (Action & { command?: ShortcutId })[]
   autoReconnect: boolean
 }>()
-const emit = defineEmits<{ close: []; connected: [host: Host] }>()
+const emit = defineEmits<{ close: []; connected: [host: Host]; openSftp: [host: Host, path: string] }>()
 const broadcast = useBroadcastContext()
 const paneId = `${props.tabKey}:${props.paneKey}`
 const targetDetail = computed(() => (props.host ? formatTarget(props.host) : ''))
@@ -107,6 +110,7 @@ let fit: FitAddon
 let observer: ResizeObserver
 const id = shallowRef('')
 const canMonitor = shallowRef(false)
+const currentCwd = shallowRef(props.initialPath ?? '')
 const snippetSession = shallowRef('')
 let input: ReturnType<typeof bindTerminalInput>
 let highlighter: ReturnType<typeof attachTerminalHighlights> | undefined
@@ -291,6 +295,15 @@ function actions(): Action[] {
           },
         ]
       : []),
+    ...(props.host
+      ? [
+          {
+            label: t('在 SFTP 中打开'),
+            icon: FolderOpen,
+            run: () => emit('openSftp', props.host!, currentCwd.value),
+          },
+        ]
+      : []),
     ...props.paneActions().map((action, index) => ({ ...action, separatorBefore: index === 0 })),
   ]
 }
@@ -408,7 +421,7 @@ async function start(automatic = false) {
     terminal.reset()
     expectRepaint()
     scheduleResize()
-    const startupCommand = props.host?.startupCommand ?? ''
+    const startupCommand = combineStartupCommands(props.initialPath, props.host?.startupCommand)
     const startupDecoder = startupCommand ? new TextDecoder('utf-8') : undefined
     startupRunner?.cancel()
     startupRunner = startupCommand
@@ -470,6 +483,15 @@ onMounted(() => {
   terminal.loadAddon(fit)
   terminal.open(surface.value!)
   terminal.loadAddon(new ScrollbarAddon())
+  terminal.parser.registerOscHandler(7, (data) => {
+    const dir = parseOsc7Path(data)
+    if (dir) currentCwd.value = dir
+    return false
+  })
+  terminal.onTitleChange((title) => {
+    const dir = parseTitlePath(title)
+    if (dir) currentCwd.value = dir
+  })
   highlighter = attachTerminalHighlights(
     terminal,
     () => (highlightsEnabled.value ? highlightRules.value : []),

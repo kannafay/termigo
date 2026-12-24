@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { FolderCode, ListTree } from 'lucide-vue-next'
+import { FolderCode, ListTree, SquareTerminal } from 'lucide-vue-next'
 import { t } from '../i18n.ts'
 import { Sessions, type Directory, type Entry, type Host } from '../desktop'
 import type { Project } from '../composables/sftpConnection'
@@ -15,6 +15,7 @@ import type { ProjectFiles } from '../composables/useProjectFiles'
 import ProjectEditor from './ProjectEditor.vue'
 import ProjectGit from './ProjectGit.vue'
 import ProjectSearch from './ProjectSearch.vue'
+import ProjectTerminal from './ProjectTerminal.vue'
 import ProjectTree from './ProjectTree.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 import FileChangeDialog from './FileChangeDialog.vue'
@@ -23,6 +24,7 @@ import OpenWithDialog from './OpenWithDialog.vue'
 const {
   remote,
   initialPath = '',
+  syncPath,
   project,
   projectWidth = 0,
   files,
@@ -30,6 +32,7 @@ const {
 } = defineProps<{
   remote?: { host: Host; id: string }
   initialPath?: string
+  syncPath?: { path: string; seq: number }
   project?: Project
   projectWidth?: number
   files?: ProjectFiles
@@ -39,6 +42,7 @@ const emit = defineEmits<{
   navigate: [path: string]
   editText: [target: TextTarget]
   project: [directory: Directory]
+  openTerminal: [path: string]
 }>()
 const projectRoot = project?.root
 const editor = useTemplateRef('editor')
@@ -65,6 +69,39 @@ const treeSize = shallowRef<number>()
 const preview = shallowRef<number>()
 const maxTreeWidth = computed(() => Math.min(420, projectWidth - 304))
 const treeWidth = computed(() => Math.min(maxTreeWidth.value, preview.value ?? treeSize.value ?? 232))
+
+const terminalMounted = shallowRef(false)
+const showTerminal = shallowRef(false)
+const terminalHeight = shallowRef(220)
+const terminalPreview = shallowRef<number>()
+const terminalPanel = useTemplateRef('terminalPanel')
+const mainArea = useTemplateRef('mainArea')
+const maxTerminalHeight = computed(() => {
+  const available = mainArea.value?.clientHeight ?? 600
+  return Math.max(140, Math.floor(available * 0.65))
+})
+const resolvedTerminalHeight = computed(() =>
+  Math.min(maxTerminalHeight.value, Math.max(120, terminalPreview.value ?? terminalHeight.value)),
+)
+const terminalLabel = computed(() => (showTerminal.value ? t('隐藏集成终端') : t('集成终端')))
+
+function toggleTerminal() {
+  if (!projectRoot || !remote?.id) return
+  if (!terminalMounted.value) {
+    terminalMounted.value = true
+    showTerminal.value = true
+  } else {
+    showTerminal.value = !showTerminal.value
+  }
+  if (showTerminal.value) {
+    void nextTick(() => terminalPanel.value?.focus())
+  }
+}
+
+function closeTerminal() {
+  showTerminal.value = false
+  terminalMounted.value = false
+}
 
 function toggleTree() {
   if (compact.value) compactTree.value = !compactTree.value
@@ -163,9 +200,27 @@ watch(
     } else void refresh()
   },
 )
+let suppressEditorClear = false
+function syncDirectoryNavigate(path: string) {
+  if (!path || path === current.value?.path) return
+  suppressEditorClear = true
+  void navigate(path).finally(() => {
+    suppressEditorClear = false
+  })
+}
+
+watch(
+  () => syncPath?.seq,
+  () => {
+    const target = syncPath?.path
+    if (!target || !remote?.id || target === current.value?.path) return
+    void navigate(target)
+  },
+)
+
 watch(current, (dir, previous) => {
   if (!dir) return
-  if (previous && dir.path !== previous.path) {
+  if (previous && dir.path !== previous.path && !suppressEditorClear) {
     files?.select()
     compactTree.value = false
   }
@@ -222,6 +277,26 @@ onMounted(() => {
             <ListTree />
           </button>
         </AppTooltip>
+        <AppTooltip v-if="projectRoot && remote?.id" :text="terminalLabel">
+          <button
+            class="icon-btn tree-toggle"
+            :aria-label="terminalLabel"
+            :aria-pressed="showTerminal"
+            @click="toggleTerminal"
+          >
+            <SquareTerminal />
+          </button>
+        </AppTooltip>
+        <AppTooltip v-if="remote && projectRoot === undefined" :text="t('在当前目录打开终端')">
+          <button
+            class="icon-btn"
+            :aria-label="t('在当前目录打开终端')"
+            :disabled="!current || loading"
+            @click="current && emit('openTerminal', current.path)"
+          >
+            <SquareTerminal />
+          </button>
+        </AppTooltip>
         <AppTooltip v-if="remote && projectRoot === undefined" :text="t('以工作区打开当前目录')">
           <button
             class="icon-btn"
@@ -258,31 +333,61 @@ onMounted(() => {
         @preview="preview = $event"
         @change="treeSize = $event"
       />
-      <div class="directory-main" v-show="!compact || !showTree">
-        <ProjectEditor
-          v-if="files && projectRoot && files.tabs.value.length"
-          ref="editor"
-          :root="projectRoot"
-          :session="remote?.id ?? ''"
-          :files="files"
-          :active="active && (!compact || !showTree)"
-          :blocked="loading || transfers.busy.value || files.saving.value"
-          @open-with="openWith"
+      <div ref="mainArea" class="directory-main" v-show="!compact || !showTree">
+        <div class="main-content">
+          <ProjectEditor
+            v-if="files && projectRoot && files.tabs.value.length"
+            ref="editor"
+            :root="projectRoot"
+            :session="remote?.id ?? ''"
+            :files="files"
+            :active="active && (!compact || !showTree)"
+            :blocked="loading || transfers.busy.value || files.saving.value"
+            @open-with="openWith"
+          />
+          <DirectoryList
+            v-show="!selectedFile && !offline"
+            ref="list"
+            :directory="current"
+            :label="label"
+            :loading="loading"
+            :remote="!!remote"
+            :blocked="!!error || !!edit || !!files?.saving.value"
+            @open-with="openWith(current?.path, $event)"
+            :project-root="projectRoot"
+            :can-open-project="!!canOpenProject"
+            @project="openProject"
+            @open="open"
+            @edit="beginEdit"
+          />
+        </div>
+        <ResizeHandle
+          v-if="projectRoot && terminalMounted && showTerminal"
+          class="terminal-resize"
+          split="y"
+          :reverse="true"
+          :aria-label="t('调整集成终端高度')"
+          :size="resolvedTerminalHeight"
+          :min="120"
+          :max="maxTerminalHeight"
+          @preview="terminalPreview = $event"
+          @change="(size) => { terminalPreview = undefined; terminalHeight = size ?? 220 }"
         />
-        <DirectoryList
-          v-show="!selectedFile && !offline"
-          ref="list"
-          :directory="current"
-          :label="label"
-          :loading="loading"
-          :remote="!!remote"
-          :blocked="!!error || !!edit || !!files?.saving.value"
-          @open-with="openWith(current?.path, $event)"
-          :project-root="projectRoot"
-          :can-open-project="!!canOpenProject"
-          @project="openProject"
-          @open="open"
-          @edit="beginEdit"
+        <ProjectTerminal
+          v-if="projectRoot && remote && terminalMounted"
+          v-show="showTerminal"
+          ref="terminalPanel"
+          class="terminal-drawer"
+          :style="{ height: resolvedTerminalHeight + 'px' }"
+          :session="remote.id"
+          :host="remote.host"
+          :root="projectRoot"
+          :current-dir="current.path"
+          :active="active"
+          :visible="showTerminal"
+          @hide="showTerminal = false"
+          @close="closeTerminal"
+          @cwd="syncDirectoryNavigate"
         />
       </div>
     </div>
@@ -305,6 +410,21 @@ onMounted(() => {
 .directory-main {
   min-width: 0;
   flex-direction: column;
+}
+.main-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.terminal-resize {
+  position: relative;
+  flex: 0 0 7px;
+  width: 100%;
+}
+.terminal-drawer {
+  flex: none;
 }
 .directory-main,
 .directory-body {

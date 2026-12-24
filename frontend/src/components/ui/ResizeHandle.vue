@@ -6,7 +6,7 @@ import AppTooltip from './AppTooltip.vue'
 import AppTooltipProvider from './AppTooltipProvider.vue'
 
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{ size: number; min: number; max: number; split?: 'x' | 'y' }>()
+const props = defineProps<{ size: number; min: number; max: number; split?: 'x' | 'y'; reverse?: boolean }>()
 const emit = defineEmits<{ preview: [size?: number]; change: [size?: number] }>()
 const drag = shallowRef<{ id: number; handle: HTMLElement; origin: number; size: number }>()
 
@@ -32,7 +32,8 @@ function start(event: PointerEvent) {
 function resize(event: PointerEvent) {
   const start = drag.value
   if (!start || event.pointerId !== start.id) return
-  const size = clamp(start.size + coordinate(event) - start.origin)
+  const delta = (coordinate(event) - start.origin) * (props.reverse ? -1 : 1)
+  const size = clamp(start.size + delta)
   const moved = size !== Math.round(start.size)
   if (event.type === 'pointermove') {
     emit('preview', moved ? size : undefined)
@@ -60,7 +61,7 @@ function escape(event: KeyboardEvent) {
 
 function onKey(event: KeyboardEvent) {
   if (drag.value || event.ctrlKey || event.altKey || event.metaKey) return
-  const step = event.shiftKey ? 1 : 8
+  const step = (event.shiftKey ? 1 : 8) * (props.reverse ? -1 : 1)
   switch (event.key) {
     case props.split === 'y' ? 'ArrowUp' : 'ArrowLeft':
       emit('change', clamp(props.size - step))

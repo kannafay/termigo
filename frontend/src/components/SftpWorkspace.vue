@@ -14,12 +14,20 @@ import AppDialog from './ui/AppDialog.vue'
 import { useCoveredByDialog } from './ui/dialogLayer'
 import ResizeHandle from './ui/ResizeHandle.vue'
 
-const props = defineProps<{ host: Host | null; hosts: Host[]; active: boolean; project?: Project }>()
+const props = defineProps<{
+  host: Host | null
+  hosts: Host[]
+  active: boolean
+  project?: Project
+  initialPath?: string
+  syncPath?: { path: string; seq: number }
+}>()
 const emit = defineEmits<{
   choose: [host: Host | null]
   edits: [status: EditStatus]
   transfers: [count: number]
   project: [project: Project]
+  openTerminal: [host: Host, path: string]
 }>()
 const transfers = useTransfers(Sessions, () => props.active && !props.project)
 provide(transferKey, transfers)
@@ -104,9 +112,12 @@ onBeforeUnmount(() => observer.disconnect())
         :active="active"
         :host="host"
         :project="project"
+        :initial-path="initialPath"
+        :sync-path="syncPath"
         :project-width="project?.root ? width : 0"
         @edits="$emit('edits', $event)"
         @project="$emit('project', $event)"
+        @open-terminal="(h, p) => emit('openTerminal', h, p)"
         @change="$emit('choose', null)"
       />
       <SftpPicker v-else ref="picker" :hosts="hosts" @focusin="localFocused = false" @choose="$emit('choose', $event)" />

@@ -40,6 +40,8 @@ const {
   workspaces,
   open,
   files,
+  openSftpAt,
+  openTerminalAt,
   chooseProject,
   openProject,
   setTarget,
@@ -204,11 +206,14 @@ onMounted(async () => {
             :project="tab.kind === 'project' ? tab.project : undefined"
             :host="tab.host"
             :hosts="hosts ?? []"
+            :initial-path="tab.kind === 'sftp' ? tab.initialPath : undefined"
+            :sync-path="tab.kind === 'sftp' ? tab.syncPath : undefined"
             :active="active === tab.key"
             @choose="setTarget(tab.key, $event)"
             @edits="tab.activity.edits = $event"
             @transfers="tab.activity.transfers = $event"
             @project="openProject(tab.key, $event)"
+            @open-terminal="(h, p) => openTerminalAt(h, p, tab.key)"
           />
           <TerminalWorkspace
             v-else
@@ -218,10 +223,12 @@ onMounted(async () => {
             :layout="tab.layout"
             :host="tab.host"
             :shell="tab.shell"
+            :initial-path="tab.initialPath"
             :skip-forwards="tab.skipForwards"
             :auto-reconnect="autoReconnect"
             :active="active === tab.key"
             @connected="recent.record"
+            @open-sftp="(h, p) => openSftpAt(h, p, tab.key)"
             @close="close(tab.key)"
           />
         </template>

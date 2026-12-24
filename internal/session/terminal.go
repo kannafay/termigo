@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -30,6 +31,40 @@ func (s *terminalService) Open(ctx context.Context, target *host.Host, cols, row
 	return s.sessions.open(ctx, target, login, func(ctx context.Context, h *host.Host, jumps []host.Host, login Login) (connection, error) {
 		return s.connect(ctx, h, jumps, cols, rows, login)
 	})
+}
+
+// OpenWorkspaceTerminal opens an interactive PTY shell over an existing SFTP
+// workspace SSH transport so the integrated terminal needs no second login.
+func (s *terminalService) OpenWorkspaceTerminal(ctx context.Context, fileSessionID string, cols, rows int) (string, error) {
+	f := s.sessions.file(fileSessionID)
+	if f == nil {
+		return "", errFileClosed
+	}
+	cmdCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	s.sessions.mu.Lock()
+	if s.sessions.stopped {
+		s.sessions.mu.Unlock()
+		return "", errors.New("应用正在退出")
+	}
+	s.sessions.draining.Add(1)
+	s.sessions.mu.Unlock()
+	defer s.sessions.draining.Done()
+
+	t, err := openSharedShell(cmdCtx, f.transport, cols, rows)
+	if err != nil {
+		return "", err
+	}
+	id := rand.Text()
+	s.sessions.mu.Lock()
+	if s.sessions.stopped || cmdCtx.Err() != nil {
+		s.sessions.mu.Unlock()
+		t.stop()
+		return "", errors.New("连接已取消")
+	}
+	s.sessions.tabs[id] = t
+	s.sessions.mu.Unlock()
+	return id, nil
 }
 
 func (s *terminalService) connect(ctx context.Context, h *host.Host, jumps []host.Host, cols, rows int, login Login) (*terminal, error) {

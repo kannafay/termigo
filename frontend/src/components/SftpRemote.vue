@@ -15,13 +15,21 @@ import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 import { useCoveredByDialog } from './ui/dialogLayer'
 
-const { host, active, project, projectWidth } = defineProps<{
+const { host, active, project, projectWidth, initialPath, syncPath } = defineProps<{
   host: Host
   active: boolean
   project?: Project
   projectWidth: number
+  initialPath?: string
+  syncPath?: { path: string; seq: number }
 }>()
-const emit = defineEmits<{ activate: []; change: []; edits: [status: EditStatus]; project: [project: Project] }>()
+const emit = defineEmits<{
+  activate: []
+  change: []
+  edits: [status: EditStatus]
+  project: [project: Project]
+  openTerminal: [host: Host, path: string]
+}>()
 const connection = project?.connection ?? createSftpConnection(Sessions, host)
 const { id, prompt, failure, cancel, connect } = connection
 const editor = shallowRef<TextTarget>()
@@ -45,7 +53,7 @@ watch(
   { flush: 'post' },
 )
 
-let lastPath = project?.root ?? ''
+let lastPath = project?.root ?? initialPath ?? ''
 const { remote } = inject(transferKey)!
 const documents = {
   ReadRemoteText: Sessions.ReadRemoteText,
@@ -87,9 +95,11 @@ onBeforeUnmount(connection.detach)
     :key="project?.root"
     :remote="{ id, host }"
     :initial-path="lastPath"
+    :sync-path="syncPath"
     :project="project"
     :project-width="projectWidth"
     @project="openProject"
+    @open-terminal="emit('openTerminal', host, $event)"
     @navigate="lastPath = $event"
     @edit-text="editFile"
   >

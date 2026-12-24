@@ -190,3 +190,47 @@ func openShell(client *ssh.Client, transport *monitoredConn, cols, rows int, age
 	}()
 	return t, nil
 }
+
+// openSharedShell starts a shell channel on a workspace's SSH transport.
+// Stopping it closes only this SSH channel, leaving the workspace SFTP session open.
+func openSharedShell(ctx context.Context, client *ssh.Client, cols, rows int) (*terminal, error) {
+	shell, err := client.NewSession()
+	if err != nil {
+		return nil, errors.New("服务器无法启动交互终端")
+	}
+	stop := context.AfterFunc(ctx, func() { _ = shell.Close() })
+	in, err := shell.StdinPipe()
+	if err != nil {
+		stop()
+		_ = shell.Close()
+		return nil, errors.New("服务器无法启动交互终端")
+	}
+	t := newTerminal(remoteConsole{in, shell}, shell.Close)
+	t.sshClient = client
+	shell.Stdout, shell.Stderr = t, t
+	if err := shell.RequestPty("xterm-256color", clamp(rows), clamp(cols), ssh.TerminalModes{}); err != nil {
+		stop()
+		_ = shell.Close()
+		return nil, errors.New("服务器无法启动交互终端")
+	}
+	if err := shell.Shell(); err != nil {
+		stop()
+		_ = shell.Close()
+		return nil, errors.New("服务器无法启动交互终端")
+	}
+	ready := stop()
+	if !ready || ctx.Err() != nil {
+		_ = shell.Close()
+		return nil, errors.New("连接超时或已取消")
+	}
+	go func() {
+		_ = shell.Wait()
+		t.mu.Lock()
+		t.exited = true
+		t.mu.Unlock()
+		_ = t.closeLog()
+		close(t.out)
+		close(t.done)
+	}()
+	return t, nil
+}

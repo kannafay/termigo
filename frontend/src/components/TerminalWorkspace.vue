@@ -16,11 +16,12 @@ const props = defineProps<{
   layout: PaneLayout
   host: Host | null
   shell?: string
+  initialPath?: string
   active: boolean
   skipForwards: boolean
   autoReconnect: boolean
 }>()
-const emit = defineEmits<{ close: []; connected: [host: Host] }>()
+const emit = defineEmits<{ close: []; connected: [host: Host]; openSftp: [host: Host, path: string] }>()
 const broadcast = useBroadcastContext()
 const area = useTemplateRef('area')
 const panes = useTemplateRef('panes')
@@ -80,6 +81,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
         :title="title"
         :host="host"
         :shell="shell"
+        :initial-path="pane.key === 0 ? initialPath : undefined"
         :active="active"
         :focused="layout.current === pane.key"
         :skip-forwards="skipForwards || pane.key !== 0"
@@ -89,6 +91,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
         @pointerdown.capture="layout.current = pane.key"
         @focusin="layout.current = pane.key"
         @connected="emit('connected', $event)"
+        @open-sftp="(h, p) => emit('openSftp', h, p)"
         @close="close(pane.key)"
       />
       <ResizeHandle

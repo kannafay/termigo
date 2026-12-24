@@ -20,8 +20,8 @@ export type Tab = {
   host: Host | null
   title: string
 } & (
-  | { kind: 'terminal'; layout: PaneLayout; skipForwards: boolean; shell?: string }
-  | { kind: 'sftp'; activity: Activity }
+  | { kind: 'terminal'; layout: PaneLayout; skipForwards: boolean; shell?: string; initialPath?: string }
+  | { kind: 'sftp'; activity: Activity; initialPath?: string; syncPath?: { path: string; seq: number } }
   | { kind: 'project'; host: Host; project: Project; activity: Activity }
 )
 
@@ -57,7 +57,15 @@ export function useTabs() {
     if (select) active.value = tab.key
   }
 
-  function open(host: Host | null, index = tabs.value.length, skipForwards = false, shell?: string) {
+  let syncSeq = 0
+
+  function open(
+    host: Host | null,
+    index = tabs.value.length,
+    skipForwards = false,
+    shell?: string,
+    initialPath?: string,
+  ) {
     const localShell = host ? undefined : shell || defaultLocalShell.value.id
     insert(
       {
@@ -68,13 +76,43 @@ export function useTabs() {
         layout: createPaneLayout(),
         skipForwards,
         shell: localShell,
+        initialPath: host && initialPath ? initialPath : undefined,
       },
       index,
     )
   }
 
-  function files(host: Host | null, index = tabs.value.length) {
-    insert({ key: next++, kind: 'sftp', host, title: fileTitle(host), activity: createActivity() }, index)
+  function files(host: Host | null, index = tabs.value.length, initialPath?: string) {
+    insert(
+      {
+        key: next++,
+        kind: 'sftp',
+        host,
+        title: fileTitle(host),
+        activity: createActivity(),
+        initialPath: host && initialPath ? initialPath : undefined,
+      },
+      index,
+    )
+  }
+
+  function openSftpAt(host: Host, path = '', afterTabKey?: number) {
+    const existing = tabs.value.find((tab) => tab.kind === 'sftp' && tab.host && sameProjectHost(tab.host, host))
+    if (existing && existing.kind === 'sftp') {
+      if (path) {
+        const nextSync = { path, seq: ++syncSeq }
+        tabs.value = tabs.value.map((tab) => (tab.key === existing.key ? { ...existing, syncPath: nextSync } : tab))
+      }
+      active.value = existing.key
+      return
+    }
+    const index = afterTabKey === undefined ? tabs.value.length : tabs.value.findIndex((t) => t.key === afterTabKey) + 1
+    files(host, index > 0 ? index : tabs.value.length, path)
+  }
+
+  function openTerminalAt(host: Host, path = '', afterTabKey?: number) {
+    const index = afterTabKey === undefined ? tabs.value.length : tabs.value.findIndex((t) => t.key === afterTabKey) + 1
+    open(host, index > 0 ? index : tabs.value.length, false, undefined, path)
   }
 
   function chooseProject(host: Host) {
@@ -158,6 +196,8 @@ export function useTabs() {
     workspaces,
     open,
     files,
+    openSftpAt,
+    openTerminalAt,
     chooseProject,
     openProject,
     setTarget,
