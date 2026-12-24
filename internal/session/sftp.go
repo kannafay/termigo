@@ -24,8 +24,8 @@ func (s *fileService) OpenSFTP(ctx context.Context, target host.Host, login Logi
 	return s.sessions.open(ctx, &target, login, s.connectSFTP)
 }
 
-func (s *fileService) connectSFTP(ctx context.Context, h, jump *host.Host, login Login) (connection, error) {
-	conn, err := s.sessions.dialRoute(ctx, *h, jump, login)
+func (s *fileService) connectSFTP(ctx context.Context, h *host.Host, jumps []host.Host, login Login) (connection, error) {
+	conn, err := s.sessions.dialRoute(ctx, *h, jumps, login)
 	if err != nil {
 		return nil, err
 	}

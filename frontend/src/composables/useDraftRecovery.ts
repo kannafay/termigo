@@ -38,7 +38,7 @@ export function useDraftRecovery(
     const file = target()
     if (!recovery || !recoverDrafts.value || !file) return ''
     const h = recovery.host
-    return JSON.stringify([h.id, h.user, h.address, h.port, h.jumpId, file.path, file.name])
+    return JSON.stringify([h.id, h.user, h.address, h.port, h.jumpIds?.length ? h.jumpIds : h.jumpId, file.path, file.name])
   })
 
   watch(identity, async (id, _, onCleanup) => {

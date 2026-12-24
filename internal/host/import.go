@@ -47,10 +47,6 @@ func (s *Service) ImportHosts(data string, apply bool) (ImportResult, error) {
 		existing[bookmarkOf(r.Host)] = r.ID
 	}
 	mapped := make(map[string]string, len(incoming))
-	jumps := make(map[string]string)
-	for _, r := range items {
-		jumps[r.ID] = r.JumpID
-	}
 	start := len(items)
 	var result ImportResult
 	for i, h := range incoming {
@@ -76,7 +72,6 @@ func (s *Service) ImportHosts(data string, apply bool) (ImportResult, error) {
 		mapped[h.ID] = id
 		existing[key] = id
 		h.ID = id
-		jumps[id] = h.JumpID
 		if requiresKey {
 			result.Keys++
 		}
@@ -84,14 +79,25 @@ func (s *Service) ImportHosts(data string, apply bool) (ImportResult, error) {
 	}
 	for i := start; i < len(items); i++ {
 		h := &items[i].Host
-		if h.JumpID == "" {
+		chain := h.JumpChain()
+		if len(chain) == 0 {
 			continue
 		}
-		id := mapped[h.JumpID]
-		if id == "" || id == h.ID || jumps[id] != "" {
+		remapped := make([]string, len(chain))
+		for j, ref := range chain {
+			id := mapped[ref]
+			if id == "" || id == h.ID {
+				return ImportResult{}, errors.New("配置中的跳板机引用无效")
+			}
+			remapped[j] = id
+		}
+		h.JumpID, h.JumpIDs, err = normalizeJumpChain(h.ID, "", remapped)
+		if err != nil {
 			return ImportResult{}, errors.New("配置中的跳板机引用无效")
 		}
-		h.JumpID = id
+	}
+	if err := validateJumpGraph(items); err != nil {
+		return ImportResult{}, errors.New("配置中的跳板机引用无效")
 	}
 	result.Added = len(items) - start
 	if apply && result.Added > 0 {

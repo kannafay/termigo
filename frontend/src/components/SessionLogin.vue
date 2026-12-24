@@ -1,31 +1,58 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, shallowRef, useId, useTemplateRef } from 'vue'
+import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { Fingerprint, FolderOpen, Network } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import type { Host, Login, OpenResult } from '../desktop'
 import AppDialog from './ui/AppDialog.vue'
 import VaultDialog from './VaultDialog.vue'
 
-const { host, prompt } = defineProps<{ host: Host; prompt: OpenResult }>()
+const props = defineProps<{ host: Host; prompt: OpenResult }>()
 const emit = defineEmits<{ submit: [reply: Login]; close: [] }>()
 const password = useTemplateRef('password')
 const missing = shallowRef(false)
 const errorId = useId()
-const proxy = computed(() => (prompt.jump ?? host).proxy)
-const jumpLogin = computed(() => prompt.step === 'jump')
-const fileLogin = computed(() => prompt.step === 'sftp')
-const trustJump = computed(() => prompt.step === 'trustJump')
+const firstJump = computed(() => props.prompt.jumps?.[0] ?? props.prompt.jump)
+const activeJump = computed(() => props.prompt.jumps?.[props.prompt.jumpIndex ?? 0] ?? props.prompt.jump)
+const hopCount = computed(() => props.prompt.jumps?.length ?? (props.prompt.jump ? 1 : 0))
+const hopNumber = computed(() => (props.prompt.jumpIndex ?? 0) + 1)
+const proxy = computed(() => (firstJump.value ?? props.host).proxy)
+const jumpLogin = computed(() => props.prompt.step === 'jump')
+const fileLogin = computed(() => props.prompt.step === 'sftp')
+const trustJump = computed(() => props.prompt.step === 'trustJump')
 const secretLabel = computed(() => {
-  if (fileLogin.value) return host.auth === 'key' ? t('私钥口令') : t('SSH 密码')
-  if (jumpLogin.value) return prompt.jump?.auth === 'key' ? t('私钥口令') : t('跳板机密码')
+  if (fileLogin.value) return props.host.auth === 'key' ? t('私钥口令') : t('SSH 密码')
+  if (jumpLogin.value) return activeJump.value?.auth === 'key' ? t('私钥口令') : t('跳板机密码')
   return t('代理密码')
 })
-const endpoint = computed(() => {
-  if (prompt.step === 'proxy' && proxy.value)
-    return proxy.value.type.toUpperCase() + ' · ' + formatTarget(proxy.value)
-  return formatTarget((trustJump.value || jumpLogin.value) && prompt.jump ? prompt.jump : host)
+const dialogTitle = computed(() => {
+  if (fileLogin.value) return t('SFTP 认证')
+  if (jumpLogin.value)
+    return hopCount.value > 1 ? t('跳板机认证（{0}/{1}）', hopNumber.value, hopCount.value) : t('跳板机认证')
+  return t('代理认证')
 })
+const trustTitle = computed(() => {
+  if (!trustJump.value) return t('确认主机指纹')
+  return hopCount.value > 1 ? t('确认跳板机指纹（{0}/{1}）', hopNumber.value, hopCount.value) : t('确认跳板机指纹')
+})
+const endpoint = computed(() => {
+  if (props.prompt.step === 'proxy' && proxy.value)
+    return proxy.value.type.toUpperCase() + ' · ' + formatTarget(proxy.value)
+  return formatTarget((trustJump.value || jumpLogin.value) && activeJump.value ? activeJump.value : props.host)
+})
+
+watch(
+  () => props.prompt,
+  async () => {
+    missing.value = false
+    if (password.value) {
+      password.value.value = ''
+      await nextTick()
+      password.value?.focus()
+    }
+  },
+)
+
 function submitPassword() {
   if (!password.value?.value) {
     missing.value = true
@@ -33,11 +60,20 @@ function submitPassword() {
     return
   }
   missing.value = false
-  const field = fileLogin.value ? 'secret' : jumpLogin.value ? 'jumpSecret' : 'proxyPassword'
-  emit('submit', { [field]: password.value.value })
+  const secret = password.value.value
+  if (fileLogin.value) return emit('submit', { secret })
+  if (jumpLogin.value) {
+    const hopId = activeJump.value?.id
+    if (hopId) return emit('submit', { jumpSecrets: { [hopId]: secret } })
+    return emit('submit', { jumpSecret: secret })
+  }
+  emit('submit', { proxyPassword: secret })
 }
 function confirm() {
-  emit('submit', trustJump.value ? { jumpConfirmed: prompt.fingerprint } : { confirmed: prompt.fingerprint })
+  if (!trustJump.value) return emit('submit', { confirmed: props.prompt.fingerprint })
+  const hopId = activeJump.value?.id
+  if (hopId) return emit('submit', { jumpConfirms: { [hopId]: props.prompt.fingerprint } })
+  emit('submit', { jumpConfirmed: props.prompt.fingerprint })
 }
 </script>
 
@@ -47,7 +83,7 @@ function confirm() {
     v-else-if="prompt.step === 'proxy' || jumpLogin || fileLogin"
     open
     :icon="fileLogin ? FolderOpen : Network"
-    :title="fileLogin ? t('SFTP 认证') : jumpLogin ? t('跳板机认证') : t('代理认证')"
+    :title="dialogTitle"
     :description="endpoint"
     @close="emit('close')"
   >
@@ -77,7 +113,7 @@ function confirm() {
     v-else-if="prompt.fingerprint"
     open
     :icon="Fingerprint"
-    :title="trustJump ? t('确认跳板机指纹') : t('确认主机指纹')"
+    :title="trustTitle"
     :description="t('首次连接 {0}，请先核对指纹。', endpoint)"
     @close="emit('close')"
   >

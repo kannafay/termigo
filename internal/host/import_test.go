@@ -56,6 +56,30 @@ func TestImportHosts(t *testing.T) {
 	if err != nil || again.Added != 0 || again.Skipped != 2 {
 		t.Fatalf("reimport: %+v %v", again, err)
 	}
+
+	// Multi-hop chain import with remapping across existing + newly added hops.
+	hop2 := Host{ID: "hop2", Address: "hop2.test", Port: 22, User: "ops"}
+	chained := Host{ID: "deep", Address: "deep.test", Port: 22, User: "app", JumpID: "jump", JumpIDs: []string{"jump", "hop2"}}
+	chainData, err := json.Marshal([]Host{chained, hop2, gateway})
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := s.ImportHosts(string(chainData), true)
+	if err != nil || merged.Added != 2 || merged.Skipped != 1 {
+		t.Fatalf("multi-hop import: %+v %v", merged, err)
+	}
+	var importedDeep, importedHop2 Host
+	for _, item := range merged.Hosts {
+		if item.Address == "deep.test" {
+			importedDeep = item
+		}
+		if item.Address == "hop2.test" {
+			importedHop2 = item
+		}
+	}
+	if importedDeep.JumpID != saved[0].ID || len(importedDeep.JumpIDs) != 2 || importedDeep.JumpIDs[1] != importedHop2.ID {
+		t.Fatalf("bad multi-hop import remap: %+v (hop2=%s)", importedDeep, importedHop2.ID)
+	}
 }
 
 func TestImportHostsInvalidBatch(t *testing.T) {
@@ -71,6 +95,7 @@ func TestImportHostsInvalidBatch(t *testing.T) {
 		{"unknown field", `"sealed":"example"`},
 		{"missing jump", `"jumpId":"missing"`},
 		{"self jump", `"jumpId":"second"`},
+		{"duplicate jump chain", `"jumpId":"first","jumpIds":["first","first"]`},
 		{"invalid forward", `"forwards":[{}]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,4 +108,13 @@ func TestImportHostsInvalidBatch(t *testing.T) {
 			}
 		})
 	}
+	t.Run("jump cycle", func(t *testing.T) {
+		data := `[{"id":"first","address":"first.test","user":"dev","port":22,"jumpId":"second"},{"id":"second","address":"second.test","user":"dev","port":22,"jumpId":"first"}]`
+		if _, err := s.ImportHosts(data, true); err == nil {
+			t.Fatal("accepted jump cycle")
+		}
+		if !bytes.Equal(before, testFile(t, s.path)) {
+			t.Fatal("partial write")
+		}
+	})
 }

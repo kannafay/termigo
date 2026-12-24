@@ -2,6 +2,7 @@ import { useErrorMessage } from '../errors.ts'
 import { shallowRef } from 'vue'
 import type { Directory, Host, Login, OpenResult, Sessions } from '../desktop'
 import { beginSession } from './sessionAttempt.ts'
+import { mergeLogin } from '../hosts/jumpChain.ts'
 
 type Transport = Pick<typeof Sessions, 'OpenSFTP' | 'CancelOpen' | 'WaitSFTP' | 'Close'>
 type Attempt = ReturnType<typeof beginSession>
@@ -36,6 +37,7 @@ export function createSftpConnection(api: Transport, host: Host) {
   let owners = 0
   let login: Login = {}
   let lastJump: Login['jump']
+  let lastJumps: Login['jumps']
   let opening: Attempt | undefined
 
   function cancel() {
@@ -62,7 +64,7 @@ export function createSftpConnection(api: Transport, host: Host) {
 
   async function connect(reply: Login = {}) {
     if (opening || id.value || !owners) return
-    login = { ...login, jump: lastJump ?? prompt.value?.jump, ...reply }
+    login = mergeLogin(login, prompt.value, reply, lastJumps, lastJump)
     prompt.value = undefined
     failure.value = ''
     let request: Attempt | undefined
@@ -84,6 +86,7 @@ export function createSftpConnection(api: Transport, host: Host) {
         return
       }
       lastJump = result.jump
+      lastJumps = result.jumps?.length ? result.jumps : undefined
       id.value = result.id
       void monitor(result.id)
     } catch (e) {

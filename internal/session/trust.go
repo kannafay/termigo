@@ -13,6 +13,7 @@ import (
 type unknownHost struct {
 	fingerprint string
 	jump        bool
+	jumpIndex   int
 }
 
 func (e *unknownHost) Error() string { return "请先确认主机指纹" }

@@ -4,17 +4,17 @@ import { computed, shallowRef, useTemplateRef } from 'vue'
 import EndpointFields from './EndpointFields.vue'
 import JumpPicker from './JumpPicker.vue'
 import type { Host } from '../desktop'
+import { hostJumpChain, validateJumpSelection, wouldCreateJumpCycle } from '../hosts/jumpChain'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
 const props = defineProps<{ initial: Host; hosts: Host[] }>()
-const selected = shallowRef(props.initial.jumpId ?? '')
-const usedBy = computed(() => props.initial.id && props.hosts.find((h) => h.jumpId === props.initial.id))
-const candidates = computed(() => props.hosts.filter((h) => h.id !== props.initial.id && !h.jumpId))
-const canApply = computed(
-  () => kind.value !== 'jump' || (!usedBy.value && candidates.value.some((h) => h.id === selected.value)),
+const selected = shallowRef<string[]>(hostJumpChain(props.initial))
+const candidates = computed(() =>
+  props.hosts.filter((h) => !wouldCreateJumpCycle(props.hosts, props.initial.id, h.id)),
 )
+const validation = computed(() => validateJumpSelection(props.hosts, props.initial.id, selected.value))
 const proxy = props.initial.proxy
-const kind = shallowRef(selected.value ? 'jump' : proxy?.type || 'direct')
+const kind = shallowRef(selected.value.length ? 'jump' : proxy?.type || 'direct')
 const address = shallowRef(proxy?.address ?? '')
 const port = shallowRef(proxy?.port ?? 0)
 const user = shallowRef(proxy?.user ?? '')
@@ -39,12 +39,22 @@ function select(value: string) {
 }
 
 function prepare() {
-  if (!canApply.value) {
-    issue.value = 'jump'
-    return null
+  if (kind.value === 'direct') return { proxy: undefined, jumpId: '', jumpIds: undefined }
+  if (kind.value === 'jump') {
+    if (!selected.value.length) {
+      issue.value = 'jump'
+      return null
+    }
+    if (!validation.value.ok) {
+      issue.value = validation.value.reason
+      return null
+    }
+    return {
+      proxy: undefined,
+      jumpId: selected.value[0]!,
+      jumpIds: selected.value.length > 1 ? [...selected.value] : undefined,
+    }
   }
-  if (kind.value === 'direct' || kind.value === 'jump')
-    return { proxy: undefined, jumpId: kind.value === 'jump' ? selected.value : '' }
   if (!endpoint.value?.validate()) {
     issue.value = ''
     return null
@@ -60,6 +70,7 @@ function prepare() {
   return {
     proxy: { type: kind.value, address: address.value, port: port.value, user: user.value },
     jumpId: '',
+    jumpIds: undefined,
   }
 }
 defineExpose({ prepare })
@@ -73,11 +84,20 @@ defineExpose({ prepare })
     </div>
     <p v-if="kind === 'direct'" class="notice">{{ t('直接连接目标主机。') }}</p>
     <template v-if="kind === 'jump'">
-      <p v-if="usedBy" class="notice">{{ t('「{0}」正在使用这台跳板机，暂不支持多级跳转。', usedBy.name) }}</p>
-      <p v-else-if="!candidates.length" class="notice">{{ t('请先在主机库添加可用的跳板机。') }}</p>
-      <template v-else
-        ><JumpPicker :hosts="candidates" v-model="selected" @update:model-value="issue = ''" />
+      <p v-if="!candidates.length" class="notice">{{ t('请先在主机库添加可用的跳板机。') }}</p>
+      <template v-else>
+        <JumpPicker
+          :hosts="candidates"
+          :all-hosts="hosts"
+          :current-id="initial.id"
+          v-model="selected"
+          @update:model-value="issue = ''"
+        />
         <span v-if="issue === 'jump'" class="warning" role="alert">{{ t('请选择跳板机') }}</span>
+        <span v-else-if="issue === 'cycle'" class="warning" role="alert">{{ t('跳板机配置存在循环引用') }}</span>
+        <span v-else-if="issue === 'duplicate'" class="warning" role="alert">{{ t('跳板链中不能包含重复的跳板机') }}</span>
+        <span v-else-if="issue === 'limit'" class="warning" role="alert">{{ t('跳板链最多支持 8 级') }}</span>
+        <span v-else-if="issue === 'missing'" class="warning" role="alert">{{ t('跳板机已不存在，请重新选择') }}</span>
       </template>
     </template>
     <div v-else-if="kind !== 'direct'" class="fields">

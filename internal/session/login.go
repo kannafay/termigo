@@ -16,23 +16,62 @@ type sshConnector struct {
 }
 
 type Login struct {
-	Attempt       string     `json:"attempt,omitempty"`
-	Shell         string     `json:"shell,omitempty"`
-	Secret        string     `json:"secret,omitempty"`
-	SkipForwards  bool       `json:"skipForwards,omitempty"`
-	Confirmed     string     `json:"confirmed,omitempty"`
-	ProxyPassword string     `json:"proxyPassword,omitempty"`
-	Jump          *host.Host `json:"jump,omitempty"`
-	JumpSecret    string     `json:"jumpSecret,omitempty"`
-	JumpConfirmed string     `json:"jumpConfirmed,omitempty"`
+	Attempt       string            `json:"attempt,omitempty"`
+	Shell         string            `json:"shell,omitempty"`
+	Secret        string            `json:"secret,omitempty"`
+	SkipForwards  bool              `json:"skipForwards,omitempty"`
+	Confirmed     string            `json:"confirmed,omitempty"`
+	ProxyPassword string            `json:"proxyPassword,omitempty"`
+	Jump          *host.Host        `json:"jump,omitempty"`
+	JumpSecret    string            `json:"jumpSecret,omitempty"`
+	JumpConfirmed string            `json:"jumpConfirmed,omitempty"`
+	Jumps         []host.Host       `json:"jumps,omitempty"`
+	JumpSecrets   map[string]string `json:"jumpSecrets,omitempty"`
+	JumpConfirms  map[string]string `json:"jumpConfirms,omitempty"`
+}
+
+func (l Login) hasRouteState() bool {
+	return l.Secret != "" || l.Confirmed != "" || l.ProxyPassword != "" ||
+		l.Jump != nil || l.JumpSecret != "" || l.JumpConfirmed != "" ||
+		len(l.Jumps) > 0 || len(l.JumpSecrets) > 0 || len(l.JumpConfirms) > 0
+}
+
+func (l Login) jumpSecretFor(hop host.Host, index int) string {
+	if v := l.JumpSecrets[hop.ID]; v != "" {
+		return v
+	}
+	if index == 0 {
+		return l.JumpSecret
+	}
+	return ""
+}
+
+func (l Login) jumpConfirmedFor(hop host.Host, index int) string {
+	if v := l.JumpConfirms[hop.ID]; v != "" {
+		return v
+	}
+	if index == 0 {
+		return l.JumpConfirmed
+	}
+	return ""
 }
 
 type OpenResult struct {
-	ID          string     `json:"id"`
-	Step        string     `json:"step"`
-	Offline     string     `json:"offline,omitempty"`
-	Jump        *host.Host `json:"jump,omitempty"`
-	Fingerprint string     `json:"fingerprint"`
+	ID          string      `json:"id"`
+	Step        string      `json:"step"`
+	Offline     string      `json:"offline,omitempty"`
+	Jump        *host.Host  `json:"jump,omitempty"`
+	Jumps       []host.Host `json:"jumps,omitempty"`
+	JumpIndex   int         `json:"jumpIndex,omitempty"`
+	Fingerprint string      `json:"fingerprint"`
+}
+
+func jumpAt(jumps []host.Host, index int) *host.Host {
+	if index < 0 || index >= len(jumps) {
+		return nil
+	}
+	hop := jumps[index]
+	return &hop
 }
 
 // Never redirect a pending login (including a proxy password) after a host edit.
@@ -66,7 +105,19 @@ func sameConnection(a, b host.Host) bool {
 	return a.ID == b.ID && a.Address == b.Address && a.Port == b.Port && a.User == b.User &&
 		a.Auth == b.Auth && a.HasSecret == b.HasSecret && a.KeyFingerprint == b.KeyFingerprint &&
 		a.IdentityFile == b.IdentityFile && a.AgentForward == b.AgentForward && a.Proxy == b.Proxy &&
-		a.JumpID == b.JumpID && slices.Equal(a.Forwards, b.Forwards)
+		slices.Equal(a.JumpChain(), b.JumpChain()) && slices.Equal(a.Forwards, b.Forwards)
+}
+
+func needsVault(target *host.Host, jumps []host.Host) bool {
+	if target != nil && target.HasSecret {
+		return true
+	}
+	for _, hop := range jumps {
+		if hop.HasSecret {
+			return true
+		}
+	}
+	return false
 }
 
 // A login challenge or an offline result has no live connection to publish.
@@ -83,55 +134,63 @@ func (s *sshConnector) login(ctx context.Context, target *host.Host, login Login
 		}
 		login.SkipForwards = false
 	}
-	jump, err := s.resolveJump(h, login)
+	jumps, err := s.resolveJumps(h, login)
 	if err != nil {
 		return nil, OpenResult{}, err
 	}
-	if h != nil && (h.HasSecret || jump != nil && jump.HasSecret) {
+	if needsVault(h, jumps) {
 		state, err := s.book.VaultState()
 		if err != nil {
 			return nil, OpenResult{}, err
 		}
 		if state != "open" {
-			return nil, OpenResult{Step: "unlock", Jump: jump}, nil
+			return nil, OpenResult{Step: "unlock", Jump: jumpAt(jumps, 0), Jumps: jumps}, nil
 		}
 	}
 	first := h
-	if jump != nil {
-		first = jump
+	if len(jumps) > 0 {
+		first = &jumps[0]
 	}
 	if first != nil && first.Proxy.User != "" && login.ProxyPassword == "" {
-		return nil, OpenResult{Step: "proxy", Jump: jump}, nil
+		return nil, OpenResult{Step: "proxy", Jump: jumpAt(jumps, 0), Jumps: jumps}, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, OpenResult{}, err
 	}
-	t, err := connect(ctx, h, jump, login)
+	t, err := connect(ctx, h, jumps, login)
 	if err != nil {
-		result, err := loginFailure(ctx, jump, err)
+		result, err := loginFailure(ctx, jumps, err)
 		return nil, result, err
 	}
-	return t, OpenResult{Jump: jump}, nil
+	return t, OpenResult{Jump: jumpAt(jumps, 0), Jumps: jumps}, nil
 }
 
-func loginFailure(ctx context.Context, jump *host.Host, err error) (OpenResult, error) {
+func loginFailure(ctx context.Context, jumps []host.Host, err error) (OpenResult, error) {
 	var challenge *unknownHost
+	var jumpAuth *jumpAuthError
 	var offline *dialFailure
 	switch {
 	case errors.As(err, &offline) && !errors.Is(ctx.Err(), context.Canceled):
 		return OpenResult{Offline: err.Error()}, nil
 	case errors.As(err, &challenge):
-		step := "trust"
 		if challenge.jump {
-			step = "trustJump"
+			return OpenResult{
+				Step:        "trustJump",
+				Jump:        jumpAt(jumps, challenge.jumpIndex),
+				Jumps:       jumps,
+				JumpIndex:   challenge.jumpIndex,
+				Fingerprint: challenge.fingerprint,
+			}, nil
 		}
-		return OpenResult{Step: step, Jump: jump, Fingerprint: challenge.fingerprint}, nil
+		return OpenResult{Step: "trust", Jump: jumpAt(jumps, 0), Jumps: jumps, Fingerprint: challenge.fingerprint}, nil
+	case errors.As(err, &jumpAuth):
+		return OpenResult{Step: "jump", Jump: jumpAt(jumps, jumpAuth.index), Jumps: jumps, JumpIndex: jumpAuth.index}, nil
 	case errors.Is(err, errFileLogin):
-		return OpenResult{Step: "sftp", Jump: jump}, nil
+		return OpenResult{Step: "sftp", Jump: jumpAt(jumps, 0), Jumps: jumps}, nil
 	case errors.Is(err, errPasswordRequired), errors.Is(err, host.ErrPassphrase):
-		return OpenResult{Step: "jump", Jump: jump}, nil
+		return OpenResult{Step: "jump", Jump: jumpAt(jumps, 0), Jumps: jumps}, nil
 	case errors.Is(err, host.ErrLocked):
-		return OpenResult{Step: "unlock", Jump: jump}, nil
+		return OpenResult{Step: "unlock", Jump: jumpAt(jumps, 0), Jumps: jumps}, nil
 	default:
 		return OpenResult{}, err
 	}

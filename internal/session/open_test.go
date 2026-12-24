@@ -30,7 +30,7 @@ func TestShutdownWaitsForOpenAndClose(t *testing.T) {
 		late := &countedConnection{}
 		started, release := make(chan struct{}), make(chan struct{})
 		go func() {
-			_, err := s.open(t.Context(), nil, Login{}, func(ctx context.Context, _, _ *host.Host, _ Login) (connection, error) {
+			_, err := s.open(t.Context(), nil, Login{}, func(ctx context.Context, _ *host.Host, _ []host.Host, _ Login) (connection, error) {
 				close(started)
 				<-ctx.Done()
 				<-release
@@ -70,8 +70,8 @@ func TestCancelOpenDuringConnect(t *testing.T) {
 	s := New(nil, t.TempDir())
 	defer s.Shutdown()
 	late := &countedConnection{}
-	result, err := s.open(t.Context(), nil, Login{Attempt: "one"}, func(ctx context.Context, _, _ *host.Host, login Login) (connection, error) {
-		if login != (Login{}) {
+	result, err := s.open(t.Context(), nil, Login{Attempt: "one"}, func(ctx context.Context, _ *host.Host, _ []host.Host, login Login) (connection, error) {
+		if login.Attempt != "" || login.hasRouteState() {
 			t.Fatal("attempt identifier reached authentication")
 		}
 		s.CancelOpen("another")
@@ -97,7 +97,7 @@ func TestCloseAfterOpenCompletes(t *testing.T) {
 	s := New(nil, t.TempDir())
 	defer s.Shutdown()
 	active := &countedConnection{}
-	result, err := s.open(t.Context(), nil, Login{Attempt: "one"}, func(context.Context, *host.Host, *host.Host, Login) (connection, error) {
+	result, err := s.open(t.Context(), nil, Login{Attempt: "one"}, func(context.Context, *host.Host, []host.Host, Login) (connection, error) {
 		return active, nil
 	})
 	if err != nil || result.ID == "" || len(s.pending) != 0 {

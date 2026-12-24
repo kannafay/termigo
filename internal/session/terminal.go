@@ -26,19 +26,19 @@ type terminalService struct {
 
 // Open starts a local shell or SSH session. Pending prompts have no live socket.
 func (s *terminalService) Open(ctx context.Context, target *host.Host, cols, rows int, login Login) (OpenResult, error) {
-	return s.sessions.open(ctx, target, login, func(ctx context.Context, h, jump *host.Host, login Login) (connection, error) {
-		return s.connect(ctx, h, jump, cols, rows, login)
+	return s.sessions.open(ctx, target, login, func(ctx context.Context, h *host.Host, jumps []host.Host, login Login) (connection, error) {
+		return s.connect(ctx, h, jumps, cols, rows, login)
 	})
 }
 
-func (s *terminalService) connect(ctx context.Context, h, jump *host.Host, cols, rows int, login Login) (*terminal, error) {
+func (s *terminalService) connect(ctx context.Context, h *host.Host, jumps []host.Host, cols, rows int, login Login) (*terminal, error) {
 	if h == nil {
 		return s.openLocal(login.Shell, cols, rows)
 	}
-	if !h.HasSecret && h.Proxy.Type == "" && jump == nil {
+	if !h.HasSecret && h.Proxy.Type == "" && len(jumps) == 0 {
 		return s.openNative(h, cols, rows, 0)
 	}
-	conn, err := s.sessions.dialRoute(ctx, *h, jump, login)
+	conn, err := s.sessions.dialRoute(ctx, *h, jumps, login)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +109,7 @@ func (s *terminalService) command(target *host.Host, localPort int) (string, []s
 			"-o", "IdentitiesOnly=yes", "-i", h.IdentityFile,
 		)
 	}
-	if h.Proxy.Type != "" || h.JumpID != "" {
+	if h.Proxy.Type != "" || len(h.JumpChain()) > 0 {
 		if localPort == 0 {
 			return "", nil, errors.New("代理通道尚未就绪")
 		}

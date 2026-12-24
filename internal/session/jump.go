@@ -13,22 +13,45 @@ import (
 
 var errPasswordRequired = errors.New("请输入 SSH 密码")
 
-// A response to a prompt is valid only for the same saved jump host.
-func (s *sshConnector) resolveJump(target *host.Host, login Login) (*host.Host, error) {
-	if target == nil || target.JumpID == "" {
+type jumpAuthError struct {
+	index int
+	err   error
+}
+
+func (e *jumpAuthError) Error() string { return e.err.Error() }
+func (e *jumpAuthError) Unwrap() error { return e.err }
+
+// A response to a prompt is valid only for the exact same saved jump chain.
+func (s *sshConnector) resolveJumps(target *host.Host, login Login) ([]host.Host, error) {
+	if target == nil || len(target.JumpChain()) == 0 {
 		return nil, nil
 	}
-	jump, err := s.book.Lookup(target.JumpID)
+	jumps, err := s.book.ResolveJumpChain(*target)
 	if err != nil {
 		return nil, fmt.Errorf("无法读取跳板机：%w", err)
 	}
-	if jump.JumpID != "" || jump.ID == target.ID {
-		return nil, errors.New("跳板机配置无效，请选择直接连接或使用代理的主机")
+	if !login.hasRouteState() {
+		return jumps, nil
 	}
-	if login != (Login{}) && (login.Jump == nil || !sameConnection(*login.Jump, jump)) {
+	if !sameJumpSnapshot(jumps, login) {
 		return nil, errors.New("跳板机信息已更改，请重新连接")
 	}
-	return &jump, nil
+	return jumps, nil
+}
+
+func sameJumpSnapshot(jumps []host.Host, login Login) bool {
+	if len(login.Jumps) > 0 {
+		if len(login.Jumps) != len(jumps) {
+			return false
+		}
+		for i := range jumps {
+			if !sameConnection(login.Jumps[i], jumps[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return login.Jump != nil && len(jumps) == 1 && sameConnection(*login.Jump, jumps[0])
 }
 
 func (s *sshConnector) authentication(h host.Host, password string) ssh.AuthMethod {
@@ -47,8 +70,8 @@ func (s *sshConnector) authentication(h host.Host, password string) ssh.AuthMeth
 	}
 }
 
-// The jump connection belongs exclusively to this tab. Closing its transport
-// also releases the target channel and interrupts any pending reads.
+// The jump chain belongs exclusively to this tab. Closing its transports in
+// reverse order releases the target channel and interrupts any pending reads.
 type jumpConn struct {
 	net.Conn
 	close func() error
@@ -56,26 +79,62 @@ type jumpConn struct {
 
 func (c *jumpConn) Close() error { return c.close() }
 
-func (s *sshConnector) dialRoute(ctx context.Context, target host.Host, jump *host.Host, login Login) (net.Conn, error) {
-	if jump == nil {
+func (s *sshConnector) dialRoute(ctx context.Context, target host.Host, jumps []host.Host, login Login) (net.Conn, error) {
+	if len(jumps) == 0 {
 		return dialTarget(ctx, target, login.ProxyPassword)
 	}
-	c, err := dialTarget(ctx, *jump, login.ProxyPassword)
-	if err != nil {
-		return nil, fmt.Errorf("跳板机连接失败：%w", err)
-	}
-	client, err := s.sshClient(ctx, c, *jump, login.JumpConfirmed, s.authentication(*jump, login.JumpSecret))
-	if err != nil {
-		var challenge *unknownHost
-		if errors.As(err, &challenge) {
-			challenge.jump = true
+	clients := make([]*ssh.Client, 0, len(jumps))
+	closeClients := func() error {
+		var firstErr error
+		for i := len(clients) - 1; i >= 0; i-- {
+			if err := clients[i].Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
 		}
+		return firstErr
+	}
+	conn, err := dialTarget(ctx, jumps[0], login.ProxyPassword)
+	if err != nil {
 		return nil, fmt.Errorf("跳板机连接失败：%w", err)
 	}
-	channel, err := client.DialContext(ctx, "tcp", destination(target))
+	for i, hop := range jumps {
+		if i > 0 {
+			next, err := clients[i-1].DialContext(ctx, "tcp", destination(hop))
+			if err != nil {
+				_ = closeClients()
+				return nil, fmt.Errorf("跳板机连接失败：%w", errors.New("无法连接下一级跳板机，请检查地址、端口和转发权限"))
+			}
+			conn = next
+		}
+		client, err := s.sshClient(ctx, conn, hop, login.jumpConfirmedFor(hop, i), s.authentication(hop, login.jumpSecretFor(hop, i)))
+		if err != nil {
+			_ = conn.Close()
+			_ = closeClients()
+			var challenge *unknownHost
+			if errors.As(err, &challenge) {
+				challenge.jump = true
+				challenge.jumpIndex = i
+			}
+			if errors.Is(err, errPasswordRequired) || errors.Is(err, host.ErrPassphrase) {
+				return nil, &jumpAuthError{index: i, err: err}
+			}
+			return nil, fmt.Errorf("跳板机连接失败：%w", err)
+		}
+		clients = append(clients, client)
+	}
+	channel, err := clients[len(clients)-1].DialContext(ctx, "tcp", destination(target))
 	if err != nil {
-		_ = client.Close()
+		_ = closeClients()
 		return nil, errors.New("跳板机无法连接目标主机，请检查目标地址、端口和转发权限")
 	}
-	return &jumpConn{channel, sync.OnceValue(client.Close)}, nil
+	return &jumpConn{
+		Conn: channel,
+		close: sync.OnceValue(func() error {
+			err := channel.Close()
+			if cerr := closeClients(); err == nil {
+				err = cerr
+			}
+			return err
+		}),
+	}, nil
 }

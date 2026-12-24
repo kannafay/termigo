@@ -6,6 +6,7 @@ import type { EditStatus } from './useExitProtection'
 import type { Project } from './sftpConnection'
 import { createPaneLayout, type PaneLayout } from '../terminal/layout.ts'
 import { defaultLocalShell, localShellName } from '../terminal/shells.ts'
+import { sameJumpChain } from '../hosts/jumpChain.ts'
 
 type Activity = { edits?: EditStatus; transfers: number }
 
@@ -34,7 +35,7 @@ function sameProjectHost(a: Host, b: Host) {
     a.address === b.address &&
     a.port === b.port &&
     a.user === b.user &&
-    a.jumpId === b.jumpId &&
+    sameJumpChain(a, b) &&
     a.proxy?.type === b.proxy?.type &&
     a.proxy?.address === b.proxy?.address &&
     a.proxy?.port === b.proxy?.port &&

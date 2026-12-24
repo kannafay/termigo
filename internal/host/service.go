@@ -130,18 +130,12 @@ func (s *Service) SaveCredential(item Host, edit CredentialEdit) ([]Host, error)
 	} else if i < 0 {
 		return nil, ErrNotFound
 	}
-	if item.JumpID != "" {
-		j := index(items, item.JumpID)
-		if j < 0 {
-			return nil, errors.New("跳板机已不存在，请重新选择")
-		}
-		if items[j].JumpID != "" {
-			return nil, errors.New("暂不支持多级跳板机")
-		}
-		if err := checkJumpUsage(items, item.ID); err != nil {
-			return nil, err
-		}
+	saved := items[i]
+	items[i].Host = item
+	if err := validateJumpGraph(items); err != nil {
+		return nil, err
 	}
+	items[i] = saved
 	next, err := s.updateCredential(items[i], item, edit)
 	if err != nil {
 		return nil, err
@@ -152,7 +146,7 @@ func (s *Service) SaveCredential(item Host, edit CredentialEdit) ([]Host, error)
 
 func checkJumpUsage(items []record, id string) error {
 	for _, item := range items {
-		if item.JumpID == id {
+		if hostUsesJump(item.Host, id) {
 			return fmt.Errorf("「%s」正在使用这台跳板机，请先更改它的连接设置", item.Name)
 		}
 	}

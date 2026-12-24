@@ -26,7 +26,7 @@ type connections struct {
 	draining sync.WaitGroup
 }
 
-type connectFunc func(context.Context, *host.Host, *host.Host, Login) (connection, error)
+type connectFunc func(context.Context, *host.Host, []host.Host, Login) (connection, error)
 
 // Both session types share route validation, login challenges and cancellation.
 func (s *connections) open(ctx context.Context, target *host.Host, login Login, connect connectFunc) (OpenResult, error) {
@@ -38,7 +38,11 @@ func (s *connections) open(ctx context.Context, target *host.Host, login Login, 
 	if attempt == "" {
 		attempt = id
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	timeout := 15 * time.Second
+	if target != nil && len(target.JumpChain()) > 0 {
+		timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	s.mu.Lock()
 	if s.stopped {

@@ -25,7 +25,21 @@ type Host struct {
 	AgentForward   bool      `json:"agentForward,omitempty"`
 	Proxy          Proxy     `json:"proxy,omitzero"`
 	JumpID         string    `json:"jumpId,omitempty"`
+	JumpIDs        []string  `json:"jumpIds,omitempty"`
 	Forwards       []Forward `json:"forwards,omitempty"`
+}
+
+const MaxJumpHops = 8
+
+// JumpChain returns the host's configured jump IDs in dial order.
+func (h Host) JumpChain() []string {
+	if len(h.JumpIDs) > 0 {
+		return h.JumpIDs
+	}
+	if h.JumpID != "" {
+		return []string{h.JumpID}
+	}
+	return nil
 }
 
 // Proxy contains only public connection settings. A proxy password is used
@@ -107,13 +121,12 @@ func Normalize(h Host) (Host, error) {
 	if err != nil {
 		return Host{}, err
 	}
-	if h.JumpID != "" {
-		if h.JumpID == h.ID {
-			return Host{}, errors.New("不能将主机自身设为跳板机")
-		}
-		if h.Proxy.Type != "" {
-			return Host{}, errors.New("使用跳板机时，请在跳板机上配置代理")
-		}
+	h.JumpID, h.JumpIDs, err = normalizeJumpChain(h.ID, h.JumpID, h.JumpIDs)
+	if err != nil {
+		return Host{}, err
+	}
+	if h.JumpID != "" && h.Proxy.Type != "" {
+		return Host{}, errors.New("使用跳板机时，请在跳板机上配置代理")
 	}
 	if !validAddress(h.Address) {
 		return Host{}, errors.New("请输入有效的 IP 地址或主机名")

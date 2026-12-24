@@ -31,6 +31,7 @@ import { useReconnect } from '../composables/useReconnect'
 import { beginSession } from '../composables/sessionAttempt'
 import { useBroadcastContext } from '../composables/useBroadcast'
 import { formatTarget } from '../composables/useHosts'
+import { mergeLogin } from '../hosts/jumpChain'
 import { bindTerminalInput, selectText } from '../terminal/input'
 import { ScrollbarAddon } from '../terminal/scrollbar'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
@@ -84,6 +85,7 @@ const prompt = shallowRef<OpenResult>()
 let login: Login = {}
 let connecting: ReturnType<typeof beginSession> | undefined
 let lastJump: Login['jump']
+let lastJumps: Login['jumps']
 const { seconds, pending, schedule, reset, stop } = useReconnect(
   () => props.autoReconnect && !!props.host?.hasSecret,
   () => void start(true),
@@ -332,7 +334,7 @@ function cancelLogin() {
 }
 
 function resume(reply: Login) {
-  login = { ...login, jump: prompt.value?.jump, ...reply }
+  login = mergeLogin(login, prompt.value, reply, lastJumps, lastJump)
   void start()
 }
 
@@ -350,6 +352,7 @@ async function start(automatic = false) {
     const request: Login = automatic ? {} : { ...login }
     if (!props.host && props.shell) request.shell = props.shell
     if (props.skipForwards && props.host) request.skipForwards = true
+    if (lastJumps?.length) request.jumps = lastJumps
     if (lastJump) request.jump = lastJump
     connecting = beginSession(Sessions, request, (input) =>
       Sessions.Open(props.host, terminal.cols, terminal.rows, input),
@@ -374,6 +377,7 @@ async function start(automatic = false) {
     }
     login = {}
     lastJump = result.jump
+    lastJumps = result.jumps?.length ? result.jumps : undefined
     const key = result.id
     id.value = key
     if (key && props.host) emit('connected', props.host)

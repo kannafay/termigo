@@ -219,3 +219,213 @@ func testJumpLogin(t *testing.T, mode string) {
 		t.Fatal("accepted a stale gateway prompt")
 	}
 }
+
+func serveMultiJump(l net.Listener, hop1, hop2, target *ssh.ServerConfig) error {
+	c, err := l.Accept()
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(8 * time.Second))
+	conn1, channels1, requests1, err := ssh.NewServerConn(c, hop1)
+	if err != nil {
+		return err
+	}
+	defer conn1.Close()
+	go ssh.DiscardRequests(requests1)
+	ch1, ok := <-channels1
+	if !ok || ch1.ChannelType() != "direct-tcpip" {
+		return errors.New("expected hop2 channel")
+	}
+	var req1 struct {
+		Host       string
+		Port       uint32
+		Origin     string
+		OriginPort uint32
+	}
+	if ssh.Unmarshal(ch1.ExtraData(), &req1) != nil || req1.Host != "hop2.invalid" || req1.Port != 2222 {
+		return errors.New("incorrect hop2 destination")
+	}
+	stream1, reqs1, err := ch1.Accept()
+	if err != nil {
+		return err
+	}
+	defer stream1.Close()
+	go ssh.DiscardRequests(reqs1)
+
+	conn2, channels2, requests2, err := ssh.NewServerConn(fixtureChannel{c, stream1}, hop2)
+	if err != nil {
+		return err
+	}
+	defer conn2.Close()
+	go ssh.DiscardRequests(requests2)
+	ch2, ok := <-channels2
+	if !ok || ch2.ChannelType() != "direct-tcpip" {
+		return errors.New("expected target channel")
+	}
+	var req2 struct {
+		Host       string
+		Port       uint32
+		Origin     string
+		OriginPort uint32
+	}
+	if ssh.Unmarshal(ch2.ExtraData(), &req2) != nil || req2.Host != "target.invalid" || req2.Port != 2202 {
+		return errors.New("incorrect target destination")
+	}
+	stream2, reqs2, err := ch2.Accept()
+	if err != nil {
+		return err
+	}
+	defer stream2.Close()
+	go ssh.DiscardRequests(reqs2)
+	return replyMarker(fixtureChannel{c, stream2}, target)
+}
+
+func TestMultiHopJumpLogin(t *testing.T) {
+	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	dir := t.TempDir()
+	book := host.New(dir)
+	s := New(book, dir)
+	defer s.Shutdown()
+	if err := book.UnlockVault("test-only-master", true); err != nil {
+		t.Fatal(err)
+	}
+
+	_, key1 := testKey(t)
+	_, key2 := testKey(t)
+	_, targetKey := testKey(t)
+
+	hop1Cfg := &ssh.ServerConfig{
+		PasswordCallback: func(m ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
+			if m.User() != "gw1" || string(p) != "secret-1" {
+				return nil, errors.New("invalid hop1 login")
+			}
+			return nil, nil
+		},
+	}
+	hop1Cfg.AddHostKey(key1)
+
+	hop2Cfg := &ssh.ServerConfig{
+		PasswordCallback: func(m ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
+			if m.User() != "gw2" || string(p) != "secret-2" {
+				return nil, errors.New("invalid hop2 login")
+			}
+			return nil, nil
+		},
+	}
+	hop2Cfg.AddHostKey(key2)
+
+	var targetLogins atomic.Int32
+	targetCfg := &ssh.ServerConfig{
+		PasswordCallback: func(m ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
+			targetLogins.Add(1)
+			if m.User() != "dev" || string(p) != "secret-target" {
+				return nil, errors.New("invalid target login")
+			}
+			return nil, nil
+		},
+	}
+	targetCfg.AddHostKey(targetKey)
+
+	items, err := book.Save(host.Host{Address: "127.0.0.1", User: "gw1", Port: l.Addr().(*net.TCPAddr).Port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hop1Host := items[0]
+	items, err = book.Save(host.Host{Address: "hop2.invalid", User: "gw2", Port: 2222})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hop2Host := items[1]
+	items, err = book.SaveCredential(
+		host.Host{Address: "target.invalid", User: "dev", Port: 2202, Auth: host.AuthPassword, JumpIDs: []string{hop1Host.ID, hop2Host.ID}},
+		host.CredentialEdit{Action: "store", Secret: "secret-target"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetHost := items[2]
+
+	login := Login{JumpSecrets: map[string]string{}, JumpConfirms: map[string]string{}}
+	step := func(want string, wantIdx int) OpenResult {
+		t.Helper()
+		_ = l.SetDeadline(time.Now().Add(5 * time.Second))
+		done := make(chan error, 1)
+		go func() { done <- serveMultiJump(l, hop1Cfg, hop2Cfg, targetCfg) }()
+		r, err := s.Open(t.Context(), &targetHost, 100, 30, login)
+		if err != nil || r.Step != want || r.JumpIndex != wantIdx {
+			t.Fatalf("want step=%q idx=%d, got %+v err=%v", want, wantIdx, r, err)
+		}
+		if len(r.Jumps) != 2 || r.Jumps[0].ID != hop1Host.ID || r.Jumps[1].ID != hop2Host.ID {
+			t.Fatalf("unexpected jumps slice: %+v", r.Jumps)
+		}
+		if want != "" {
+			if r.ID != "" || r.Jump == nil || <-done == nil {
+				t.Fatalf("invalid challenge: %+v", r)
+			}
+			login.Jumps = r.Jumps
+			login.Jump = r.Jump
+			return r
+		}
+		readUntil(t, s, r.ID, "TERMIGO-PEER-OK")
+		if err := s.Write(r.ID, "received\r"); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil && !errors.Is(err, io.EOF) {
+			t.Fatal(err)
+		}
+		s.Close(r.ID)
+		return r
+	}
+
+	// Hop 1: fingerprint then password.
+	r := step("trustJump", 0)
+	if r.Fingerprint != ssh.FingerprintSHA256(key1.PublicKey()) || r.Jump.ID != hop1Host.ID {
+		t.Fatalf("wrong hop1 fingerprint challenge: %+v", r)
+	}
+	login.JumpConfirms[hop1Host.ID] = r.Fingerprint
+
+	r = step("jump", 0)
+	if r.Jump.ID != hop1Host.ID {
+		t.Fatalf("wrong hop1 auth challenge: %+v", r)
+	}
+	login.JumpSecrets[hop1Host.ID] = "secret-1"
+
+	// Hop 2: fingerprint then password.
+	r = step("trustJump", 1)
+	if r.Fingerprint != ssh.FingerprintSHA256(key2.PublicKey()) || r.Jump.ID != hop2Host.ID {
+		t.Fatalf("wrong hop2 fingerprint challenge: %+v", r)
+	}
+	login.JumpConfirms[hop2Host.ID] = r.Fingerprint
+
+	r = step("jump", 1)
+	if r.Jump.ID != hop2Host.ID {
+		t.Fatalf("wrong hop2 auth challenge: %+v", r)
+	}
+	login.JumpSecrets[hop2Host.ID] = "secret-2"
+
+	// Target: fingerprint then full connection.
+	r = step("trust", 0)
+	if r.Fingerprint != ssh.FingerprintSHA256(targetKey.PublicKey()) || targetLogins.Load() != 0 {
+		t.Fatalf("wrong target trust challenge: %+v", r)
+	}
+	login.Confirmed = r.Fingerprint
+
+	step("", 0)
+	if targetLogins.Load() != 1 {
+		t.Fatalf("expected 1 target login, got %d", targetLogins.Load())
+	}
+
+	// Modifying hop2 must invalidate stale login snapshot.
+	hop2Host.User = "changed"
+	if _, err := book.Save(hop2Host); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Open(t.Context(), &targetHost, 100, 30, login); err == nil {
+		t.Fatal("accepted stale second-hop snapshot")
+	}
+}
