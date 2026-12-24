@@ -360,6 +360,12 @@ function send(key: string, text: string) {
   broadcast.dispatch(paneId, text, () => writeSession(key, text))
 }
 
+const endedTone = computed<'warn' | 'error' | 'idle'>(() => {
+  if (seconds.value) return 'warn'
+  if (ended.value && ended.value !== '会话已结束') return 'error'
+  return 'idle'
+})
+
 function cancelLogin() {
   prompt.value = undefined
   login = {}
@@ -614,17 +620,26 @@ onUnmounted(() => terminal?.dispose())
       @close="setServerMonitor(false)"
     />
     <div v-if="ended || pending" class="ended" role="status">
-      <ScrollArea class="reason">
-        <template v-if="pending">{{ t('正在重新连接…') }}</template>
-        <template v-else-if="seconds">{{ t('连接已中断，{0} 秒后重连', seconds) }}</template>
-        <template v-else>{{ message(ended) }}</template>
-      </ScrollArea>
-      <button v-if="seconds || pending" class="button" @click="stop">{{ t('取消') }}</button>
-      <button v-if="!pending" class="button primary" @click="start()">
-        <RotateCw :size="14" />
-        {{ seconds ? t('立即重连') : host ? t('重新连接') : t('重新打开') }}
-      </button>
-      <button class="icon-btn" :aria-label="t('关闭会话')" @click="$emit('close')"><X /></button>
+      <div class="ended-message">
+        <RotateCw v-if="pending" :size="14" class="status-spin loading-spin" aria-hidden="true" />
+        <span v-else class="status-dot" :data-tone="endedTone" aria-hidden="true" />
+        <ScrollArea class="reason" padding="0">
+          <template v-if="pending">{{ t('正在重新连接…') }}</template>
+          <template v-else-if="seconds">{{ t('连接已中断，{0} 秒后重连', seconds) }}</template>
+          <template v-else>{{ message(ended) }}</template>
+        </ScrollArea>
+      </div>
+      <div class="ended-actions">
+        <span class="ended-divider" aria-hidden="true" />
+        <button v-if="seconds || pending" type="button" class="ended-btn" @click="stop">{{ t('取消') }}</button>
+        <button v-if="!pending" type="button" class="ended-btn primary" @click="start()">
+          <RotateCw :size="13" aria-hidden="true" />
+          {{ seconds ? t('立即重连') : host ? t('重新连接') : t('重新打开') }}
+        </button>
+        <button type="button" class="icon-btn ended-close" :aria-label="t('关闭会话')" @click="$emit('close')">
+          <X :size="14" />
+        </button>
+      </div>
     </div>
     <SessionLogin
       v-if="host"
@@ -718,36 +733,123 @@ onUnmounted(() => terminal?.dispose())
   background: var(--button-hover);
 }
 .ended {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: min(640px, calc(100% - 32px));
+  margin: 6px 16px 4px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--separator);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--menu-shadow);
+}
+.ended-message {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-inline: 21px 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--control-radius);
-  background: var(--panel);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.status-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.status-dot[data-tone='warn'] {
+  background: var(--broadcast);
+}
+.status-dot[data-tone='error'] {
+  background: var(--error);
+}
+.status-spin {
+  flex: none;
+  color: var(--accent);
 }
 .reason {
-  flex: 1;
-  color: var(--label);
-  max-height: 6em;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+  max-height: 4.5em;
   overflow-wrap: anywhere;
   user-select: text;
 }
-@container (width < 360px) {
+.ended-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ended-divider {
+  width: 1px;
+  height: 14px;
+  margin-inline: 2px 4px;
+  background: var(--group-divider);
+}
+.ended-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--label);
+  white-space: nowrap;
+}
+.ended-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.ended-btn.primary {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.ended-btn.primary:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent-hover);
+}
+.ended-close {
+  border-radius: 7px;
+}
+@container (width < 380px) {
   .ended {
+    width: calc(100% - 24px);
+    max-width: none;
     flex-wrap: wrap;
-    padding: 6px;
-    gap: 4px;
+    padding: 8px 8px 8px 12px;
+    gap: 8px;
+  }
+  .ended-message {
+    flex-basis: 100%;
   }
   .reason {
-    flex-basis: 100%;
     max-height: 3em;
   }
-  .ended .button {
-    padding-inline: 6px;
-    min-width: 0;
-    font-size: 12px;
+  .ended-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .ended-divider {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ended {
+    animation: ended-in 160ms var(--ease);
+  }
+  @keyframes ended-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
   }
 }
 </style>

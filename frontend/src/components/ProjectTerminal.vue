@@ -398,9 +398,10 @@ onBeforeUnmount(() => {
       />
       <div v-if="warning" class="pt-warning warning" role="status">{{ message(warning) }}</div>
       <div v-if="ended && !id" class="pt-ended" role="status">
-        <span>{{ message(ended) }}</span>
-        <button v-if="session" type="button" class="button primary pt-retry" @click="start()">
-          <RotateCw :size="13" />
+        <span class="pt-dot" :data-error="ended !== '会话已结束' ? '' : undefined" aria-hidden="true" />
+        <span class="pt-ended-text truncate">{{ message(ended) }}</span>
+        <button v-if="session" type="button" class="pt-retry" @click="start()">
+          <RotateCw :size="12" aria-hidden="true" />
           {{ t('重新连接') }}
         </button>
       </div>
@@ -496,19 +497,51 @@ onBeforeUnmount(() => {
 }
 .pt-ended {
   position: absolute;
-  inset: 0;
-  display: flex;
+  bottom: 10px;
+  left: 50%;
+  translate: -50% 0;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
-  background: color-mix(in srgb, var(--panel) 88%, transparent);
-  color: var(--label);
-  font-size: 13px;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 5px 6px 5px 12px;
+  border: 1px solid var(--separator);
+  border-radius: 9px;
+  background: var(--panel);
+  box-shadow: var(--menu-shadow);
+  color: var(--ink);
+  font-size: 12.5px;
   z-index: 3;
 }
+.pt-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.pt-dot[data-error] {
+  background: var(--error);
+}
+.pt-ended-text {
+  min-width: 0;
+}
 .pt-retry {
-  height: 30px;
-  padding-inline: 10px;
-  font-size: 12.5px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.pt-retry:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent-hover);
 }
 </style>
