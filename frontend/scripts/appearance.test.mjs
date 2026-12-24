@@ -2,20 +2,24 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
-import { activeTheme, refreshTheme, startAppearance, themeColor, themeMode } from '../src/appearance.ts'
+import { accentColor, activeTheme, refreshTheme, startAppearance, themeColor, themeMode } from '../src/appearance.ts'
 import { terminalTheme, searchColors } from '../src/terminal/palette.ts'
 
 const startup = readFileSync(new URL('../public/appearance.js', import.meta.url), 'utf8')
 
-function environment(t, initial, light = true) {
+function environment(t, initial, light = true, initialAccent = null) {
   const media = Object.assign(new EventTarget(), { matches: light })
   const values = new Map([['theme', initial]])
+  if (initialAccent !== null) values.set('accent', initialAccent)
   const writes = []
   const localStorage = {
     getItem: (key) => values.get(key) ?? null,
     setItem(key, value) {
       writes.push(value)
       values.set(key, value)
+    },
+    removeItem(key) {
+      values.delete(key)
     },
   }
   const matchMedia = (query) => {
@@ -173,6 +177,68 @@ test('switching themes suppresses stale CSS transitions until the new theme fram
   stop()
   assert.equal(root['theme-switching'], false)
   assert.equal(frames.size, 0)
+})
+
+for (const [saved, expectedAccent, expectedDataset] of [
+  [null, 'purple', undefined],
+  ['unknown', 'purple', undefined],
+  ['purple', 'purple', undefined],
+  ['blue', 'blue', 'blue'],
+  ['graphite', 'graphite', 'graphite'],
+]) {
+  test(`initial accent ${saved} agrees with the first frame`, (t) => {
+    const { init, start, root, writes } = environment(t, 'dark', true, saved)
+    init()
+    assert.equal(root.dataset.accent, expectedDataset)
+    start()
+    assert.equal(accentColor.value, expectedAccent)
+    assert.equal(root.dataset.accent, expectedDataset)
+    assert.deepEqual(writes, [])
+  })
+}
+
+test('accent color persists non-default values, resets default cleanly, and syncs across windows', (t) => {
+  const { start, root, values, writes, sync } = environment(t, 'dark')
+  const frames = new Map()
+  let nextId = 1
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCancel = globalThis.cancelAnimationFrame
+  globalThis.requestAnimationFrame = (cb) => {
+    const id = nextId++
+    frames.set(id, cb)
+    return id
+  }
+  globalThis.cancelAnimationFrame = (id) => {
+    frames.delete(id)
+  }
+  t.after(() => {
+    if (prevRaf === undefined) delete globalThis.requestAnimationFrame
+    else globalThis.requestAnimationFrame = prevRaf
+    if (prevCancel === undefined) delete globalThis.cancelAnimationFrame
+    else globalThis.cancelAnimationFrame = prevCancel
+  })
+
+  start()
+  accentColor.value = 'cyan'
+  assert.equal(root.dataset.accent, 'cyan')
+  assert.equal(values.get('accent'), 'cyan')
+  assert.equal(root['theme-switching'], true)
+  assert.deepEqual(writes, ['cyan'])
+
+  accentColor.value = 'purple'
+  assert.equal(root.dataset.accent, undefined)
+  assert.equal(values.has('accent'), false)
+
+  values.set('accent', 'rose')
+  sync('accent')
+  assert.equal(accentColor.value, 'rose')
+  assert.equal(root.dataset.accent, 'rose')
+  assert.deepEqual(writes, ['cyan'])
+
+  values.delete('accent')
+  refreshTheme()
+  assert.equal(accentColor.value, 'purple')
+  assert.equal(root.dataset.accent, undefined)
 })
 
 test('expand short CSS colors before passing them to Monaco or xterm', () => {

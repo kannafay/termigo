@@ -6,7 +6,7 @@ import { Clipboard } from '@wailsio/runtime'
 import { Hosts, Opener, type Profile } from '../desktop'
 import { useErrorMessage } from '../errors'
 import { recoverDrafts } from '../composables/useDraftRecovery'
-import { themeMode, themeOptions } from '../appearance'
+import { accentColor, accentOptions, themeMode, themeOptions } from '../appearance'
 import AppSelect from './ui/AppSelect.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import VaultDialog from './VaultDialog.vue'
@@ -115,10 +115,21 @@ async function openDirectory() {
           <SegmentedControl v-model="themeMode" class="theme" :label="t('外观主题')" :items="themeItems" fit />
         </div>
         <div class="pref">
+          <span class="pref-label">{{ t('主题色') }}</span>
+          <AppSelect
+            v-model="accentColor"
+            class="pref-select"
+            :label="t('主题色')"
+            :items="accentOptions"
+            hide-label
+            compact
+          />
+        </div>
+        <div class="pref">
           <span class="pref-label">{{ t('语言') }}</span>
           <AppSelect
             v-model="language"
-            class="language-select"
+            class="pref-select"
             :label="t('语言')"
             :items="languages"
             :icon="Languages"
@@ -252,12 +263,12 @@ async function openDirectory() {
   font-size: 13px;
 }
 .theme,
-.language-select {
+.pref-select {
   width: auto;
   max-width: 100%;
   flex: none;
 }
-.language-select {
+.pref-select {
   min-width: 150px;
 }
 .compact-btn {

@@ -8,7 +8,11 @@
     if (mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
       root.dataset.theme = 'light'
     }
+    const accent = localStorage.getItem('accent')
+    if (accent && ['blue', 'cyan', 'green', 'orange', 'rose', 'graphite'].includes(accent)) {
+      root.dataset.accent = accent
+    }
   } catch {
-    // The stylesheet already defaults to dark.
+    // The stylesheet already defaults to dark purple.
   }
 })()

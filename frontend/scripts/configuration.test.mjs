@@ -12,7 +12,7 @@ import {
 
 function storage() {
   const data = new Map([
-    ['hostFolders', '["Existing"]'], ['hostGroupOrder', '["Production","Empty"]'], ['theme', 'light'], ['language', 'en'], ['fontSize', '18'], ['shortcuts', '{"local":"Alt+T"}'],
+    ['hostFolders', '["Existing"]'], ['hostGroupOrder', '["Production","Empty"]'], ['theme', 'light'], ['accent', 'blue'], ['language', 'en'], ['fontSize', '18'], ['shortcuts', '{"local":"Alt+T"}'],
     ['rememberConnections', 'false'], ['localShell', 'gitbash'], ['terminalSnippets', 'SECRET'], ['recentConnections', 'SECRET'],
   ])
   return {
@@ -40,6 +40,7 @@ test('versioned backups carry public host fields and normalized preferences only
   assert.equal(hosts[0].forwards[0].listenPort, 8080)
   assert.equal(hosts[1].proxy.type, 'http')
   assert.equal(preferences.language, 'en')
+  assert.equal(preferences.accent, 'blue')
   assert.equal(preferences.rememberConnections, false)
   assert.equal(preferences.localShell, 'gitbash')
   assert.equal(preferences.terminalAppearance.size, 18)
@@ -52,7 +53,7 @@ test('invalid backup data fails before any writes and unknown keys do not reach 
   const raw = exportConfig([], [], store)
   assert.throws(() => readConfig('{'))
   for (const mutate of [
-    d => d.version++, d => d.preferences.language = 'fr', d => d.groups.push(' '), d => d.preferences.shortcuts.local = 'Ctrl+K',
+    d => d.version++, d => d.preferences.language = 'fr', d => d.preferences.accent = 'neon', d => d.groups.push(' '), d => d.preferences.shortcuts.local = 'Ctrl+K',
     d => d.preferences.sidebarWidth = 2000, d => d.preferences.terminalAppearance.size = '12px',
     d => d.preferences.localShell = 'C:\\bad.exe',
     d => d.preferences.terminalHighlights = { enabled: 'yes', rules: [] },
@@ -62,8 +63,10 @@ test('invalid backup data fails before any writes and unknown keys do not reach 
     assert.throws(() => readConfig(JSON.stringify(d)))
   }
   const data = JSON.parse(raw)
+  delete data.preferences.accent
   data.preferences.recentConnections = 'foreign'
   const { preferences } = readConfig(JSON.stringify(data))
+  assert.equal(preferences.accent, 'purple')
   await applyConfig(store, ['New'], preferences, async () => {})
   assert.equal(store.getItem('recentConnections'), 'SECRET')
   assert.equal(store.getItem('hostFolders'), '["New"]')

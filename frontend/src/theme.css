@@ -126,6 +126,48 @@
 :root:lang(en) {
   font-weight: 400;
 }
+:root[data-accent='blue'] {
+  --accent: #7bb4ff;
+  --accent-hover: #9bc7ff;
+  --accent-fill: #2f6fe4;
+  --accent-fill-hover: #3e7df0;
+  --accent-soft: #7bb4ff1c;
+}
+:root[data-accent='cyan'] {
+  --accent: #5ce1f6;
+  --accent-hover: #83ebfa;
+  --accent-fill: #0e7c86;
+  --accent-fill-hover: #128f9a;
+  --accent-soft: #5ce1f61a;
+}
+:root[data-accent='green'] {
+  --accent: #6ee7b7;
+  --accent-hover: #8ef0c8;
+  --accent-fill: #158056;
+  --accent-fill-hover: #189464;
+  --accent-soft: #6ee7b71a;
+}
+:root[data-accent='orange'] {
+  --accent: #fbbf24;
+  --accent-hover: #fcd056;
+  --accent-fill: #bd6107;
+  --accent-fill-hover: #d06d0c;
+  --accent-soft: #fbbf241c;
+}
+:root[data-accent='rose'] {
+  --accent: #fb7185;
+  --accent-hover: #fd92a2;
+  --accent-fill: #cf3050;
+  --accent-fill-hover: #de3d5d;
+  --accent-soft: #fb71851c;
+}
+:root[data-accent='graphite'] {
+  --accent: #d4d4dc;
+  --accent-hover: #ececf2;
+  --accent-fill: #52525e;
+  --accent-fill-hover: #616170;
+  --accent-soft: #ffffff14;
+}
 :root[data-theme='light'] {
   color-scheme: light;
   --bar: #ebebf0;
@@ -201,6 +243,36 @@
   --slider: #ffffff;
   --art-shadow: transparent;
   --quick-shadow: none;
+}
+:root[data-theme='light'][data-accent='blue'] {
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #2563eb14;
+}
+:root[data-theme='light'][data-accent='cyan'] {
+  --accent: #0e7490;
+  --accent-hover: #155e75;
+  --accent-soft: #0e749014;
+}
+:root[data-theme='light'][data-accent='green'] {
+  --accent: #047857;
+  --accent-hover: #065f46;
+  --accent-soft: #04785714;
+}
+:root[data-theme='light'][data-accent='orange'] {
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --accent-soft: #b4530916;
+}
+:root[data-theme='light'][data-accent='rose'] {
+  --accent: #be123c;
+  --accent-hover: #9f1239;
+  --accent-soft: #be123c14;
+}
+:root[data-theme='light'][data-accent='graphite'] {
+  --accent: #3f3f46;
+  --accent-hover: #27272a;
+  --accent-soft: #18181b10;
 }
 :root.tray {
   background: transparent;

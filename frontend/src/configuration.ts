@@ -1,7 +1,7 @@
 import { languages, parseLanguage } from './i18n.ts'
 import { fail } from './errors.ts'
 import type { Host } from './desktop.ts'
-import { themeOptions } from './appearance.ts'
+import { accentOptions, parseAccent, themeOptions } from './appearance.ts'
 import { parseBindings } from './shortcuts.ts'
 import { parseAppearance } from './terminal/preferences.ts'
 import { parseHighlights } from './terminal/highlights.ts'
@@ -21,6 +21,7 @@ function preferences(storage: Storage) {
   return {
     language: parseLanguage(storage.getItem('language')),
     theme: themeOptions.find((item) => item.value === theme)?.value ?? 'dark',
+    accent: parseAccent(storage.getItem('accent')),
     sidebar: storage.getItem('sidebar') === 'hidden' ? 'hidden' : 'visible',
     sidebarWidth: width >= minWidth && width <= maxWidth ? width : defaultWidth,
     autoReconnect: storage.getItem('autoReconnect') === 'true',
@@ -176,6 +177,7 @@ function validatePreferences(prefs: any): Preferences {
     !prefs ||
     (prefs.language !== undefined && !languages.some((item) => item.value === prefs.language)) ||
     !themeOptions.some((item) => item.value === prefs.theme) ||
+    (prefs.accent !== undefined && !accentOptions.some((item) => item.value === prefs.accent)) ||
     !['hidden', 'visible'].includes(prefs.sidebar) ||
     typeof prefs.sidebarWidth !== 'number' ||
     prefs.sidebarWidth < minWidth ||
@@ -200,6 +202,7 @@ function validatePreferences(prefs: any): Preferences {
   return {
     language: parseLanguage(prefs.language),
     theme,
+    accent: parseAccent(prefs.accent),
     sidebar,
     sidebarWidth,
     autoReconnect,

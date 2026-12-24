@@ -20,6 +20,7 @@ export type SelectOption = {
   label: string
   detail?: string
   icon?: Component
+  swatch?: string
 }
 
 const props = defineProps<{
@@ -33,9 +34,9 @@ const props = defineProps<{
 const value = defineModel<string>({ required: true })
 const id = useId()
 const overlayZ = useOverlayZIndex(5)
-const selectedIcon = computed(
-  () => props.items.find((item) => item.value === value.value)?.icon ?? props.icon,
-)
+const selectedOption = computed(() => props.items.find((item) => item.value === value.value))
+const selectedIcon = computed(() => selectedOption.value?.icon ?? props.icon)
+const selectedSwatch = computed(() => selectedOption.value?.swatch)
 </script>
 
 <template>
@@ -43,7 +44,13 @@ const selectedIcon = computed(
     <label v-if="!hideLabel" :for="id">{{ label }}</label>
     <SelectRoot v-model="value" :disabled="disabled">
       <SelectTrigger :id="id" class="select-trigger" :class="{ compact }" :aria-label="label">
-        <component :is="selectedIcon" v-if="selectedIcon" class="select-icon" :size="15" aria-hidden="true" />
+        <span
+          v-if="selectedSwatch"
+          class="select-swatch"
+          :style="{ backgroundColor: selectedSwatch }"
+          aria-hidden="true"
+        />
+        <component :is="selectedIcon" v-else-if="selectedIcon" class="select-icon" :size="15" aria-hidden="true" />
         <SelectValue class="select-value" />
         <ChevronDown class="select-arrow" :size="16" aria-hidden="true" />
       </SelectTrigger>
@@ -63,7 +70,13 @@ const selectedIcon = computed(
                 class="menu-item select-item"
                 :value="item.value"
               >
-                <component :is="item.icon" v-if="item.icon" :size="15" aria-hidden="true" />
+                <span
+                  v-if="item.swatch"
+                  class="select-swatch"
+                  :style="{ backgroundColor: item.swatch }"
+                  aria-hidden="true"
+                />
+                <component :is="item.icon" v-else-if="item.icon" :size="15" aria-hidden="true" />
                 <span class="select-text">
                   <SelectItemText>{{ item.label }}</SelectItemText>
                   <small v-if="item.detail" class="select-detail truncate">{{ item.detail }}</small>
@@ -109,6 +122,13 @@ const selectedIcon = computed(
 .select-icon,
 .select-arrow {
   color: var(--muted);
+}
+.select-swatch {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent);
 }
 .select-value {
   flex: 1;

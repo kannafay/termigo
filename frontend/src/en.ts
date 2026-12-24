@@ -1225,4 +1225,11 @@ export const english = {
   '橙色': 'Orange',
   '粉色': 'Pink',
   '灰色': 'Gray',
+  '主题色': 'Accent color',
+  '晴空蓝': 'Blue',
+  '青碧': 'Cyan',
+  '翡翠绿': 'Green',
+  '琥珀橙': 'Amber',
+  '绯红': 'Rose',
+  '石墨灰': 'Graphite',
 } as const
