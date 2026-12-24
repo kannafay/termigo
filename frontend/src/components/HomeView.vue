@@ -118,8 +118,8 @@ defineExpose({ focus: () => quick.value?.focus(), create })
             {{ t('新建主机') }}
             <kbd v-if="shortcutLabel('newHost')">{{ shortcutLabel('newHost', ' ') }}</kbd>
           </button>
-          <div class="local-action">
-            <button class="text-action" @click="$emit('local')">
+          <div class="local-action" :class="{ single: localShells.length <= 1 }">
+            <button class="text-action local-primary" @click="$emit('local')">
               <SquareTerminal />
               {{ t('本地终端') }}
               <kbd v-if="shortcutLabel('local')">{{ shortcutLabel('local', ' ') }}</kbd>
@@ -133,7 +133,7 @@ defineExpose({ focus: () => quick.value?.focus(), create })
             >
               <template #trigger>
                 <button type="button" class="icon-btn shell-more" :aria-label="t('选择本地终端')">
-                  <ChevronDown :size="15" />
+                  <ChevronDown :size="14" />
                 </button>
               </template>
             </ActionMenu>
@@ -254,7 +254,11 @@ h1 {
 .local-action {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  height: var(--control-height);
+  border-radius: var(--control-radius);
+}
+.local-action:not(.single):is(:hover, :has([data-state='open'])) {
+  background: var(--hover);
 }
 .shortcuts .text-action {
   height: var(--control-height);
@@ -269,10 +273,30 @@ h1 {
   background: var(--hover);
   color: var(--strong);
 }
+.local-action:not(.single) .local-primary,
+.local-action:not(.single) .shell-more {
+  position: relative;
+  height: 100%;
+}
+.local-action:not(.single) .local-primary:focus-visible,
+.local-action:not(.single) .shell-more:focus-visible {
+  z-index: 1;
+}
+.local-action:not(.single) .local-primary {
+  border-radius: var(--control-radius) 0 0 var(--control-radius);
+  padding-inline: 10px 8px;
+}
 .shell-more {
-  width: 26px;
-  height: var(--control-height);
-  border-radius: var(--control-radius);
+  width: 24px;
+  border-radius: 0 var(--control-radius) var(--control-radius) 0;
+}
+.local-action:not(.single) .local-primary:enabled:hover,
+.local-action:not(.single) .shell-more:enabled:hover,
+.local-action:not(.single) .shell-more[data-state='open'] {
+  background: var(--control-hover);
+}
+.shell-more[data-state='open'] svg {
+  transform: rotate(180deg);
 }
 .shortcuts kbd {
   max-width: 120px;
@@ -302,6 +326,12 @@ h1 {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .local-action {
+    transition: background-color 130ms var(--ease);
+  }
+  .shell-more svg {
+    transition: transform 140ms var(--ease);
+  }
   .art {
     transition:
       opacity 220ms var(--ease),
