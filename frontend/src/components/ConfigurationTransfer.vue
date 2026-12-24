@@ -2,11 +2,22 @@
 import { t, type Message } from '../i18n.ts'
 import { fail, useErrorMessage } from '../errors'
 import { shallowRef, useTemplateRef } from 'vue'
-import { Download, FileDown, FileJson, Upload } from 'lucide-vue-next'
+import { Download, FileDown, FileJson, LockKeyhole, ShieldCheck, Upload } from 'lucide-vue-next'
 import { Config, Hosts, type Host } from '../desktop'
-import { applyConfig, exportConfig, maxBackupSize, readConfig, type Backup } from '../configuration'
+import {
+  applyConfig,
+  exportClientBundle,
+  exportConfig,
+  isEncryptedConfig,
+  maxBackupSize,
+  readClientBundle,
+  readConfig,
+  type Backup,
+  type ClientBundle,
+} from '../configuration'
 import AppDialog from './ui/AppDialog.vue'
 import AppCheckbox from './ui/AppCheckbox.vue'
+import VaultDialog from './VaultDialog.vue'
 
 const props = defineProps<{ groups: string[]; hosts?: Host[] }>()
 const emit = defineEmits<{ imported: [items: Host[], preferences?: Backup['preferences']]; importSsh: [] }>()
@@ -15,21 +26,42 @@ const picker = useTemplateRef('picker')
 const error = useErrorMessage()
 const notice = shallowRef<Message>()
 const restore = shallowRef(true)
+const restoreSnippets = shallowRef(true)
+const vault = shallowRef<{ create: boolean; next: 'export' | 'import' }>()
+
 const pending = shallowRef<{
   name: string
   data: Backup
   result: Awaited<ReturnType<typeof Hosts.ImportHosts>>
 }>()
 
-async function run(work: () => Promise<void>) {
+// Encrypted export dialog state
+const exportDialog = shallowRef(false)
+const exportPass = shallowRef('')
+const exportConfirm = shallowRef('')
+const exportError = useErrorMessage()
+
+// Encrypted import dialog state
+const decryptPrompt = shallowRef<{ name: string; raw: string }>()
+const decryptPass = shallowRef('')
+const decryptError = useErrorMessage()
+const encryptedPending = shallowRef<{
+  name: string
+  raw: string
+  passphrase: string
+  bundle: ClientBundle
+  result: Awaited<ReturnType<typeof Hosts.PreviewEncryptedBackup>>
+}>()
+
+async function run(work: () => Promise<void>, targetError = error) {
   if (busy.value) return
   busy.value = true
-  error.value = ''
+  targetError.value = ''
   notice.value = undefined
   try {
     await work()
   } catch (e) {
-    error.value = e
+    targetError.value = e
   } finally {
     busy.value = false
   }
@@ -43,6 +75,49 @@ function download() {
   })
 }
 
+async function openEncryptedExport() {
+  if (busy.value || !props.hosts) return
+  error.value = ''
+  notice.value = undefined
+  if (props.hosts.some((h) => h.hasSecret)) {
+    try {
+      const state = await Hosts.VaultState()
+      if (state !== 'open') {
+        vault.value = { create: state === 'new', next: 'export' }
+        return
+      }
+    } catch (e) {
+      error.value = e
+      return
+    }
+  }
+  exportPass.value = ''
+  exportConfirm.value = ''
+  exportError.value = ''
+  exportDialog.value = true
+}
+
+function confirmEncryptedExport() {
+  if ([...exportPass.value].length < 8) {
+    exportError.value = '备份口令至少需要 8 个字符，最多 1024 字节'
+    return
+  }
+  if (exportPass.value !== exportConfirm.value) {
+    exportError.value = '两次输入的备份口令不一致'
+    return
+  }
+  void run(async () => {
+    if (!props.hosts) return
+    const bundle = exportClientBundle(props.groups, localStorage)
+    const sealed = await Hosts.ExportEncryptedBackup(exportPass.value, bundle)
+    const saved = await Config.SaveBackup(sealed)
+    exportPass.value = ''
+    exportConfirm.value = ''
+    exportDialog.value = false
+    if (saved) notice.value = '加密配置已导出'
+  }, exportError)
+}
+
 function preview() {
   const input = picker.value!
   const file = input.files?.[0]
@@ -50,11 +125,41 @@ function preview() {
   if (!file) return
   void run(async () => {
     if (file.size > maxBackupSize) fail('配置文件不能超过 8 MiB')
-    const data = readConfig(await file.text())
+    const raw = await file.text()
+    if (isEncryptedConfig(raw)) {
+      decryptPass.value = ''
+      decryptError.value = ''
+      decryptPrompt.value = { name: file.name, raw }
+      return
+    }
+    const data = readConfig(raw)
     const result = await Hosts.ImportHosts(JSON.stringify(data.hosts), false)
     restore.value = true
     pending.value = { name: file.name, data, result }
   })
+}
+
+function unlockEncryptedImport() {
+  const item = decryptPrompt.value
+  if (!item || !decryptPass.value) {
+    decryptError.value = '请输入有效的备份口令'
+    return
+  }
+  void run(async () => {
+    const result = await Hosts.PreviewEncryptedBackup(item.raw, decryptPass.value)
+    const bundle = readClientBundle(result.clientData)
+    restore.value = true
+    restoreSnippets.value = true
+    encryptedPending.value = {
+      name: item.name,
+      raw: item.raw,
+      passphrase: decryptPass.value,
+      bundle,
+      result,
+    }
+    decryptPrompt.value = undefined
+    decryptPass.value = ''
+  }, decryptError)
 }
 
 function accept() {
@@ -73,9 +178,65 @@ function accept() {
     notice.value = '配置已导入'
   })
 }
+
+async function acceptEncrypted() {
+  const transfer = encryptedPending.value
+  if (!transfer || busy.value) return
+  if (transfer.result.secrets > 0) {
+    try {
+      const state = await Hosts.VaultState()
+      if (state !== 'open') {
+        vault.value = { create: state === 'new', next: 'import' }
+        return
+      }
+    } catch (e) {
+      error.value = e
+      return
+    }
+  }
+  void run(async () => {
+    const { raw, passphrase, bundle, result } = transfer
+    const occupied = new Set((result.hosts ?? []).map((item) => item.group))
+    const empty = [...new Set([...props.groups, ...bundle.groups])].filter((name) => !occupied.has(name))
+    const prefs = restore.value ? bundle.preferences : undefined
+    const snippets = restoreSnippets.value ? bundle.snippets : undefined
+    const merged = await applyConfig(
+      localStorage,
+      empty,
+      prefs,
+      () => Hosts.ImportEncryptedBackup(raw, passphrase),
+      snippets,
+    )
+    emit('imported', merged.hosts ?? [], prefs)
+    encryptedPending.value = undefined
+    notice.value = '加密配置已导入'
+  })
+}
+
+function onVaultUnlocked() {
+  const next = vault.value?.next
+  vault.value = undefined
+  if (next === 'export') {
+    exportPass.value = ''
+    exportConfirm.value = ''
+    exportError.value = ''
+    exportDialog.value = true
+  } else if (next === 'import') {
+    void acceptEncrypted()
+  }
+}
+
 function cancel() {
   pending.value = undefined
+  encryptedPending.value = undefined
+  decryptPrompt.value = undefined
+  exportDialog.value = false
+  exportPass.value = ''
+  exportConfirm.value = ''
+  decryptPass.value = ''
   error.value = ''
+  exportError.value = ''
+  decryptError.value = ''
 }
 </script>
 
@@ -93,8 +254,17 @@ function cancel() {
       </div>
       <div class="row">
         <div>
+          <h3>{{ t('加密导出配置') }}</h3>
+          <p>{{ t('使用口令加密导出主机、已保存凭据和命令片段。') }}</p>
+        </div>
+        <button class="button compact-btn" :disabled="busy || !hosts" @click="openEncryptedExport">
+          <LockKeyhole :size="15" />{{ t('加密导出') }}
+        </button>
+      </div>
+      <div class="row">
+        <div>
           <h3>{{ t('导入配置') }}</h3>
-          <p>{{ t('预览后合并主机和分组，保留已有主机。') }}</p>
+          <p>{{ t('支持明文与加密备份，预览后合并到主机库。') }}</p>
         </div>
         <input ref="picker" type="file" accept=".json,application/json" hidden @change="preview" />
         <button class="button compact-btn" :disabled="busy || !hosts" @click="picker?.click()">
@@ -111,11 +281,81 @@ function cancel() {
         </button>
       </div>
     </div>
-    <p class="note">{{ t('配置文件为明文，包含主机地址和用户名。不会导出密码、私钥及其路径、连接历史或命令片段。') }}</p>
+    <p class="note">{{ t('明文配置不含密码和私钥；跨设备迁移凭据与命令片段请使用加密导出。') }}</p>
     <p v-if="!hosts" class="warning" role="alert">{{ t('请先加载主机库') }}</p>
-    <p v-else-if="error && !pending" class="warning" role="alert">{{ error }}</p>
+    <p v-else-if="error && !pending && !encryptedPending" class="warning" role="alert">{{ error }}</p>
     <p v-else-if="notice" class="success" role="status">{{ t(notice) }}</p>
   </div>
+
+  <AppDialog
+    :open="exportDialog"
+    :title="t('加密导出配置')"
+    :icon="ShieldCheck"
+    :busy="busy"
+    :error="exportError"
+    @close="cancel"
+  >
+    <form class="form" novalidate autocomplete="off" @submit.prevent="confirmEncryptedExport">
+      <label>
+        {{ t('备份口令') }}
+        <input
+          v-model="exportPass"
+          type="password"
+          :placeholder="t('至少 8 个字符')"
+          autocomplete="new-password"
+          data-autofocus
+          @input="exportError = ''"
+        />
+      </label>
+      <label>
+        {{ t('确认口令') }}
+        <input
+          v-model="exportConfirm"
+          type="password"
+          :placeholder="t('再次输入备份口令')"
+          autocomplete="new-password"
+          @input="exportError = ''"
+        />
+      </label>
+      <div class="actions">
+        <button type="button" class="button" :disabled="busy" @click="cancel">{{ t('取消') }}</button>
+        <button type="submit" class="button primary" :disabled="busy">
+          {{ busy ? t('加密中…') : t('加密并导出') }}
+        </button>
+      </div>
+    </form>
+  </AppDialog>
+
+  <AppDialog
+    :open="!!decryptPrompt"
+    :title="t('解密加密备份')"
+    :description="decryptPrompt?.name"
+    :icon="LockKeyhole"
+    :busy="busy"
+    :error="decryptError"
+    @close="cancel"
+  >
+    <form class="form" novalidate autocomplete="off" @submit.prevent="unlockEncryptedImport">
+      <label>
+        {{ t('备份口令') }}
+        <input
+          v-model="decryptPass"
+          type="password"
+          :placeholder="t('输入导出时设置的口令')"
+          autocomplete="new-password"
+          data-autofocus
+          @input="decryptError = ''"
+        />
+      </label>
+      <div class="actions">
+        <button type="button" class="button" :disabled="busy" @click="cancel">{{ t('取消') }}</button>
+        <button type="submit" class="button primary" :disabled="busy || !decryptPass">
+          {{ busy ? t('解密中…') : t('下一步') }}
+        </button>
+      </div>
+    </form>
+  </AppDialog>
+
   <AppDialog
     :open="!!pending"
     :title="t('导入配置')"
@@ -135,6 +375,42 @@ function cancel() {
       <button class="button primary" :disabled="busy" @click="accept">{{ t('确认导入') }}</button>
     </template>
   </AppDialog>
+
+  <AppDialog
+    :open="!!encryptedPending"
+    :title="t('导入加密配置')"
+    :icon="ShieldCheck"
+    :busy="busy"
+    :error="error"
+    @close="cancel"
+  >
+    <div v-if="encryptedPending" class="summary">
+      <bdi>{{ encryptedPending.name }}</bdi>
+      <p>
+        {{
+          t(
+            '新增 {0} 台主机（含 {1} 项凭据），跳过 {2} 台重复主机。',
+            encryptedPending.result.added,
+            encryptedPending.result.secrets,
+            encryptedPending.result.skipped,
+          )
+        }}
+      </p>
+      <p v-if="encryptedPending.result.keys" class="warning">
+        {{ t('{0} 台主机将改用密码认证，请重新选择私钥。', encryptedPending.result.keys) }}
+      </p>
+      <AppCheckbox v-if="encryptedPending.bundle.snippets.length" v-model="restoreSnippets" :disabled="busy">
+        {{ t('合并 {0} 条命令片段', encryptedPending.bundle.snippets.length) }}
+      </AppCheckbox>
+      <AppCheckbox v-model="restore" :disabled="busy">{{ t('覆盖本机偏好设置') }}</AppCheckbox>
+    </div>
+    <template #actions>
+      <button class="button" data-autofocus :disabled="busy" @click="cancel">{{ t('取消') }}</button>
+      <button class="button primary" :disabled="busy" @click="acceptEncrypted">{{ t('确认导入') }}</button>
+    </template>
+  </AppDialog>
+
+  <VaultDialog v-if="vault" :create="vault.create" @close="vault = undefined" @unlocked="onVaultUnlocked" />
 </template>
 
 <style scoped>
@@ -178,6 +454,7 @@ function cancel() {
   height: 32px;
   padding-inline: 12px;
   font-size: 13px;
+  flex-shrink: 0;
 }
 .summary {
   justify-items: start;

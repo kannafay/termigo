@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyConfig, exportConfig, readConfig } from '../src/configuration.ts'
+import {
+  applyConfig,
+  exportClientBundle,
+  exportConfig,
+  isEncryptedConfig,
+  mergeSnippets,
+  readClientBundle,
+  readConfig,
+} from '../src/configuration.ts'
 
 function storage() {
   const data = new Map([
@@ -76,4 +84,27 @@ test('a failed host merge or storage write restores every staged key', async () 
   assert.deepEqual(store.data, before)
   await applyConfig(store, ['Only groups'], undefined, async () => {})
   assert.equal(store.getItem('theme'), 'light')
+})
+
+test('encrypted client bundle exports and merges valid command snippets cleanly', async () => {
+  const store = storage()
+  store.setItem('terminalSnippets', JSON.stringify([{ name: 'Disk', command: 'df -h', group: 'Ops' }]))
+  const rawBundle = exportClientBundle(['Prod'], store)
+  const parsed = readClientBundle(rawBundle)
+  assert.deepEqual(parsed.groups, ['Prod'])
+  assert.equal(parsed.snippets.length, 1)
+  assert.equal(parsed.snippets[0].name, 'Disk')
+  assert.equal(isEncryptedConfig('{"format":"termigo-encrypted","version":1}'), true)
+  assert.equal(isEncryptedConfig('{"format":"termigo","version":1}'), false)
+
+  const merged = mergeSnippets(
+    [{ name: 'Disk', command: 'df -h' }],
+    [
+      { name: 'Disk', command: 'df -h' },
+      { name: 'Logs', command: 'tail -f /var/log/syslog', autoRun: true },
+    ],
+  )
+  assert.equal(merged.length, 2)
+  await applyConfig(store, ['Prod'], undefined, async () => {}, merged)
+  assert.equal(JSON.parse(store.getItem('terminalSnippets')).length, 2)
 })

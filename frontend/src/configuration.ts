@@ -6,6 +6,7 @@ import { parseBindings } from './shortcuts.ts'
 import { parseAppearance } from './terminal/preferences.ts'
 import { parseHighlights } from './terminal/highlights.ts'
 import { parseLocalShell } from './terminal/shells.ts'
+import { validSnippet, type Snippet } from './terminal/snippets.ts'
 import { parsePresets } from './workspace/presets.ts'
 import { minWidth, maxWidth, defaultWidth } from './composables/useSidebar.ts'
 
@@ -36,6 +37,72 @@ export type Backup = {
   groups: string[]
   hosts: Host[]
   preferences: Preferences
+}
+
+export type ClientBundle = {
+  groups: string[]
+  preferences: Preferences
+  snippets: Snippet[]
+}
+
+export function isEncryptedConfig(text: string): boolean {
+  try {
+    const data = JSON.parse(text.replace(/^\uFEFF/, ''))
+    return data?.format === 'termigo-encrypted'
+  } catch {
+    return false
+  }
+}
+
+function readStoredSnippets(storage: Storage): Snippet[] {
+  try {
+    const raw = JSON.parse(storage.getItem('terminalSnippets') ?? '[]')
+    return Array.isArray(raw) ? raw.filter(validSnippet) : []
+  } catch {
+    return []
+  }
+}
+
+export function mergeSnippets(existing: readonly Snippet[], incoming: readonly Snippet[]): Snippet[] {
+  const result = [...existing]
+  const seen = new Set(existing.map((item) => `${item.name}\0${item.command}`))
+  for (const item of incoming) {
+    if (!validSnippet(item)) continue
+    const key = `${item.name}\0${item.command}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(item)
+  }
+  return result
+}
+
+export function exportClientBundle(groups: string[], storage: Storage): string {
+  return JSON.stringify({
+    groups,
+    preferences: preferences(storage),
+    snippets: readStoredSnippets(storage),
+  })
+}
+
+export function readClientBundle(text: string): ClientBundle {
+  let data
+  try {
+    data = JSON.parse(text.replace(/^\uFEFF/, ''))
+  } catch {
+    fail('无法解析 JSON 文件')
+  }
+  const { groups, preferences: prefs, snippets } = data ?? {}
+  if (
+    !Array.isArray(groups) ||
+    !groups.every(
+      (name) => typeof name === 'string' && name && name === name.trim() && [...name].length <= 40 && !/\p{Cc}/u.test(name),
+    )
+  ) {
+    fail('配置中的主机或分组无效')
+  }
+  const parsedPrefs = validatePreferences(prefs)
+  const validSnippets = Array.isArray(snippets) ? snippets.filter(validSnippet) : []
+  return { groups, preferences: parsedPrefs, snippets: validSnippets }
 }
 
 // Use an allowlist at every level. Do not serialize a Host, a credential
@@ -74,6 +141,49 @@ function sameRecord(a: unknown, b: unknown): boolean {
     Object.hasOwn(b, key) && sameRecord(value, (b as Record<string, unknown>)[key]))
 }
 
+function validatePreferences(prefs: any): Preferences {
+  if (
+    !prefs ||
+    (prefs.language !== undefined && !languages.some((item) => item.value === prefs.language)) ||
+    !themeOptions.some((item) => item.value === prefs.theme) ||
+    !['hidden', 'visible'].includes(prefs.sidebar) ||
+    typeof prefs.sidebarWidth !== 'number' ||
+    prefs.sidebarWidth < minWidth ||
+    prefs.sidebarWidth > maxWidth ||
+    typeof prefs.rememberConnections !== 'boolean' ||
+    typeof prefs.autoReconnect !== 'boolean' ||
+    (prefs.localShell !== undefined &&
+      (typeof prefs.localShell !== 'string' || parseLocalShell(prefs.localShell) !== prefs.localShell)) ||
+    !sameRecord(prefs.terminalAppearance, parseAppearance(JSON.stringify(prefs.terminalAppearance), null)) ||
+    (prefs.terminalHighlights !== undefined &&
+      !sameRecord(prefs.terminalHighlights, parseHighlights(JSON.stringify(prefs.terminalHighlights)))) ||
+    (prefs.sessionPresets !== undefined &&
+      !sameRecord(prefs.sessionPresets, parsePresets(JSON.stringify(prefs.sessionPresets)))) ||
+    !sameRecord(prefs.shortcuts, parseBindings(JSON.stringify(prefs.shortcuts)))
+  ) {
+    fail('配置中的偏好设置无效')
+  }
+  // Never spread file-supplied keys into localStorage.
+  const { theme, sidebar, sidebarWidth, autoReconnect, rememberConnections, terminalAppearance, shortcuts } = prefs
+  return {
+    language: parseLanguage(prefs.language),
+    theme,
+    sidebar,
+    sidebarWidth,
+    autoReconnect,
+    rememberConnections,
+    localShell: parseLocalShell(prefs.localShell),
+    terminalAppearance,
+    terminalHighlights:
+      prefs.terminalHighlights === undefined
+        ? parseHighlights(null)
+        : parseHighlights(JSON.stringify(prefs.terminalHighlights)),
+    sessionPresets:
+      prefs.sessionPresets === undefined ? parsePresets(null) : parsePresets(JSON.stringify(prefs.sessionPresets)),
+    shortcuts,
+  }
+}
+
 export function readConfig(text: string): Backup {
   let data
   try {
@@ -86,52 +196,21 @@ export function readConfig(text: string): Backup {
   if (!Array.isArray(hosts) || !hosts.every((item) => item && typeof item.id === 'string') ||
       !Array.isArray(groups) || !groups.every((name) => typeof name === 'string' && name && name === name.trim() &&
         [...name].length <= 40 && !/\p{Cc}/u.test(name))) fail('配置中的主机或分组无效')
-  if (!prefs || (prefs.language !== undefined && !languages.some((item) => item.value === prefs.language)) ||
-      !themeOptions.some((item) => item.value === prefs.theme) ||
-      !['hidden', 'visible'].includes(prefs.sidebar) || typeof prefs.sidebarWidth !== 'number' ||
-      prefs.sidebarWidth < minWidth || prefs.sidebarWidth > maxWidth ||
-      typeof prefs.rememberConnections !== 'boolean' || typeof prefs.autoReconnect !== 'boolean' ||
-      (prefs.localShell !== undefined &&
-        (typeof prefs.localShell !== 'string' || parseLocalShell(prefs.localShell) !== prefs.localShell)) ||
-      !sameRecord(prefs.terminalAppearance, parseAppearance(JSON.stringify(prefs.terminalAppearance), null)) ||
-      (prefs.terminalHighlights !== undefined &&
-        !sameRecord(prefs.terminalHighlights, parseHighlights(JSON.stringify(prefs.terminalHighlights)))) ||
-      (prefs.sessionPresets !== undefined &&
-        !sameRecord(prefs.sessionPresets, parsePresets(JSON.stringify(prefs.sessionPresets)))) ||
-      !sameRecord(prefs.shortcuts, parseBindings(JSON.stringify(prefs.shortcuts)))) {
-    fail('配置中的偏好设置无效')
-  }
-  // Never spread file-supplied keys into localStorage.
-  const { theme, sidebar, sidebarWidth, autoReconnect, rememberConnections, terminalAppearance, shortcuts } = prefs
   return {
     groups,
     hosts,
-    preferences: {
-      language: parseLanguage(prefs.language),
-      theme,
-      sidebar,
-      sidebarWidth,
-      autoReconnect,
-      rememberConnections,
-      localShell: parseLocalShell(prefs.localShell),
-      terminalAppearance,
-      terminalHighlights:
-        prefs.terminalHighlights === undefined
-          ? parseHighlights(null)
-          : parseHighlights(JSON.stringify(prefs.terminalHighlights)),
-      sessionPresets:
-        prefs.sessionPresets === undefined
-          ? parsePresets(null)
-          : parsePresets(JSON.stringify(prefs.sessionPresets)),
-      shortcuts,
-    },
+    preferences: validatePreferences(prefs),
   }
 }
 
 // Stage the small preference writes first. If a quota check or the atomic
 // host merge fails, restore the old values before publishing reactive state.
 export async function applyConfig<T>(
-  storage: Storage, folders: string[], prefs: Preferences | undefined, merge: () => Promise<T>,
+  storage: Storage,
+  folders: string[],
+  prefs: Preferences | undefined,
+  merge: () => Promise<T>,
+  snippets?: Snippet[],
 ) {
   const original = new Map<string, string | null>()
   function write(key: string, value: string) {
@@ -145,6 +224,10 @@ export async function applyConfig<T>(
     if (prefs) {
       for (const [key, value] of Object.entries(prefs))
         write(key, typeof value === 'string' ? value : JSON.stringify(value))
+    }
+    if (snippets?.length) {
+      const merged = mergeSnippets(readStoredSnippets(storage), snippets)
+      write('terminalSnippets', JSON.stringify(merged))
     }
     return await merge()
   } catch (e) {
