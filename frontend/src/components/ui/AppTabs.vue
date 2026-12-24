@@ -97,7 +97,7 @@ defineExpose({ focus, focusInvalid })
     >
       <div ref="bar" class="bar">
         <TabsList class="tabs-list" :aria-label="label">
-          <TabsIndicator class="indicator" />
+          <TabsIndicator v-if="!isRail" class="indicator" />
           <TabsTrigger v-for="item in items" :key="item.value" class="trigger" :value="item.value">
             <component
               :is="item.icon"
@@ -324,18 +324,7 @@ defineExpose({ focus, focusInvalid })
 }
 .rail-tabs .trigger[data-state='active'] {
   color: var(--strong);
-  background: transparent;
-}
-.rail-tabs .indicator {
-  top: 0;
-  bottom: auto;
-  left: 10px;
-  right: 10px;
-  width: auto;
-  height: var(--reka-tabs-indicator-size);
-  border-radius: 8px;
   background: var(--accent-soft);
-  transform: translateY(var(--reka-tabs-indicator-position));
 }
 .rail-tabs .viewport {
   margin-inline-end: 0;
@@ -360,18 +349,11 @@ defineExpose({ focus, focusInvalid })
   padding: 0 10px;
   font-size: 13px;
 }
-.rail-tabs.rail-compact .indicator {
-  top: 8px;
-  left: 0;
-  right: auto;
-  width: var(--reka-tabs-indicator-size);
-  height: var(--reka-tabs-indicator-thickness);
-  transform: translateX(var(--reka-tabs-indicator-position));
-}
 
 @media (forced-colors: active) {
-  .rail-tabs .indicator {
-    border: 2px solid Highlight;
+  .rail-tabs .trigger[data-state='active'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 
@@ -381,16 +363,25 @@ defineExpose({ focus, focusInvalid })
       color 140ms var(--motion-tab-ease),
       background-color 140ms var(--motion-tab-ease);
   }
+  .rail-tabs .trigger {
+    transition:
+      color 180ms var(--ease),
+      background-color 180ms var(--ease);
+  }
   .trigger svg {
     transition:
       color 140ms var(--motion-tab-ease),
       fill 140ms var(--motion-tab-ease);
   }
+  .rail-tabs .trigger svg {
+    transition:
+      color 180ms var(--ease),
+      fill 180ms var(--ease);
+  }
   .indicator-ready .indicator {
     transition:
       transform var(--motion-tab) var(--motion-tab-ease),
-      width var(--motion-tab) var(--motion-tab-ease),
-      height var(--motion-tab) var(--motion-tab-ease);
+      width var(--motion-tab) var(--motion-tab-ease);
   }
   .rail-tabs.indicator-ready .panel[data-state='active'] {
     animation: rail-panel-in 140ms ease-out;
