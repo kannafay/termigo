@@ -43,7 +43,7 @@ func TestAuthentication(t *testing.T) {
 
 func TestHostIconAndColor(t *testing.T) {
 	base := Host{User: "ops", Address: "10.0.0.10", Port: 22}
-	for _, icon := range []string{"", "server", "database", "cloud", "hard-drive", "flask", "home"} {
+	for _, icon := range []string{"", "server", "database", "cloud", "hard-drive", "flask", "home", "ubuntu", "debian", "linux", "centos", "rockylinux", "almalinux", "redhat", "fedora", "archlinux", "opensuse", "nixos", "freebsd", "windows", "macos", "kali", "raspberrypi", "docker", "kubernetes"} {
 		for _, color := range []string{"", "default", "purple", "red", "orange", "green", "cyan", "blue", "pink", "gray"} {
 			h := base
 			h.Icon = icon
@@ -64,6 +64,12 @@ func TestHostIconAndColor(t *testing.T) {
 				t.Fatalf("got (%q, %q), want (%q, %q)", got.Icon, got.Color, wantIcon, wantColor)
 			}
 		}
+	}
+	mixed := base
+	mixed.Icon = " Ubuntu "
+	got, err := Normalize(mixed)
+	if err != nil || got.Icon != "ubuntu" {
+		t.Fatalf("Normalize(Ubuntu) = (%q, %v), want ubuntu", got.Icon, err)
 	}
 	badIcon := base
 	badIcon.Icon = "custom.png"

@@ -120,7 +120,7 @@ function remove(id: string) {
             :disabled="!canAppend(h.id)"
             @click="toggle(h.id)"
           >
-            <component :is="hostIconComponent(h.icon)" :size="15" :style="hostIconColorStyle(h.color)" aria-hidden="true" />
+            <component :is="hostIconComponent(h.icon)" :size="15" :style="hostIconColorStyle(h.color, h.icon)" aria-hidden="true" />
             <span class="identity">
               <span class="truncate">{{ h.name }}</span>
               <small class="truncate">{{ formatTarget(h, false) }}</small>

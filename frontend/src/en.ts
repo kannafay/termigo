@@ -1232,4 +1232,7 @@ export const english = {
   '琥珀橙': 'Amber',
   '绯红': 'Rose',
   '石墨灰': 'Graphite',
+  '通用图标': 'General',
+  '系统与环境': 'OS & platforms',
+  '默认': 'Default',
 } as const

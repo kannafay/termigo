@@ -60,7 +60,7 @@ function connect() {
           :aria-label="t('打开 SFTP {0} {1}', host.name, formatTarget(host))"
           @click="emit('choose', host)"
         >
-          <component :is="hostIconComponent(host.icon)" :style="hostIconColorStyle(host.color)" />
+          <component :is="hostIconComponent(host.icon)" :style="hostIconColorStyle(host.color, host.icon)" />
           <span class="truncate">{{ host.name }}</span>
           <small class="truncate">{{ formatTarget(host, false) }}</small>
         </button>

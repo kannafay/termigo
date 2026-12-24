@@ -1,4 +1,4 @@
-import type { Component } from 'vue'
+import { defineComponent, h, useId, type Component } from 'vue'
 import {
   Boxes,
   Cloud,
@@ -13,15 +13,54 @@ import {
   Shield,
   Terminal,
 } from 'lucide-vue-next'
+import { brandIcons } from 'virtual:brand-icons'
 import { t } from '../i18n.ts'
 import {
+  hostBrandIconIds,
   normalizeHostColor,
   normalizeHostIcon,
+  type HostBrandIconId,
   type HostColorId,
+  type HostGeneralIconId,
   type HostIconId,
 } from '../hosts/appearance'
 
-const iconMap: Record<HostIconId, Component> = {
+function scopeSvgIds(body: string, uid: string): string {
+  return body
+    .replace(/\bid="([^"]+)"/g, `id="${uid}-$1"`)
+    .replace(/\burl\(#([^)]+)\)/g, `url(#${uid}-$1)`)
+    .replace(/\bhref="#([^"]+)"/g, `href="#${uid}-$1"`)
+}
+
+function createBrandIcon(id: HostBrandIconId): Component {
+  const data = brandIcons[id]
+  if (!data) return Server
+  const hasIds = /\bid="/.test(data.body)
+  return defineComponent({
+    name: `HostBrandIcon_${id}`,
+    props: {
+      size: { type: [Number, String], default: 16 },
+    },
+    setup(props) {
+      const uid = hasIds ? useId().replace(/[^a-zA-Z0-9_-]/g, '') : ''
+      const innerHTML = hasIds ? scopeSvgIds(data.body, uid) : data.body
+      return () =>
+        h('svg', {
+          viewBox: `0 0 ${data.width} ${data.height}`,
+          width: props.size,
+          height: props.size,
+          preserveAspectRatio: 'xMidYMid meet',
+          fill: data.monochrome ? 'currentColor' : undefined,
+          'aria-hidden': 'true',
+          class: 'host-brand-icon',
+          style: { flex: 'none', display: 'block' },
+          innerHTML,
+        })
+    },
+  })
+}
+
+const generalIconMap: Record<HostGeneralIconId, Component> = {
   '': Server,
   terminal: Terminal,
   database: Database,
@@ -36,11 +75,20 @@ const iconMap: Record<HostIconId, Component> = {
   home: House,
 }
 
+const brandIconMap = Object.fromEntries(
+  hostBrandIconIds.map((id) => [id, createBrandIcon(id)]),
+) as Record<HostBrandIconId, Component>
+
+const iconMap: Record<HostIconId, Component> = {
+  ...generalIconMap,
+  ...brandIconMap,
+}
+
 export function hostIconComponent(icon?: string): Component {
   return iconMap[normalizeHostIcon(icon)]
 }
 
-export const hostIconPresets: readonly { id: HostIconId; icon: Component; readonly label: string }[] = [
+export const hostIconPresets: readonly { id: HostGeneralIconId; icon: Component; readonly label: string }[] = [
   { id: '', icon: Server, get label() { return t('服务器') } },
   { id: 'terminal', icon: Terminal, get label() { return t('终端') } },
   { id: 'database', icon: Database, get label() { return t('数据库') } },
@@ -55,8 +103,36 @@ export const hostIconPresets: readonly { id: HostIconId; icon: Component; readon
   { id: 'home', icon: House, get label() { return t('家庭主机') } },
 ]
 
+const brandLabels: Record<HostBrandIconId, string> = {
+  linux: 'Linux',
+  ubuntu: 'Ubuntu',
+  debian: 'Debian',
+  centos: 'CentOS',
+  rockylinux: 'Rocky Linux',
+  almalinux: 'AlmaLinux',
+  redhat: 'Red Hat',
+  fedora: 'Fedora',
+  archlinux: 'Arch Linux',
+  opensuse: 'openSUSE',
+  nixos: 'NixOS',
+  freebsd: 'FreeBSD',
+  windows: 'Windows',
+  macos: 'macOS',
+  kali: 'Kali Linux',
+  raspberrypi: 'Raspberry Pi',
+  docker: 'Docker',
+  kubernetes: 'Kubernetes',
+}
+
+export const hostBrandIconPresets: readonly { id: HostBrandIconId; icon: Component; label: string }[] =
+  hostBrandIconIds.map((id) => ({
+    id,
+    icon: brandIconMap[id],
+    label: brandLabels[id],
+  }))
+
 export const hostColorPresets: readonly { id: HostColorId; color: string; readonly label: string }[] = [
-  { id: '', color: 'var(--accent)', get label() { return t('默认紫') } },
+  { id: '', color: 'var(--accent)', get label() { return t('默认') } },
   { id: 'red', color: 'var(--host-color-red)', get label() { return t('红色') } },
   { id: 'orange', color: 'var(--host-color-orange)', get label() { return t('橙色') } },
   { id: 'green', color: 'var(--host-color-green)', get label() { return t('绿色') } },

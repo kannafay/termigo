@@ -78,6 +78,8 @@
   --host-color-pink-soft: #f472b621;
   --host-color-gray: #a1a2ad;
   --host-color-gray-soft: #ffffff14;
+  --host-brand-bg: #ffffff10;
+  --host-brand-bg-hover: #ffffff19;
   --code-type: #82d4ef;
   --code-string: #99d6b4;
   --code-number: #ffbe92;
@@ -217,6 +219,8 @@
   --host-color-pink-soft: #db277714;
   --host-color-gray: #52525b;
   --host-color-gray-soft: #18181b10;
+  --host-brand-bg: #18181b09;
+  --host-brand-bg-hover: #18181b12;
   --code-type: #12658b;
   --code-string: #12734f;
   --code-number: #aa4517;

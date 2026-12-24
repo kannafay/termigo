@@ -3,8 +3,8 @@ import { t } from '../../i18n.ts'
 import { computed, shallowRef } from 'vue'
 import { RotateCcw } from 'lucide-vue-next'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
-import { hostColorTokens, normalizeHostColor, normalizeHostIcon } from '../../hosts/appearance'
-import { hostColorPresets, hostIconComponent, hostIconPresets } from '../hostAppearance'
+import { hostColorTokens, isBrandHostIcon, normalizeHostColor, normalizeHostIcon } from '../../hosts/appearance'
+import { hostBrandIconPresets, hostColorPresets, hostIconComponent, hostIconPresets } from '../hostAppearance'
 import AppTooltip from './AppTooltip.vue'
 import { useOverlayZIndex } from './dialogLayer'
 
@@ -16,9 +16,26 @@ const overlayZ = useOverlayZIndex(5)
 
 const activeIconId = computed(() => normalizeHostIcon(icon.value))
 const activeColorId = computed(() => normalizeHostColor(color.value))
+const activeIsBrand = computed(() => isBrandHostIcon(activeIconId.value))
 const activeIcon = computed(() => hostIconComponent(activeIconId.value))
-const activeTokens = computed(() => hostColorTokens(activeColorId.value))
-const badgeVars = computed(() => ({ '--badge-fg': activeTokens.value.fg, '--badge-bg': activeTokens.value.bg }))
+const activeTokens = computed(() => hostColorTokens(activeColorId.value, activeIconId.value))
+const generalSelectedTokens = computed(() => hostColorTokens(activeColorId.value))
+const badgeVars = computed(() => ({
+  '--badge-fg': activeTokens.value.fg,
+  '--badge-bg': activeTokens.value.bg,
+  '--badge-bg-hover':
+    activeIsBrand.value && !activeColorId.value
+      ? 'var(--host-brand-bg-hover)'
+      : 'color-mix(in srgb, var(--badge-fg) 20%, transparent)',
+}))
+const brandSelectedStyle = computed(() => {
+  const ring = activeColorId.value ? activeTokens.value.fg : 'var(--accent)'
+  return {
+    color: activeTokens.value.fg,
+    backgroundColor: activeTokens.value.bg,
+    boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${ring} 55%, transparent)`,
+  }
+})
 const customized = computed(() => activeIconId.value !== '' || activeColorId.value !== '')
 
 function reset() {
@@ -50,12 +67,12 @@ function reset() {
         :collision-padding="12"
       >
         <div class="section-head">
-          <span class="section-label">{{ t('图标') }}</span>
+          <span class="section-label">{{ t('通用图标') }}</span>
           <button type="button" class="text-action reset-btn" :disabled="!customized" @click="reset">
             <RotateCcw :size="12" aria-hidden="true" />{{ t('恢复默认') }}
           </button>
         </div>
-        <div class="icon-grid" role="radiogroup" :aria-label="t('图标')">
+        <div class="icon-grid" role="radiogroup" :aria-label="t('通用图标')">
           <AppTooltip v-for="preset in hostIconPresets" :key="preset.id || 'default'" :text="preset.label" side="top">
             <button
               type="button"
@@ -63,10 +80,26 @@ function reset() {
               class="icon-option"
               :aria-label="preset.label"
               :aria-checked="activeIconId === preset.id"
-              :style="activeIconId === preset.id ? { color: activeTokens.fg, backgroundColor: activeTokens.bg } : undefined"
+              :style="activeIconId === preset.id ? { color: generalSelectedTokens.fg, backgroundColor: generalSelectedTokens.bg } : undefined"
               @click="icon = preset.id"
             >
               <component :is="preset.icon" :size="16" aria-hidden="true" />
+            </button>
+          </AppTooltip>
+        </div>
+        <span class="section-label brand-label">{{ t('系统与环境') }}</span>
+        <div class="icon-grid" role="radiogroup" :aria-label="t('系统与环境')">
+          <AppTooltip v-for="preset in hostBrandIconPresets" :key="preset.id" :text="preset.label" side="top">
+            <button
+              type="button"
+              role="radio"
+              class="icon-option brand-option"
+              :aria-label="preset.label"
+              :aria-checked="activeIconId === preset.id"
+              :style="activeIconId === preset.id ? brandSelectedStyle : undefined"
+              @click="icon = preset.id"
+            >
+              <component :is="preset.icon" :size="17" aria-hidden="true" />
             </button>
           </AppTooltip>
         </div>
@@ -102,7 +135,7 @@ function reset() {
   background: var(--badge-bg);
 }
 .badge-trigger:hover {
-  background: color-mix(in srgb, var(--badge-fg) 20%, transparent);
+  background: var(--badge-bg-hover);
 }
 .badge-trigger.open,
 .badge-trigger:focus-visible {
@@ -130,6 +163,9 @@ function reset() {
   color: var(--muted);
   line-height: 1.3;
 }
+.brand-label {
+  margin-top: 2px;
+}
 .reset-btn {
   height: 22px;
   padding-inline: 5px;
@@ -153,6 +189,9 @@ function reset() {
   height: 32px;
   border-radius: 7px;
   color: var(--muted);
+}
+.brand-option {
+  color: var(--ink);
 }
 .icon-option:hover:not([aria-checked='true']) {
   background: var(--hover);

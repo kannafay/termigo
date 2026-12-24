@@ -457,7 +457,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
         </template>
         <template v-else>
           <div class="ghost-host">
-            <span class="ghost-server" :style="hostBadgeStyle(drag.ghost.value.host.color)">
+            <span class="ghost-server" :style="hostBadgeStyle(drag.ghost.value.host.color, drag.ghost.value.host.icon)">
               <component :is="hostIconComponent(drag.ghost.value.host.icon)" :size="16" />
             </span>
             <span class="ghost-name">

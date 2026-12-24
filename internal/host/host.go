@@ -183,7 +183,9 @@ func normalizeIcon(icon string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(icon)) {
 	case "", "server":
 		return "", nil
-	case "terminal", "database", "cloud", "boxes", "router", "shield", "hard-drive", "cpu", "flask", "globe", "home":
+	case "terminal", "database", "cloud", "boxes", "router", "shield", "hard-drive", "cpu", "flask", "globe", "home",
+		"linux", "ubuntu", "debian", "centos", "rockylinux", "almalinux", "redhat", "fedora", "archlinux", "opensuse",
+		"nixos", "freebsd", "windows", "macos", "kali", "raspberrypi", "docker", "kubernetes":
 		return strings.ToLower(strings.TrimSpace(icon)), nil
 	default:
 		return "", errors.New("不支持的主机图标")

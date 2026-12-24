@@ -44,7 +44,7 @@ const actions = computed(() => [
           :aria-label="t('连接 {0} {1}', host.name, formatTarget(host))"
           @click="emit('connect')"
         >
-          <span class="server" :style="hostBadgeStyle(host.color)">
+          <span class="server" :style="hostBadgeStyle(host.color, host.icon)">
             <component :is="hostIconComponent(host.icon)" :size="16" />
           </span>
           <span class="name">

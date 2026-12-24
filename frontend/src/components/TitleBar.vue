@@ -122,7 +122,7 @@ const labels = computed(() => {
             ? hostIconComponent(liveHost.icon)
             : SquareTerminal
           : shellIcon(kind === 'terminal' ? tab.shell : undefined, defaultTitle)
-    const iconStyle = liveHost ? hostIconColorStyle(liveHost.color) : undefined
+    const iconStyle = liveHost ? hostIconColorStyle(liveHost.color, liveHost.icon) : undefined
     const duplicate = duplicates.has(title)
     const broadcasting = broadcast.isTabBroadcasting(key)
     if (!host) {
