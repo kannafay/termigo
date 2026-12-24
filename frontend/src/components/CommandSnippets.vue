@@ -204,7 +204,7 @@ function onSearchKeydown(event: KeyboardEvent) {
     :open="open"
     :title="editing === undefined ? t('命令片段') : editing ? t('编辑命令片段') : t('新建命令片段')"
     :icon="SquareTerminal"
-    :width="488"
+    :width="540"
     :error="error"
     @close="emit('close')"
   >

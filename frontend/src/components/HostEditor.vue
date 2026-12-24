@@ -223,7 +223,7 @@ async function submit() {
   min-width: 0;
 }
 .host-tabs {
-  height: clamp(260px, calc(94vh - 174px), 300px);
+  height: clamp(280px, calc(90vh - 180px), 336px);
 }
 .actions {
   margin-top: 0;

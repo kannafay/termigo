@@ -110,17 +110,19 @@ const preview = computed(() => ({
         :items="shellOptions"
       />
     </div>
-    <div class="highlight-row">
-      <span class="highlight-label">
-        {{ t('关键词高亮') }}
-        <small class="highlight-meta">
-          {{ highlightsEnabled ? t('已启用 · {0} 条', enabledHighlightCount) : t('已关闭') }}
-        </small>
-      </span>
-      <button type="button" class="button" @click="highlightOpen = true">
-        <Highlighter :size="14" aria-hidden="true" />
-        {{ t('管理规则') }}
-      </button>
+    <div class="highlight-card">
+      <div class="highlight-row">
+        <span class="highlight-label">
+          {{ t('关键词高亮') }}
+          <small class="highlight-meta">
+            {{ highlightsEnabled ? t('已启用 · {0} 条', enabledHighlightCount) : t('已关闭') }}
+          </small>
+        </span>
+        <button type="button" class="button compact-btn" @click="highlightOpen = true">
+          <Highlighter :size="14" aria-hidden="true" />
+          {{ t('管理规则') }}
+        </button>
+      </div>
     </div>
     <div class="colors">
       <div class="heading">
@@ -233,21 +235,33 @@ const preview = computed(() => ({
   grid-template-columns: repeat(8, 1fr);
   padding: 4px 0;
 }
+.highlight-card {
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
+  padding: 8px 14px;
+}
 .highlight-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 36px;
 }
 .highlight-label {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  color: var(--label);
+  font-size: 13.5px;
+  color: var(--ink);
 }
 .highlight-meta {
   font-size: 12px;
   color: var(--muted);
+}
+.compact-btn {
+  height: 32px;
+  padding-inline: 12px;
+  font-size: 13px;
 }
 </style>

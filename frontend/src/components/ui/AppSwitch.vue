@@ -15,7 +15,7 @@ const checked = defineModel<boolean>({ required: true })
 .switch {
   display: grid;
   align-items: center;
-  width: 36px;
+  width: 38px;
   height: 28px;
 }
 .switch::before,
@@ -25,17 +25,20 @@ const checked = defineModel<boolean>({ required: true })
 }
 .switch::before {
   content: '';
-  height: 20px;
+  height: 22px;
   background: var(--button-hover);
+  box-shadow: inset 0 0 0 1px var(--separator);
 }
 .thumb {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   margin-left: 3px;
-  background: var(--ink);
+  background: #ffffff;
+  box-shadow: 0 1px 2px #00000038;
 }
 .switch[aria-checked='true']::before {
   background: var(--accent);
+  box-shadow: none;
 }
 .switch[aria-checked='true'] .thumb {
   background: var(--accent-ink);

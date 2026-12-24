@@ -74,19 +74,19 @@ function release(event: PointerEvent) {
   position: relative;
   grid-template-columns: repeat(var(--count), minmax(0, 1fr));
   grid-template-rows: minmax(0, 1fr);
-  height: var(--control-height);
+  height: 34px;
   gap: var(--segment-gap);
   padding: 3px;
-  background: var(--field-surface);
-  border: 1px solid var(--input-border);
-  border-radius: var(--control-radius);
+  background: var(--segment-track);
+  border: 1px solid var(--separator);
+  border-radius: 9px;
   touch-action: pan-y;
 }
 .slider {
   position: absolute;
   grid-area: 1 / 1 / 2 / 2;
   inset: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: var(--slider);
   box-shadow: var(--slider-shadow);
   transform: translateX(calc(var(--index) * (100% + var(--segment-gap))));
@@ -95,13 +95,17 @@ function release(event: PointerEvent) {
 .segment {
   position: relative;
   min-width: 0;
-  border-radius: 5px;
+  padding-inline: 12px;
+  border-radius: 6px;
   color: var(--muted);
-  font: 500 14px/20px var(--font);
+  font: 500 13px/1.2 var(--font);
+  white-space: nowrap;
 }
-.segments:not(.dragging) .segment:enabled:hover,
+.segments:not(.dragging) .segment:enabled:hover {
+  color: var(--label);
+}
 .segment.active {
-  color: var(--ink);
+  color: var(--strong);
 }
 .dragging,
 .dragging .segment {

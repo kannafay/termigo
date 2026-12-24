@@ -27,73 +27,93 @@ const status = computed(() => {
 
 <template>
   <section class="about">
-    <div class="row version">
-      <div>
-        <h3>Termigo {{ version === 'dev' ? t('开发版') : 'v' + version }}</h3>
-        <p role="status">{{ status }}</p>
+    <div class="card">
+      <div class="row">
+        <div>
+          <h3>Termigo {{ version === 'dev' ? t('开发版') : 'v' + version }}</h3>
+          <p role="status">{{ status }}</p>
+        </div>
+        <button v-if="phase === 'available'" class="button primary compact-btn" @click="updates.download">
+          <ArrowDownToLine :size="15" />{{ t('下载更新') }}
+        </button>
+        <button v-else-if="phase === 'downloading' || phase === 'cancelling'" class="button compact-btn" :disabled="phase === 'cancelling'" @click="updates.cancel">
+          {{ t('取消') }}
+        </button>
+        <button v-else-if="phase === 'ready'" class="button primary compact-btn" :disabled="saving" @click="$emit('install')">
+          <RotateCw :size="15" />{{ t('重启并更新') }}
+        </button>
+        <button v-else class="button compact-btn" :disabled="disabled" @click="updates.check()">
+          <RefreshCw :size="15" />{{ t('检查更新') }}
+        </button>
       </div>
-      <button v-if="phase === 'available'" class="button primary" @click="updates.download">
-        <ArrowDownToLine :size="15" />{{ t('下载更新') }}
-      </button>
-      <button v-else-if="phase === 'downloading' || phase === 'cancelling'" class="button" :disabled="phase === 'cancelling'" @click="updates.cancel">
-        {{ t('取消') }}
-      </button>
-      <button v-else-if="phase === 'ready'" class="button primary" :disabled="saving" @click="$emit('install')">
-        <RotateCw :size="15" />{{ t('重启并更新') }}
-      </button>
-      <button v-else class="button" :disabled="disabled" @click="updates.check()">
-        <RefreshCw :size="15" />{{ t('检查更新') }}
-      </button>
-    </div>
-    <p v-if="failure" class="warning" role="alert">{{ failure }}</p>
-    <div class="row">
-      <span>{{ t('自动检查更新') }}</span>
-      <AppSwitch v-model="automatic" :aria-label="t('自动检查更新')" :disabled="version === 'dev'" />
-    </div>
-    <div class="row">
-      <span>{{ t('自动下载更新') }}</span>
-      <AppSwitch v-model="background" :aria-label="t('自动下载更新')" :disabled="version === 'dev' || !automatic" />
-    </div>
-    <div class="row logs">
-      <div>
-        <h3>{{ t('崩溃日志') }}</h3>
-        <p>{{ t('仅在本机保留最近 10 条记录') }}</p>
+      <p v-if="failure" class="warning failure-note" role="alert">{{ failure }}</p>
+      <div class="row">
+        <span class="label">{{ t('自动检查更新') }}</span>
+        <AppSwitch v-model="automatic" :aria-label="t('自动检查更新')" :disabled="version === 'dev'" />
       </div>
-      <button class="button" @click="logs = true">
-        <FileWarning :size="15" />{{ t('查看日志') }}
-      </button>
+      <div class="row">
+        <span class="label">{{ t('自动下载更新') }}</span>
+        <AppSwitch v-model="background" :aria-label="t('自动下载更新')" :disabled="version === 'dev' || !automatic" />
+      </div>
+    </div>
+    <div class="card">
+      <div class="row">
+        <div>
+          <h3>{{ t('崩溃日志') }}</h3>
+          <p>{{ t('仅在本机保留最近 10 条记录') }}</p>
+        </div>
+        <button class="button compact-btn" @click="logs = true">
+          <FileWarning :size="15" />{{ t('查看日志') }}
+        </button>
+      </div>
     </div>
     <CrashLogs v-if="logs" @close="logs = false" />
   </section>
 </template>
 
 <style scoped>
+.about {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+.card {
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
+  overflow: hidden;
+}
 .row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--field-gap);
-  min-height: 44px;
+  min-height: 50px;
+  padding: 10px 16px;
 }
-.version {
-  padding: 8px 0 20px;
-  margin-bottom: 12px;
-  border-bottom: 1px solid var(--separator);
+.row + .row {
+  border-top: 1px solid var(--separator);
 }
 h3 {
-  font-weight: 600;
-  margin-bottom: 5px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+  margin-bottom: 3px;
 }
-.logs {
-  border-top: 1px solid var(--separator);
-  padding-top: 20px;
-  margin-top: 12px;
-}
-.row p,
-.row > span {
-  color: var(--muted);
+.label {
+  font-size: 13.5px;
+  color: var(--ink);
 }
 .row p {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.failure-note {
+  padding: 0 16px 10px;
+}
+.compact-btn {
+  height: 32px;
+  padding-inline: 12px;
   font-size: 13px;
 }
 </style>

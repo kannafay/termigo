@@ -81,24 +81,26 @@ function cancel() {
 
 <template>
   <div class="transfer">
-    <div class="row">
-      <div>
-        <h3>{{ t('导出配置') }}</h3>
-        <p>{{ t('将主机、分组和偏好设置保存为 JSON 文件。') }}</p>
+    <div class="card">
+      <div class="row">
+        <div>
+          <h3>{{ t('导出配置') }}</h3>
+          <p>{{ t('将主机、分组和偏好设置保存为 JSON 文件。') }}</p>
+        </div>
+        <button class="button compact-btn" :disabled="busy || !hosts" @click="download">
+          <Download :size="15" />{{ t('导出') }}
+        </button>
       </div>
-      <button class="button" :disabled="busy || !hosts" @click="download">
-        <Download :size="15" />{{ t('导出') }}
-      </button>
-    </div>
-    <div class="row">
-      <div>
-        <h3>{{ t('导入配置') }}</h3>
-        <p>{{ t('预览后合并主机和分组，保留已有主机。') }}</p>
+      <div class="row">
+        <div>
+          <h3>{{ t('导入配置') }}</h3>
+          <p>{{ t('预览后合并主机和分组，保留已有主机。') }}</p>
+        </div>
+        <input ref="picker" type="file" accept=".json,application/json" hidden @change="preview" />
+        <button class="button compact-btn" :disabled="busy || !hosts" @click="picker?.click()">
+          <Upload :size="15" />{{ t('导入') }}
+        </button>
       </div>
-      <input ref="picker" type="file" accept=".json,application/json" hidden @change="preview" />
-      <button class="button" :disabled="busy || !hosts" @click="picker?.click()">
-        <Upload :size="15" />{{ t('导入') }}
-      </button>
     </div>
     <p class="note">{{ t('配置文件为明文，包含主机地址和用户名。不会导出密码、私钥及其路径、连接历史或命令片段。') }}</p>
     <p v-if="!hosts" class="warning" role="alert">{{ t('请先加载主机库') }}</p>
@@ -130,27 +132,43 @@ function cancel() {
 .transfer,
 .summary {
   display: grid;
-  gap: var(--field-gap);
+  align-content: start;
+  gap: 14px;
+}
+.card {
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
+  overflow: hidden;
 }
 .row {
   display: flex;
   gap: var(--field-gap);
   align-items: center;
   justify-content: space-between;
-  padding: 8px 0 20px;
-  border-bottom: 1px solid var(--separator);
+  padding: 14px 16px;
+}
+.row + .row {
+  border-top: 1px solid var(--separator);
 }
 .row h3 {
-  font-weight: 600;
-  margin-bottom: 5px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+  margin-bottom: 3px;
 }
 .row p,
 .note,
 .summary bdi {
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 12.5px;
+  line-height: 1.55;
   overflow-wrap: anywhere;
+}
+.compact-btn {
+  height: 32px;
+  padding-inline: 12px;
+  font-size: 13px;
 }
 .summary {
   justify-items: start;

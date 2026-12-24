@@ -23,6 +23,7 @@ const props = defineProps<{
   description?: string
   wide?: boolean
   width?: number
+  flush?: boolean
   busy?: boolean
   error?: string
 }>()
@@ -82,7 +83,7 @@ function requestClose(open: boolean) {
       <DialogOverlay class="veil popup" />
       <DialogContent
         class="dialog popup popup-surface"
-        :class="{ wide }"
+        :class="{ wide, flush }"
         :style="width ? { '--dialog-width': width + 'px' } : undefined"
         v-bind="description ? {} : { 'aria-describedby': undefined }"
         :aria-busy="busy"
@@ -101,7 +102,12 @@ function requestClose(open: boolean) {
             </DialogClose>
           </AppTooltip>
         </div>
+        <div v-if="flush" ref="body" class="dialog-flush">
+          <slot />
+          <p v-if="error" class="warning flush-warning" role="alert" tabindex="-1">{{ error }}</p>
+        </div>
         <ScrollArea
+          v-else
           class="dialog-scroll"
           :padding="
             $slots.actions
@@ -138,12 +144,15 @@ function requestClose(open: boolean) {
   left: 50%;
   /* Keep normal dialogs centered. Only shift down if the title bar would be covered. */
   translate: -50% max(-50%, calc(var(--titlebar-height) - 47vh));
-  width: min(var(--dialog-width, 430px), 94vw);
-  max-height: calc(94vh - var(--titlebar-height));
+  width: min(var(--dialog-width, 480px), 94vw);
+  max-height: calc(92vh - var(--titlebar-height));
   display: flex;
   flex-direction: column;
   overflow: clip;
   outline: none;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--dialog-shadow);
   --popup-scale: 0.975;
   --dialog-inset: 24px;
   --field-gap: 16px;
@@ -151,6 +160,15 @@ function requestClose(open: boolean) {
 }
 .dialog.wide {
   width: min(940px, 92vw);
+}
+.dialog-flush {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.flush-warning {
+  margin: 0 var(--dialog-inset) var(--field-gap);
 }
 .dialog-scroll {
   --scrollbar-inset: 8px;
@@ -164,8 +182,12 @@ function requestClose(open: boolean) {
   align-items: center;
   justify-content: space-between;
   margin-inline: var(--dialog-inset);
-  padding-block: var(--dialog-inset) var(--field-gap);
+  padding-block: 18px 14px;
   border-bottom: 1px solid var(--separator);
+}
+.dialog.flush .heading {
+  margin-inline: 0;
+  padding-inline: var(--dialog-inset);
 }
 .dialog:has(:deep(.form-tabs)) .heading {
   padding-bottom: 0;

@@ -137,7 +137,7 @@ function confirmReset() {
     :open="open"
     :title="editing === undefined ? t('关键词高亮') : editing ? t('编辑高亮规则') : t('新建高亮规则')"
     :icon="Highlighter"
-    :width="500"
+    :width="540"
     :error="highlightError"
     @close="emit('close')"
   >

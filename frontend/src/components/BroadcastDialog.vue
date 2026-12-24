@@ -105,7 +105,7 @@ function apply() {
     :open="broadcast.dialogOpen.value"
     :title="t('广播输入')"
     :icon="Radio"
-    :width="460"
+    :width="500"
     @close="broadcast.closeDialog()"
   >
     <div class="broadcast-body">

@@ -220,6 +220,7 @@ onMounted(async () => {
     :open="modal === 'editor'"
     :title="draft.id ? t('编辑主机') : t('新建主机')"
     :icon="draft.id ? Pencil : Server"
+    :width="520"
     :busy="busy"
     @close="dismiss"
   >
@@ -261,7 +262,15 @@ onMounted(async () => {
     @quick="focusQuick"
     @close="dismiss"
   />
-  <AppDialog :open="modal === 'settings'" :title="t('设置')" :icon="Settings2" :width="500" :busy="busy" @close="dismiss">
+  <AppDialog
+    :open="modal === 'settings'"
+    :title="t('设置')"
+    :icon="Settings2"
+    :width="740"
+    flush
+    :busy="busy"
+    @close="dismiss"
+  >
     <Preferences
       v-if="profile"
       v-model:auto-reconnect="autoReconnect"
@@ -272,7 +281,7 @@ onMounted(async () => {
     >
       <ConfigurationTransfer v-model:busy="busy" :hosts="hosts" :groups="groups" @imported="imported" />
     </Preferences>
-    <p v-else>{{ initError || t('正在读取配置…') }}</p>
+    <p v-else class="loading-prefs">{{ initError || t('正在读取配置…') }}</p>
   </AppDialog>
   <BroadcastDialog />
   <ExitDialog :exit="exit" :version="updates.offered.value" />
