@@ -16,6 +16,11 @@ export function normalizeCommand(text: string) {
   return text.replace(/\r\n?/g, '\n')
 }
 
+export function prepareSnippetInput(command: string, execute: boolean) {
+  const normalized = normalizeCommand(command)
+  return execute ? normalized.replace(/\n+$/, '') : normalized
+}
+
 export function validCommand(text: unknown): text is string {
   if (typeof text !== 'string') return false
   const normalized = normalizeCommand(text)

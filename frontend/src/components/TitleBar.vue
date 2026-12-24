@@ -98,18 +98,36 @@ const labels = computed(() => {
     const { key, host, title, kind } = tab
     const icon = kind === 'sftp' ? FolderOpen : host ? SquareTerminal : Terminal
     const duplicate = duplicates.has(title)
+    const broadcasting = broadcast.isTabBroadcasting(key)
     if (!host) {
-      return { key, host, icon, label: title, duplicate, detail: duplicate ? `${title} ${key}` : title }
+      return { key, host, icon, label: title, duplicate, broadcasting, detail: duplicate ? `${title} ${key}` : title }
     }
     const target = formatTarget(host)
     if (tab.kind === 'project') {
       const { root } = tab.project
       const label = duplicate ? `${key} · ${title}` : title
       const detail = `${root || title} · ${target}`
-      return { key, host, icon: FolderCode, label, duplicate, detail, tooltip: `${root || title}\n${target}` }
+      return {
+        key,
+        host,
+        icon: FolderCode,
+        label,
+        duplicate,
+        broadcasting,
+        detail,
+        tooltip: `${root || title}\n${target}`,
+      }
     }
     const label = duplicate ? `${key} · ${target}` : title
-    return { key, host, icon, label, detail: `${title} · ${target}`, tooltip: `${title}\n${target}` }
+    return {
+      key,
+      host,
+      icon,
+      label,
+      broadcasting,
+      detail: `${title} · ${target}`,
+      tooltip: `${title}\n${target}`,
+    }
   })
 })
 // Wails serves these URLs directly from the Windows icon group.
@@ -270,7 +288,7 @@ watch(labels, measureSessions, { flush: 'post' })
                         </span>
                       </span>
                       <Radio
-                        v-if="broadcast.isTabBroadcasting(tab.key)"
+                        v-if="tab.broadcasting"
                         class="tab-broadcast"
                         :size="13"
                         :aria-label="t('广播输入')"
@@ -560,7 +578,7 @@ nav {
   left: calc(100% - 1px);
 }
 .tab.home[aria-current] > svg,
-.tab[aria-current] .tab-name > svg {
+.tab[aria-current] .tab-name > svg:not(.tab-broadcast) {
   color: var(--accent);
 }
 .tab-name {

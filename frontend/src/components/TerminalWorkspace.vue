@@ -57,30 +57,8 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
 </script>
 
 <template>
-  <div ref="area" class="terminals" :inert="!active">
-    <TerminalPane
-      v-for="pane in layout.bounds.width ? layout.geometry.panes : []"
-      :key="pane.key"
-      ref="panes"
-      :style="position(pane)"
-      :tab-key="tabKey"
-      :pane-key="pane.key"
-      :pane-count="layout.geometry.panes.length"
-      :title="title"
-      :host="host"
-      :shell="shell"
-      :active="active"
-      :focused="layout.current === pane.key"
-      :skip-forwards="skipForwards || pane.key !== 0"
-      :pane-actions="() => splitActions(layout, pane.key)"
-      :auto-reconnect="autoReconnect"
-      :class="{ selected: layout.current === pane.key && layout.geometry.panes.length > 1 }"
-      @pointerdown.capture="layout.current = pane.key"
-      @focusin="layout.current = pane.key"
-      @connected="emit('connected', $event)"
-      @close="close(pane.key)"
-    />
-    <div v-if="broadcasting" class="broadcast-pill popup popup-surface" data-state="open" role="status">
+  <div class="terminal-workspace" :inert="!active">
+    <div v-if="broadcasting" class="broadcast-bar" role="status">
       <Radio class="broadcast-icon" :size="14" aria-hidden="true" />
       <span class="broadcast-label">{{ broadcastLabel }}</span>
       <button type="button" class="pill-btn" @click="broadcast.openDialog(tabKey)">{{ t('管理') }}</button>
@@ -90,44 +68,75 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
         </button>
       </AppTooltip>
     </div>
-    <ResizeHandle
-      v-for="divider in layout.geometry.dividers"
-      :key="'split-' + divider.split.key"
-      :split="divider.split.axis"
-      :style="position(divider)"
-      :size="divider.size"
-      :min="divider.min"
-      :max="divider.max"
-      :aria-label="divider.split.axis === 'x' ? t('调整左右分屏') : t('调整上下分屏')"
-      @preview="layout.preview = $event === undefined ? undefined : { key: divider.split.key, size: $event }"
-      @change="layout.resize(divider, $event)"
-    />
+    <div ref="area" class="terminals">
+      <TerminalPane
+        v-for="pane in layout.bounds.width ? layout.geometry.panes : []"
+        :key="pane.key"
+        ref="panes"
+        :style="position(pane)"
+        :tab-key="tabKey"
+        :pane-key="pane.key"
+        :pane-count="layout.geometry.panes.length"
+        :title="title"
+        :host="host"
+        :shell="shell"
+        :active="active"
+        :focused="layout.current === pane.key"
+        :skip-forwards="skipForwards || pane.key !== 0"
+        :pane-actions="() => splitActions(layout, pane.key)"
+        :auto-reconnect="autoReconnect"
+        :class="{ selected: layout.current === pane.key && layout.geometry.panes.length > 1 }"
+        @pointerdown.capture="layout.current = pane.key"
+        @focusin="layout.current = pane.key"
+        @connected="emit('connected', $event)"
+        @close="close(pane.key)"
+      />
+      <ResizeHandle
+        v-for="divider in layout.geometry.dividers"
+        :key="'split-' + divider.split.key"
+        :split="divider.split.axis"
+        :style="position(divider)"
+        :size="divider.size"
+        :min="divider.min"
+        :max="divider.max"
+        :aria-label="divider.split.axis === 'x' ? t('调整左右分屏') : t('调整上下分屏')"
+        @preview="layout.preview = $event === undefined ? undefined : { key: divider.split.key, size: $event }"
+        @change="layout.resize(divider, $event)"
+      />
+    </div>
   </div>
 </template>
 
 <style scoped>
-.terminals {
+.terminal-workspace {
   position: absolute;
   inset: 0;
+  display: flex;
+  flex-direction: column;
   overflow: clip;
 }
-.terminals[inert] {
+.terminal-workspace[inert] {
   visibility: hidden;
+}
+.terminals {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: clip;
 }
 .selected {
   box-shadow: inset 0 2px var(--accent);
 }
-.broadcast-pill {
-  position: absolute;
-  top: 10px;
-  left: 50%;
-  translate: -50% 0;
-  z-index: 4;
-  display: inline-flex;
+.broadcast-bar {
+  flex: none;
+  display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 4px 6px 4px 10px;
-  border-color: color-mix(in srgb, var(--broadcast) 48%, var(--border));
+  height: 32px;
+  padding-inline: 12px;
+  background: color-mix(in srgb, var(--broadcast-soft) 72%, var(--panel));
+  border-bottom: 1px solid color-mix(in srgb, var(--broadcast) 40%, var(--border));
   font-size: 12px;
   white-space: nowrap;
 }

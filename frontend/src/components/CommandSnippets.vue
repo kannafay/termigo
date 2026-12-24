@@ -18,6 +18,7 @@ import {
   commandPreview,
   filterSnippets,
   normalizeCommand,
+  prepareSnippetInput,
   snippetGroups,
   ungroupedFilter,
   validCommand,
@@ -163,7 +164,7 @@ function remove() {
 }
 
 function apply(item: Snippet, execute = !!item.autoRun) {
-  emit('insert', normalizeCommand(item.command), execute)
+  emit('insert', prepareSnippetInput(item.command, execute), execute)
 }
 
 function scrollActiveIntoView() {

@@ -5,6 +5,7 @@ import {
   filterSnippets,
   maxSnippetLength,
   normalizeCommand,
+  prepareSnippetInput,
   snippetGroups,
   ungroupedFilter,
   validCommand,
@@ -16,6 +17,8 @@ test('snippets allow single-line and multi-line scripts while blocking control c
   assert.ok(validSnippet({ name: '查看状态', command: 'git status --short' }))
   assert.ok(validSnippet({ name: '部署脚本', group: '运维', command: 'cd /srv/app\r\ngit pull\n\tsystemctl restart app', autoRun: true }))
   assert.equal(normalizeCommand('a\r\nb\rc'), 'a\nb\nc')
+  assert.equal(prepareSnippetInput('echo 1\necho 2\r\n\n', true), 'echo 1\necho 2')
+  assert.equal(prepareSnippetInput('echo 1\n', false), 'echo 1\n')
   assert.equal(validSnippet({ name: ' ', command: 'ls' }), false)
   assert.equal(validSnippet({ name: 'ok', command: 'ls', autoRun: 'yes' }), false)
   assert.equal(validGroup('生产环境'), true)
