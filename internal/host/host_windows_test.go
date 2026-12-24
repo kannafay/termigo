@@ -40,3 +40,39 @@ func TestAuthentication(t *testing.T) {
 		t.Fatal("accepted unknown method")
 	}
 }
+
+func TestHostIconAndColor(t *testing.T) {
+	base := Host{User: "ops", Address: "10.0.0.10", Port: 22}
+	for _, icon := range []string{"", "server", "database", "cloud", "hard-drive", "flask", "home"} {
+		for _, color := range []string{"", "default", "purple", "red", "orange", "green", "cyan", "blue", "pink", "gray"} {
+			h := base
+			h.Icon = icon
+			h.Color = color
+			got, err := Normalize(h)
+			if err != nil {
+				t.Fatalf("Normalize(icon=%q, color=%q) failed: %v", icon, color, err)
+			}
+			wantIcon := icon
+			if wantIcon == "server" {
+				wantIcon = ""
+			}
+			wantColor := color
+			if wantColor == "default" || wantColor == "purple" {
+				wantColor = ""
+			}
+			if got.Icon != wantIcon || got.Color != wantColor {
+				t.Fatalf("got (%q, %q), want (%q, %q)", got.Icon, got.Color, wantIcon, wantColor)
+			}
+		}
+	}
+	badIcon := base
+	badIcon.Icon = "custom.png"
+	if _, err := Normalize(badIcon); err == nil {
+		t.Fatal("accepted unknown icon")
+	}
+	badColor := base
+	badColor.Color = "#123456"
+	if _, err := Normalize(badColor); err == nil {
+		t.Fatal("accepted unknown color")
+	}
+}

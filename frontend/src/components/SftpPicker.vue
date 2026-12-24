@@ -3,6 +3,8 @@ import { t } from '../i18n.ts'
 import { computed, shallowRef, useTemplateRef } from 'vue'
 import { ArrowRight, Server, ServerOff } from 'lucide-vue-next'
 import { formatTarget, parseTarget } from '../composables/useHosts'
+import { hostIconColorStyle } from '../hosts/appearance'
+import { hostIconComponent } from './hostAppearance'
 import type { Host } from '../desktop'
 import { message, rawMessage } from '../errors'
 import ScrollArea from './ui/ScrollArea.vue'
@@ -58,7 +60,7 @@ function connect() {
           :aria-label="t('打开 SFTP {0} {1}', host.name, formatTarget(host))"
           @click="emit('choose', host)"
         >
-          <Server />
+          <component :is="hostIconComponent(host.icon)" :style="hostIconColorStyle(host.color)" />
           <span class="truncate">{{ host.name }}</span>
           <small class="truncate">{{ formatTarget(host, false) }}</small>
         </button>

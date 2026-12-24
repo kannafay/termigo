@@ -169,6 +169,7 @@ onMounted(async () => {
       :tabs="tabs"
       :active="active"
       :sidebar="sidebar"
+      :hosts="hosts"
       @select="selectTab"
       @local="openLocal"
       @duplicate="duplicate"

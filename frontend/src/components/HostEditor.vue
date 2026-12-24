@@ -11,6 +11,7 @@ import HostProxy from './HostProxy.vue'
 import VaultDialog from './VaultDialog.vue'
 import AppCombobox from './ui/AppCombobox.vue'
 import AppTabs from './ui/AppTabs.vue'
+import HostIconPicker from './ui/HostIconPicker.vue'
 
 const props = defineProps<{ initial: Host; hosts: Host[]; busy: boolean; groups: string[]; error: string }>()
 const emit = defineEmits<{ save: [host: Host, edit: CredentialEdit]; cancel: [] }>()
@@ -37,6 +38,7 @@ const user = useTemplateRef('user')
 const userInvalid = shallowRef(false)
 const startupIssue = shallowRef<'length' | 'control' | ''>('')
 const errorId = useId()
+const nameId = useId()
 const startupErrorId = useId()
 
 // A quick reopen can reuse the outgoing dialog. Start all four panels afresh.
@@ -130,6 +132,8 @@ async function submit() {
       startupCommand: startupCommand || undefined,
       forwards: rules.length ? rules : undefined,
       group: group === t('未分组') && !props.groups.includes(group) ? '' : group,
+      icon: form.value.icon || undefined,
+      color: form.value.color || undefined,
       auth,
       identityFile,
       agentForward: agentForward || undefined,
@@ -183,10 +187,18 @@ async function submit() {
                 </span>
               </div>
               <div class="details">
-                <label>
-                  {{ t('名称') }}
-                  <input v-model.trim="form.name" :placeholder="t('默认使用主机地址')" maxlength="80" />
-                </label>
+                <div class="field">
+                  <label :for="nameId">{{ t('名称') }}</label>
+                  <div class="name-row">
+                    <HostIconPicker v-model:icon="form.icon" v-model:color="form.color" />
+                    <input
+                      :id="nameId"
+                      v-model.trim="form.name"
+                      :placeholder="t('默认使用主机地址')"
+                      maxlength="80"
+                    />
+                  </div>
+                </div>
                 <AppCombobox
                   v-model="form.group"
                   :label="t('分组')"
@@ -271,6 +283,12 @@ async function submit() {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+.name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 .startup-command {
   width: 100%;

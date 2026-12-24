@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
-import { ChevronDown, ChevronUp, Search, Server, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Search, X } from 'lucide-vue-next'
 import type { Host } from '../desktop'
 import { formatTarget } from '../composables/useHosts'
+import { hostIconColorStyle } from '../hosts/appearance'
 import { maxJumpHops, validateJumpSelection } from '../hosts/jumpChain'
+import { hostIconComponent } from './hostAppearance'
 import ScrollArea from './ui/ScrollArea.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
@@ -118,7 +120,7 @@ function remove(id: string) {
             :disabled="!canAppend(h.id)"
             @click="toggle(h.id)"
           >
-            <Server :size="15" aria-hidden="true" />
+            <component :is="hostIconComponent(h.icon)" :size="15" :style="hostIconColorStyle(h.color)" aria-hidden="true" />
             <span class="identity">
               <span class="truncate">{{ h.name }}</span>
               <small class="truncate">{{ formatTarget(h, false) }}</small>

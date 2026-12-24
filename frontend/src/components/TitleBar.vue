@@ -21,6 +21,8 @@ import {
 import type { Host } from '../desktop'
 import type { Tab } from '../composables/useTabs'
 import { defaultLocalShell, localShellName, localShells } from '../terminal/shells'
+import { hostIconColorStyle } from '../hosts/appearance'
+import { hostIconComponent } from './hostAppearance'
 import { shellIcon } from './shellIcon'
 import { useTabActions } from '../composables/useTabActions'
 import { useTabDrag } from '../composables/useTabDrag'
@@ -32,7 +34,7 @@ import AppTooltip from './ui/AppTooltip.vue'
 import { useCoveredByDialog } from './ui/dialogLayer'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 
-const props = defineProps<{ tabs: Tab[]; active: number; sidebar: boolean }>()
+const props = defineProps<{ tabs: Tab[]; active: number; sidebar: boolean; hosts?: Host[] }>()
 const emit = defineEmits<{
   select: [key: number]
   close: [keys: number | number[]]
@@ -103,19 +105,24 @@ function moveByKey(event: KeyboardEvent, key: number, index: number) {
 const labels = computed(() => {
   const names = new Set<string>()
   const duplicates = new Set<string>()
+  const hostById = new Map((props.hosts ?? []).map((item) => [item.id, item]))
   for (const { title } of props.tabs) {
     if (names.has(title)) duplicates.add(title)
     names.add(title)
   }
   return props.tabs.map((tab) => {
     const { key, host, title, kind } = tab
+    const liveHost = host ? (host.id && hostById.get(host.id)) || host : null
     const defaultTitle = !host && kind === 'terminal' ? localShellName(tab.shell) : title
     const icon =
       kind === 'sftp'
         ? FolderOpen
-        : host
-          ? SquareTerminal
+        : liveHost
+          ? liveHost.icon
+            ? hostIconComponent(liveHost.icon)
+            : SquareTerminal
           : shellIcon(kind === 'terminal' ? tab.shell : undefined, defaultTitle)
+    const iconStyle = liveHost ? hostIconColorStyle(liveHost.color) : undefined
     const duplicate = duplicates.has(title)
     const broadcasting = broadcast.isTabBroadcasting(key)
     if (!host) {
@@ -126,6 +133,7 @@ const labels = computed(() => {
         key,
         host,
         icon,
+        iconStyle: undefined,
         label: title,
         defaultTitle,
         canRename,
@@ -144,6 +152,7 @@ const labels = computed(() => {
         key,
         host,
         icon: FolderCode,
+        iconStyle,
         label,
         defaultTitle: title,
         canRename: false,
@@ -158,6 +167,7 @@ const labels = computed(() => {
       key,
       host,
       icon,
+      iconStyle,
       label,
       defaultTitle: title,
       canRename: false,
@@ -390,7 +400,7 @@ watch([labels, editingKey], measureSessions, { flush: 'post' })
                       :aria-keyshortcuts="ariaShortcuts('tabLeft', 'tabRight')"
                       @keydown="moveByKey($event, tab.key, index)"
                     >
-                      <component :is="tab.icon" />
+                      <component :is="tab.icon" :style="tab.iconStyle" />
                       <span class="truncate">
                         {{ tab.label }}
                         <span v-if="!tab.host" class="tab-number" :aria-hidden="!tab.duplicate">

@@ -18,6 +18,8 @@ type Host struct {
 	User           string    `json:"user"`
 	Group          string    `json:"group"`
 	Favorite       bool      `json:"favorite"`
+	Icon           string    `json:"icon,omitempty"`
+	Color          string    `json:"color,omitempty"`
 	Auth           string    `json:"auth,omitempty"`
 	IdentityFile   string    `json:"identityFile,omitempty"`
 	HasSecret      bool      `json:"hasSecret,omitempty"`
@@ -117,10 +119,18 @@ func Normalize(h Host) (Host, error) {
 	h.Address = cleanAddress(h.Address)
 	h.User = strings.TrimSpace(h.User)
 	h.Group = strings.TrimSpace(h.Group)
+	var err error
+	h.Icon, err = normalizeIcon(h.Icon)
+	if err != nil {
+		return Host{}, err
+	}
+	h.Color, err = normalizeColor(h.Color)
+	if err != nil {
+		return Host{}, err
+	}
 	if err := h.Proxy.normalize(); err != nil {
 		return Host{}, err
 	}
-	var err error
 	h.Forwards, err = normalizeForwards(h.Forwards)
 	if err != nil {
 		return Host{}, err
@@ -167,6 +177,28 @@ func Normalize(h Host) (Host, error) {
 		return Host{}, errors.New("不支持的 SSH 认证方式")
 	}
 	return h, nil
+}
+
+func normalizeIcon(icon string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(icon)) {
+	case "", "server":
+		return "", nil
+	case "terminal", "database", "cloud", "boxes", "router", "shield", "hard-drive", "cpu", "flask", "globe", "home":
+		return strings.ToLower(strings.TrimSpace(icon)), nil
+	default:
+		return "", errors.New("不支持的主机图标")
+	}
+}
+
+func normalizeColor(color string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(color)) {
+	case "", "default", "purple":
+		return "", nil
+	case "red", "orange", "green", "cyan", "blue", "pink", "gray":
+		return strings.ToLower(strings.TrimSpace(color)), nil
+	default:
+		return "", errors.New("不支持的主机颜色")
+	}
 }
 
 func normalizeStartupCommand(command string) (string, error) {

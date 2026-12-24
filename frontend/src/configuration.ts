@@ -110,9 +110,37 @@ export function readClientBundle(text: string): ClientBundle {
 // Use an allowlist at every level. Do not serialize a Host, a credential
 // record or the WebView profile directly, even when the vault is locked.
 function bookmark(host: Host) {
-  const { id, name, address, user, port, favorite, group, auth, agentForward, jumpId, jumpIds, startupCommand, proxy, forwards } = host
+  const {
+    id,
+    name,
+    address,
+    user,
+    port,
+    favorite,
+    group,
+    icon,
+    color,
+    auth,
+    agentForward,
+    jumpId,
+    jumpIds,
+    startupCommand,
+    proxy,
+    forwards,
+  } = host
   return {
-    id, name, address, user, port, favorite, group, auth, agentForward, jumpId,
+    id,
+    name,
+    address,
+    user,
+    port,
+    favorite,
+    group,
+    icon: icon || undefined,
+    color: color || undefined,
+    auth,
+    agentForward,
+    jumpId,
     jumpIds: jumpIds?.length ? [...jumpIds] : undefined,
     startupCommand: startupCommand || undefined,
     proxy: proxy && { type: proxy.type, address: proxy.address, port: proxy.port, user: proxy.user },

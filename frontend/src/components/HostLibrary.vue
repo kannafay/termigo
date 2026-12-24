@@ -21,7 +21,9 @@ import {
 } from 'lucide-vue-next'
 import { emptyHost, formatTarget } from '../composables/useHosts'
 import { useHostDrag } from '../composables/useHostDrag'
+import { hostBadgeStyle } from '../hosts/appearance'
 import { parseCollapsedGroups } from '../hosts/order'
+import { hostIconComponent } from './hostAppearance'
 import type { Host, HostOrder } from '../desktop'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTabs from './ui/AppTabs.vue'
@@ -455,7 +457,9 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
         </template>
         <template v-else>
           <div class="ghost-host">
-            <span class="ghost-server"><Server :size="16" /></span>
+            <span class="ghost-server" :style="hostBadgeStyle(drag.ghost.value.host.color)">
+              <component :is="hostIconComponent(drag.ghost.value.host.icon)" :size="16" />
+            </span>
             <span class="ghost-name">
               <Star v-if="drag.ghost.value.host.favorite" :size="12" class="ghost-gold" fill="currentColor" />
               <span class="truncate">{{ drag.ghost.value.host.name }}</span>

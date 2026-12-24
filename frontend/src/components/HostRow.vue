@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed } from 'vue'
-import { FolderCode, FolderInput, FolderOpen, Pencil, Server, Star, Trash2 } from 'lucide-vue-next'
+import { FolderCode, FolderInput, FolderOpen, Pencil, Star, Trash2 } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
+import { hostBadgeStyle } from '../hosts/appearance'
+import { hostIconComponent } from './hostAppearance'
 import type { Host } from '../desktop'
 import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -42,7 +44,9 @@ const actions = computed(() => [
           :aria-label="t('连接 {0} {1}', host.name, formatTarget(host))"
           @click="emit('connect')"
         >
-          <span class="server"><Server :size="16" /></span>
+          <span class="server" :style="hostBadgeStyle(host.color)">
+            <component :is="hostIconComponent(host.icon)" :size="16" />
+          </span>
           <span class="name">
             <Star v-if="host.favorite && !inFavorites" :size="12" class="gold" fill="currentColor" />
             <span class="truncate">{{ host.name }}</span>
