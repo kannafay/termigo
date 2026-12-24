@@ -65,8 +65,8 @@ func (s *sshConnector) resolve(target *host.Host) (*host.Host, error) {
 func sameConnection(a, b host.Host) bool {
 	return a.ID == b.ID && a.Address == b.Address && a.Port == b.Port && a.User == b.User &&
 		a.Auth == b.Auth && a.HasSecret == b.HasSecret && a.KeyFingerprint == b.KeyFingerprint &&
-		a.IdentityFile == b.IdentityFile && a.Proxy == b.Proxy && a.JumpID == b.JumpID &&
-		slices.Equal(a.Forwards, b.Forwards)
+		a.IdentityFile == b.IdentityFile && a.AgentForward == b.AgentForward && a.Proxy == b.Proxy &&
+		a.JumpID == b.JumpID && slices.Equal(a.Forwards, b.Forwards)
 }
 
 // A login challenge or an offline result has no live connection to publish.

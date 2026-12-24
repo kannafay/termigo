@@ -39,9 +39,9 @@ export type Backup = {
 // Use an allowlist at every level. Do not serialize a Host, a credential
 // record or the WebView profile directly, even when the vault is locked.
 function bookmark(host: Host) {
-  const { id, name, address, user, port, favorite, group, auth, jumpId, proxy, forwards } = host
+  const { id, name, address, user, port, favorite, group, auth, agentForward, jumpId, proxy, forwards } = host
   return {
-    id, name, address, user, port, favorite, group, auth, jumpId,
+    id, name, address, user, port, favorite, group, auth, agentForward, jumpId,
     proxy: proxy && { type: proxy.type, address: proxy.address, port: proxy.port, user: proxy.user },
     forwards: forwards?.map(({ direction, listenPort, address, port, disabled }) => ({
       direction, listenPort, address, port, disabled,

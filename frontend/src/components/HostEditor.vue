@@ -91,7 +91,7 @@ async function submit() {
   if (!route) return showIssue('proxy')
   const rules = forwards.value?.prepare()
   if (!rules) return showIssue('forwards')
-  const { edit, auth, identityFile } = credentials
+  const { edit, auth, identityFile, agentForward } = credentials
   if (edit.action === 'store') {
     const current = props.initial
     // Disabling the fieldset blurs the submitting control before the nested dialog opens.
@@ -121,6 +121,7 @@ async function submit() {
       group: group === t('未分组') && !props.groups.includes(group) ? '' : group,
       auth,
       identityFile,
+      agentForward: agentForward || undefined,
     },
     edit,
   )

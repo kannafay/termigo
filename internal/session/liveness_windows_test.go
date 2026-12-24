@@ -59,7 +59,7 @@ func TestSSHDisconnect(t *testing.T) {
 	for _, mode := range []string{"exit", "channel-only", "network", "silent"} {
 		t.Run(mode, func(t *testing.T) {
 			client, transport, server, requests := livePair(t)
-			term, err := openShell(client, transport, 80, 24, func() { _ = client.Close() })
+			term, err := openShell(client, transport, 80, 24, false, func() { _ = client.Close() })
 			if err != nil {
 				t.Fatal(err)
 			}

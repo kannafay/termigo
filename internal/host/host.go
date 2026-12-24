@@ -22,6 +22,7 @@ type Host struct {
 	IdentityFile   string    `json:"identityFile,omitempty"`
 	HasSecret      bool      `json:"hasSecret,omitempty"`
 	KeyFingerprint string    `json:"keyFingerprint,omitempty"`
+	AgentForward   bool      `json:"agentForward,omitempty"`
 	Proxy          Proxy     `json:"proxy,omitzero"`
 	JumpID         string    `json:"jumpId,omitempty"`
 	Forwards       []Forward `json:"forwards,omitempty"`

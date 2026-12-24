@@ -4,10 +4,13 @@ import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { LockKeyhole } from 'lucide-vue-next'
 import type { CredentialEdit, Host } from '../desktop'
 import HostKey from './HostKey.vue'
+import AppSwitch from './ui/AppSwitch.vue'
+import AppTooltip from './ui/AppTooltip.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
 const props = defineProps<{ initial: Host }>()
 const auth = shallowRef(props.initial.auth || 'auto')
+const agentForward = shallowRef(!!props.initial.agentForward)
 const editing = shallowRef<'replace' | 'remove'>()
 const saved = computed(() => props.initial.hasSecret && auth.value === props.initial.auth && !editing.value)
 const password = useTemplateRef('password')
@@ -50,7 +53,12 @@ function undo() {
 
 function prepare() {
   const edit: CredentialEdit = { action: props.initial.hasSecret && !saved.value ? 'forget' : '', secret: '' }
-  const result = { auth: auth.value === 'auto' ? '' : auth.value, identityFile: '', edit }
+  const result = {
+    auth: auth.value === 'auto' ? '' : auth.value,
+    identityFile: '',
+    agentForward: agentForward.value,
+    edit,
+  }
   if (saved.value || auth.value === 'auto') return result
   if (auth.value === 'key') {
     const identity = key.value?.prepare()
@@ -112,6 +120,12 @@ defineExpose({ prepare })
       <LockKeyhole v-if="storing" :size="14" aria-hidden="true" />
       {{ storing ? t('私钥随主机加密保存') : t('只保存本机文件路径') }}
     </p>
+    <div class="agent-row">
+      <span class="agent-label">{{ t('SSH Agent 转发') }}</span>
+      <AppTooltip :text="t('允许远端会话通过本机 OpenSSH Agent 认证，仅对可信主机开启')" side="left">
+        <AppSwitch v-model="agentForward" :aria-label="t('SSH Agent 转发')" />
+      </AppTooltip>
+    </div>
   </div>
 </template>
 
@@ -158,5 +172,19 @@ code {
 }
 .option.danger:hover {
   background: var(--danger-soft);
+}
+.agent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
+}
+.agent-label {
+  font-size: 13.5px;
+  color: var(--ink);
 }
 </style>

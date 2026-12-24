@@ -19,8 +19,9 @@ import (
 )
 
 type terminalService struct {
-	sessions *connections
-	pickLog  LogPicker
+	sessions  *connections
+	pickLog   LogPicker
+	dialAgent agentDialer
 }
 
 // Open starts a local shell or SSH session. Pending prompts have no live socket.
@@ -115,6 +116,9 @@ func (s *terminalService) command(target *host.Host, localPort int) (string, []s
 		// Trust the real SSH destination, never the ephemeral loopback listener.
 		args = append(args, "-o", "HostKeyAlias="+knownhosts.Normalize(destination(h)), "-o", "CheckHostIP=no", "-o", "HostName=127.0.0.1")
 		h.Port = localPort
+	}
+	if h.AgentForward {
+		args = append(args, "-o", "ForwardAgent=yes")
 	}
 	args = appendForwards(args, h.Forwards)
 	args = append(args, "-p", strconv.Itoa(h.Port), "-l", h.User, "--", h.Address)

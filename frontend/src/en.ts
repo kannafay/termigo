@@ -998,4 +998,9 @@ export const english = {
   '动态转发': 'Dynamic',
   '本地 SOCKS5 代理': 'Local SOCKS5 proxy',
   '动态转发在本地 127.0.0.1 监听 SOCKS5 代理，由 SSH 服务器转发连接。': 'Dynamic forwarding listens for SOCKS5 on 127.0.0.1 and routes traffic through the SSH server.',
+  'SSH Agent 转发': 'SSH agent forwarding',
+  '允许远端会话通过本机 OpenSSH Agent 认证，仅对可信主机开启': 'Allow remote sessions to authenticate via your local OpenSSH Agent. Enable only for trusted hosts.',
+  '无法连接本机 SSH Agent，请确认已启动 OpenSSH Authentication Agent 服务': 'Cannot connect to local SSH Agent. Check that the OpenSSH Authentication Agent service is running.',
+  '无法注册 SSH Agent 转发通道': 'Cannot register SSH agent forwarding channel.',
+  '服务器拒绝开启 SSH Agent 转发': 'Server refused SSH agent forwarding.',
 } as const

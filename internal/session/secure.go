@@ -10,6 +10,7 @@ import (
 
 	"github.com/kannafay/termigo/internal/host"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 )
 
 const (
@@ -62,16 +63,38 @@ func (s *terminalService) openSecure(ctx context.Context, conn net.Conn, h host.
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
-	closeSession, err := startForwards(client, h.Forwards)
+	var stopAgent func()
+	if h.AgentForward {
+		dial := s.dialAgent
+		if dial == nil {
+			dial = dialLocalAgent
+		}
+		stopAgent, err = enableAgentForwarding(client, dial)
+		if err != nil {
+			stop()
+			_ = client.Close()
+			return nil, err
+		}
+	}
+	closeForwards, err := startForwards(client, h.Forwards)
 	if err != nil {
 		stop()
+		if stopAgent != nil {
+			stopAgent()
+		}
 		return nil, err
 	}
-	t, err := openShell(client, transport, cols, rows, closeSession)
+	closeSession := func() {
+		closeForwards()
+		if stopAgent != nil {
+			stopAgent()
+		}
+	}
+	t, err := openShell(client, transport, cols, rows, h.AgentForward, closeSession)
 	ready := stop()
 	if err != nil {
 		closeSession()
-		return nil, errors.New("服务器无法启动交互终端")
+		return nil, err
 	}
 	if !ready || ctx.Err() != nil {
 		t.stop()
@@ -130,22 +153,27 @@ func (c remoteConsole) Resize(cols, rows int) error {
 	return c.session.WindowChange(rows, cols)
 }
 
-func openShell(client *ssh.Client, transport *monitoredConn, cols, rows int, closeSession func()) (*terminal, error) {
+func openShell(client *ssh.Client, transport *monitoredConn, cols, rows int, agentForward bool, closeSession func()) (*terminal, error) {
 	shell, err := client.NewSession()
 	if err != nil {
-		return nil, err
+		return nil, errors.New("服务器无法启动交互终端")
 	}
 	in, err := shell.StdinPipe()
 	if err != nil {
-		return nil, err
+		return nil, errors.New("服务器无法启动交互终端")
 	}
 	t := newTerminal(remoteConsole{in, shell}, client.Close)
 	shell.Stdout, shell.Stderr = t, t
 	if err := shell.RequestPty("xterm-256color", clamp(rows), clamp(cols), ssh.TerminalModes{}); err != nil {
-		return nil, err
+		return nil, errors.New("服务器无法启动交互终端")
+	}
+	if agentForward {
+		if err := agent.RequestAgentForwarding(shell); err != nil {
+			return nil, errors.New("服务器拒绝开启 SSH Agent 转发")
+		}
 	}
 	if err := shell.Shell(); err != nil {
-		return nil, err
+		return nil, errors.New("服务器无法启动交互终端")
 	}
 	go func() {
 		err := shell.Wait()
