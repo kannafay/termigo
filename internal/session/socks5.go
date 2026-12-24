@@ -90,9 +90,6 @@ func readSOCKS5Target(conn net.Conn) (string, byte, error) {
 	if req[0] != socksVersion5 || req[2] != 0x00 {
 		return "", socksRepFailure, errors.New("invalid socks request")
 	}
-	if req[1] != socksCmdConnect {
-		return "", socksRepCmdUnsupp, errors.New("unsupported socks command")
-	}
 
 	var host string
 	switch req[3] {
@@ -128,6 +125,9 @@ func readSOCKS5Target(conn net.Conn) (string, byte, error) {
 	var portBuf [2]byte
 	if _, err := io.ReadFull(conn, portBuf[:]); err != nil {
 		return "", 0, err
+	}
+	if req[1] != socksCmdConnect {
+		return "", socksRepCmdUnsupp, errors.New("unsupported socks command")
 	}
 	port := int(binary.BigEndian.Uint16(portBuf[:]))
 	if port == 0 {
