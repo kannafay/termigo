@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
+  Download,
   Folder,
   FolderPlus,
   Layers,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-vue-next'
 import { emptyHost, formatTarget } from '../composables/useHosts'
 import { useHostDrag } from '../composables/useHostDrag'
+import { parseCollapsedGroups } from '../hosts/order'
 import type { Host, HostOrder } from '../desktop'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTabs from './ui/AppTabs.vue'
@@ -68,12 +70,44 @@ const favorites = computed(() => view.value === 'favorites')
 const input = useTemplateRef('input')
 const tabs = useTemplateRef('tabs')
 const groupHeaders = useTemplateRef('groupHeaders')
+const collapsedStorageKey = 'hostCollapsedGroups'
+function readCollapsedGroups(): string[] {
+  try {
+    return parseCollapsedGroups(localStorage.getItem(collapsedStorageKey))
+  } catch {
+    return []
+  }
+}
+
 const query = shallowRef('')
 const needle = computed(() => query.value.trim().toLowerCase())
-const hiddenGroups = reactive(new Set<string>())
+const hiddenGroups = reactive(new Set<string>(readCollapsedGroups()))
 const hiddenMatches = reactive(new Set<string>())
 const collapsed = computed(() => (needle.value ? hiddenMatches : hiddenGroups))
 watch(needle, () => hiddenMatches.clear())
+
+function persistCollapsed() {
+  try {
+    if (hiddenGroups.size) localStorage.setItem(collapsedStorageKey, JSON.stringify([...hiddenGroups]))
+    else localStorage.removeItem(collapsedStorageKey)
+  } catch {
+    // Ignore storage write errors so expanding/collapsing groups stays responsive.
+  }
+}
+
+watch([() => props.hosts, () => props.groups], ([hosts, groups]) => {
+  if (!hosts || !hiddenGroups.size) return
+  const valid = new Set(groups)
+  if (hosts.some((host) => !host.group)) valid.add('')
+  let changed = false
+  for (const name of [...hiddenGroups]) {
+    if (!valid.has(name)) {
+      hiddenGroups.delete(name)
+      changed = true
+    }
+  }
+  if (changed) persistCollapsed()
+})
 
 const drag = useHostDrag({
   enabled: () => !needle.value && !props.busy && !props.error && !!props.hosts,
@@ -82,7 +116,7 @@ const drag = useHostDrag({
   groups: () => props.groups,
   isGroupFolded: (group) => collapsed.value.has(group),
   expandGroup: (group) => {
-    collapsed.value.delete(group)
+    if (collapsed.value.delete(group) && !needle.value) persistCollapsed()
   },
   onReorderGroups: (names) => emit('reorderGroups', names),
   onReorderHosts: (order) => emit('reorderHosts', order),
@@ -144,6 +178,63 @@ function create(group = '') {
 }
 function toggleGroup(group: string) {
   if (!collapsed.value.delete(group)) collapsed.value.add(group)
+  if (!needle.value) persistCollapsed()
+}
+function expandAllGroups() {
+  if (!collapsed.value.size) return
+  collapsed.value.clear()
+  if (!needle.value) persistCollapsed()
+}
+function collapseAllGroups() {
+  const names = sections.value.hosts.map((section) => section.name)
+  if (!names.length) return
+  let changed = false
+  for (const name of names) {
+    if (!collapsed.value.has(name)) {
+      collapsed.value.add(name)
+      changed = true
+    }
+  }
+  if (changed && !needle.value) persistCollapsed()
+}
+function libraryActions(tab: 'hosts' | 'favorites'): Action[] {
+  if (tab === 'favorites') {
+    return [
+      { label: t('新建主机'), icon: Plus, shortcut: shortcutLabel('newHost'), run: () => create() },
+      { label: t('显示全部'), icon: Server, separatorBefore: true, run: showAll },
+    ]
+  }
+  const items: Action[] = [
+    { label: t('新建主机'), icon: Plus, shortcut: shortcutLabel('newHost'), run: () => create() },
+    { label: t('新建分组'), icon: FolderPlus, disabled: !props.hosts, run: () => emit('createGroup') },
+    { label: t('从 ~/.ssh/config 导入'), icon: Download, separatorBefore: true, run: () => emit('importSsh') },
+  ]
+  const hostSections = sections.value.hosts
+  if (hostSections.length) {
+    const anyFolded = hostSections.some((section) => section.folded)
+    const anyExpanded = hostSections.some((section) => !section.folded)
+    items.push(
+      {
+        label: t('展开全部分组'),
+        icon: ChevronsUpDown,
+        disabled: !anyFolded,
+        separatorBefore: true,
+        run: expandAllGroups,
+      },
+      {
+        label: t('折叠全部分组'),
+        icon: ChevronsDownUp,
+        disabled: !anyExpanded,
+        run: collapseAllGroups,
+      },
+    )
+  }
+  return items
+}
+function onLibraryContextMenu(event: MouseEvent) {
+  if (!drag.dragging.value) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
 }
 function groupActions(name: string, folded: boolean): Action[] {
   if (!name) {
@@ -174,7 +265,7 @@ function showAll() {
 function reveal(group: string, favorite = false) {
   query.value = ''
   if (!favorite) view.value = 'hosts'
-  hiddenGroups.delete(group)
+  if (hiddenGroups.delete(group)) persistCollapsed()
   void nextTick(() => {
     const header = groupHeaders.value?.find((el) => el.dataset.group === group)
     header?.scrollIntoView({ block: 'nearest' })
@@ -218,13 +309,14 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
         </AppTooltip>
       </template>
       <template #default="{ value }">
-        <div
-          class="library"
-          :class="{ dragging: drag.dragging.value }"
-          :aria-busy="!hosts && !error"
-          @click.capture="drag.afterDrag"
-          @contextmenu.capture="drag.dragging.value && $event.preventDefault()"
-        >
+        <ActionMenu context :label="t('主机库操作')" :items="() => libraryActions(value)">
+          <div
+            class="library"
+            :class="{ dragging: drag.dragging.value }"
+            :aria-busy="!hosts && !error"
+            @click.capture="drag.afterDrag"
+            @contextmenu.capture="onLibraryContextMenu"
+          >
           <div v-if="error" class="warning px-2" role="alert">
             {{ error }}
             <button class="link" @click="emit('reload')">{{ t('重新加载') }}</button>
@@ -339,7 +431,8 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
               width: drag.dropLine.value.width + 'px',
             }"
           />
-        </div>
+          </div>
+        </ActionMenu>
       </template>
     </AppTabs>
     <Teleport to="body">

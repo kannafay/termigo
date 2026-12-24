@@ -1195,4 +1195,7 @@ export const english = {
   '折叠分组': 'Collapse group',
   '删除分组「{0}」？该分组下的 {1} 台主机将移至「未分组」，不会被删除。':
     'Delete group “{0}”? Its {1} host(s) will move to Ungrouped and will not be deleted.',
+  '主机库操作': 'Host library actions',
+  '展开全部分组': 'Expand all groups',
+  '折叠全部分组': 'Collapse all groups',
 } as const

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { computeGroupReorder, computeHostReorder, parseGroupOrder, sortGroups } from '../src/hosts/order.ts'
+import {
+  computeGroupReorder,
+  computeHostReorder,
+  parseCollapsedGroups,
+  parseGroupOrder,
+  sortGroups,
+} from '../src/hosts/order.ts'
 
 test('parseGroupOrder validates, deduplicates and filters invalid group names', () => {
   assert.deepEqual(
@@ -9,6 +15,15 @@ test('parseGroupOrder validates, deduplicates and filters invalid group names', 
   )
   assert.deepEqual(parseGroupOrder('not-json'), [])
   assert.deepEqual(parseGroupOrder(null), [])
+})
+
+test('parseCollapsedGroups preserves empty string for Ungrouped while filtering invalid entries', () => {
+  assert.deepEqual(
+    parseCollapsedGroups(JSON.stringify(['Prod', '', 'Prod', '', ' spaced ', 'bad\n', 'x'.repeat(41), 42])),
+    ['Prod', ''],
+  )
+  assert.deepEqual(parseCollapsedGroups('invalid'), [])
+  assert.deepEqual(parseCollapsedGroups(null), [])
 })
 
 test('sortGroups honours saved custom order and sorts remaining groups by locale', () => {

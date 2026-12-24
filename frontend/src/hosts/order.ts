@@ -35,6 +35,25 @@ export function parseGroupOrder(raw: string | null): string[] {
   }
 }
 
+export function parseCollapsedGroups(raw: string | null): string[] {
+  if (!raw) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const seen = new Set<string>()
+    const result: string[] = []
+    for (const item of parsed) {
+      if (item !== '' && !validGroupName(item)) continue
+      if (seen.has(item)) continue
+      seen.add(item)
+      result.push(item)
+    }
+    return result
+  } catch {
+    return []
+  }
+}
+
 export function sortGroups(names: Iterable<string>, savedOrder: readonly string[], locale: string): string[] {
   const available = new Set<string>()
   for (const name of names) {
