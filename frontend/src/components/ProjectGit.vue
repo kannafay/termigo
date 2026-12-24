@@ -224,7 +224,14 @@ async function submitNewBranch() {
         </template>
         <span v-if="notice" role="status" class="success"><Check :size="14" />{{ notice }}</span>
         <div class="bar-right">
-          <div v-if="status" class="view-switch" role="tablist" :aria-label="t('Git 视图')">
+          <div
+            v-if="status"
+            class="view-switch"
+            :style="{ '--tab-idx': tab === 'history' ? 1 : 0 }"
+            role="tablist"
+            :aria-label="t('Git 视图')"
+          >
+            <span class="view-slider" aria-hidden="true" />
             <button
               type="button"
               role="tab"
@@ -551,30 +558,47 @@ h3 {
   flex-shrink: 0;
 }
 .view-switch {
-  display: inline-flex;
-  align-items: center;
+  --switch-gap: 2px;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--switch-gap);
   padding: 2px;
   margin-right: 4px;
   border-radius: 7px;
+  border: 1px solid var(--separator);
   background: var(--segment-track, var(--hover));
 }
+.view-slider {
+  position: absolute;
+  grid-area: 1 / 1 / 2 / 2;
+  inset: 0;
+  border-radius: 5px;
+  background: var(--slider, var(--panel));
+  box-shadow: var(--slider-shadow);
+  transform: translateX(calc(var(--tab-idx, 0) * (100% + var(--switch-gap))));
+  pointer-events: none;
+}
 .view-tab {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   height: 26px;
   padding: 0 10px;
   border-radius: 5px;
   font-size: 12px;
+  font-weight: 500;
   color: var(--muted);
+  white-space: nowrap;
 }
 .view-tab:hover {
-  color: var(--ink);
+  color: var(--label);
 }
 .view-tab[aria-selected='true'] {
-  background: var(--slider, var(--panel));
-  color: var(--ink);
-  font-weight: 500;
+  color: var(--strong);
 }
 .icon-btn.highlight {
   color: var(--accent);
@@ -781,6 +805,9 @@ header span {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .view-slider {
+    transition: transform var(--motion-tab) var(--motion-tab-ease);
+  }
   .file,
   .commit-row {
     transition: background-color 100ms var(--ease);

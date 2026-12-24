@@ -113,7 +113,7 @@ function release(event: PointerEvent) {
 }
 @media (prefers-reduced-motion: no-preference) {
   .segments:not(.dragging) .slider {
-    transition: transform 180ms var(--ease);
+    transition: transform var(--motion-tab) var(--motion-tab-ease);
   }
 }
 @media (forced-colors: active) {
