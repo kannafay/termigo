@@ -99,16 +99,25 @@ const status = computed(() => {
 .pref-card {
   border-radius: 10px;
   background: var(--group-surface);
-  padding-block: 4px;
   overflow: hidden;
 }
 .row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--field-gap);
-  min-height: 44px;
-  padding: 8px 14px;
+  min-height: 48px;
+  padding: 10px 14px;
+}
+.row + .row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: var(--group-divider);
 }
 h3 {
   font-size: 13.5px;
