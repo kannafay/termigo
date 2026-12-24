@@ -283,45 +283,41 @@ const preview = computed(() => ({
 .terminal-settings {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
+  gap: 20px;
 }
 .pref-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
-.pref-section h3 {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--strong);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
+.pref-section > h3,
+.section-head {
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--sidebar);
 }
-.pref-section h3::before {
-  content: '';
-  width: 3px;
-  height: 12px;
-  border-radius: 99px;
-  background: var(--accent);
-  flex: none;
+.pref-section h3 {
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 560;
+  line-height: 1.3;
 }
 .section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: 4px 6px 4px 10px;
 }
 .section-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
-  padding-top: 10px;
+  padding-top: 12px;
 }
 .section-rows {
   display: grid;
   gap: 2px;
-  padding-top: 6px;
+  padding-top: 4px;
 }
 .pref-row {
   display: flex;
@@ -329,7 +325,7 @@ const preview = computed(() => ({
   justify-content: space-between;
   gap: 16px;
   min-height: 44px;
-  padding-block: 6px;
+  padding: 6px 10px;
 }
 .row-label {
   display: inline-flex;

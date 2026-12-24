@@ -79,29 +79,23 @@ const status = computed(() => {
 .about {
   display: grid;
   align-content: start;
-  gap: 24px;
+  gap: 20px;
 }
 .pref-section {
   display: grid;
   gap: 2px;
 }
 .pref-section h2 {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  color: var(--strong);
-  font-size: 13px;
-  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--sidebar);
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 560;
   line-height: 1.3;
-  margin-bottom: 6px;
-}
-.pref-section h2::before {
-  content: '';
-  width: 3px;
-  height: 12px;
-  border-radius: 99px;
-  background: var(--accent);
-  flex: none;
+  margin-bottom: 4px;
 }
 .row {
   display: flex;
@@ -109,7 +103,7 @@ const status = computed(() => {
   justify-content: space-between;
   gap: var(--field-gap);
   min-height: 44px;
-  padding-block: 8px;
+  padding: 8px 10px;
 }
 h3 {
   font-size: 13.5px;
@@ -126,7 +120,7 @@ h3 {
   font-size: 12.5px;
 }
 .failure-note {
-  padding-bottom: 6px;
+  padding: 0 10px 6px;
 }
 .compact-btn {
   height: 32px;

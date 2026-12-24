@@ -200,28 +200,23 @@ function resetAll() {
   color: var(--ink);
 }
 section + section {
-  margin-top: 22px;
+  margin-top: 18px;
 }
 h3 {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  color: var(--strong);
-  font-size: 13px;
-  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--sidebar);
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 560;
   line-height: 1.3;
-  margin-bottom: 6px;
-}
-h3::before {
-  content: '';
-  width: 3px;
-  height: 12px;
-  border-radius: 99px;
-  background: var(--accent);
-  flex: none;
+  margin-bottom: 4px;
 }
 .command {
   min-height: 38px;
+  padding-inline: 10px;
   font-size: 13px;
 }
 .binding {

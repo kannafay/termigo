@@ -431,7 +431,7 @@ function cancel() {
 .transfer {
   display: grid;
   align-content: start;
-  gap: 24px;
+  gap: 20px;
 }
 .summary {
   display: grid;
@@ -444,29 +444,23 @@ function cancel() {
   gap: 2px;
 }
 .pref-section h2 {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  color: var(--strong);
-  font-size: 13px;
-  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--sidebar);
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 560;
   line-height: 1.3;
-  margin-bottom: 6px;
-}
-.pref-section h2::before {
-  content: '';
-  width: 3px;
-  height: 12px;
-  border-radius: 99px;
-  background: var(--accent);
-  flex: none;
+  margin-bottom: 4px;
 }
 .row {
   display: flex;
   gap: var(--field-gap);
   align-items: center;
   justify-content: space-between;
-  padding-block: 8px;
+  padding: 8px 10px;
 }
 .row h3 {
   font-size: 13.5px;
@@ -481,6 +475,9 @@ function cancel() {
   font-size: 12.5px;
   line-height: 1.55;
   overflow-wrap: anywhere;
+}
+.note {
+  padding-inline: 10px;
 }
 .compact-btn {
   height: 32px;

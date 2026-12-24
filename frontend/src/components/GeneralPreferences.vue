@@ -200,29 +200,23 @@ async function openDirectory() {
 .general-prefs {
   display: grid;
   align-content: start;
-  gap: 24px;
+  gap: 20px;
 }
 .pref-section {
   display: grid;
   gap: 2px;
 }
 .pref-section h3 {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  color: var(--strong);
-  font-size: 13px;
-  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--sidebar);
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 560;
   line-height: 1.3;
-  margin-bottom: 6px;
-}
-.pref-section h3::before {
-  content: '';
-  width: 3px;
-  height: 12px;
-  border-radius: 99px;
-  background: var(--accent);
-  flex: none;
+  margin-bottom: 4px;
 }
 .pref {
   display: flex;
@@ -230,7 +224,7 @@ async function openDirectory() {
   justify-content: space-between;
   gap: 16px;
   min-height: 44px;
-  padding-block: 6px;
+  padding: 6px 10px;
 }
 .pref-label {
   color: var(--ink);
