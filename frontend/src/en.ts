@@ -1200,4 +1200,6 @@ export const english = {
   '折叠全部分组': 'Collapse all groups',
   '桌面': 'Desktop',
   '无法定位本地桌面目录': 'Cannot locate local desktop folder.',
+  '显示密码': 'Show password',
+  '隐藏密码': 'Hide password',
 } as const

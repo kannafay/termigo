@@ -5,6 +5,7 @@ import { Fingerprint, FolderOpen, Network } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import type { Host, Login, OpenResult } from '../desktop'
 import AppDialog from './ui/AppDialog.vue'
+import PasswordInput from './ui/PasswordInput.vue'
 import VaultDialog from './VaultDialog.vue'
 
 const props = withDefaults(defineProps<{ open?: boolean; host: Host; prompt?: OpenResult }>(), { open: true })
@@ -98,9 +99,8 @@ function confirm() {
     <form novalidate class="form" autocomplete="off" @submit.prevent="submitPassword">
       <label>
         {{ secretLabel }}
-        <input
+        <PasswordInput
           ref="password"
-          type="password"
           :placeholder="t('仅用于本次连接')"
           data-autofocus
           autocomplete="new-password"

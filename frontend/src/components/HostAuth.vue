@@ -6,6 +6,7 @@ import type { CredentialEdit, Host } from '../desktop'
 import HostKey from './HostKey.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 import AppTooltip from './ui/AppTooltip.vue'
+import PasswordInput from './ui/PasswordInput.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
 const props = defineProps<{ initial: Host }>()
@@ -97,9 +98,8 @@ defineExpose({ prepare })
       <template v-else-if="auth === 'password'">
         <label>
           {{ t('SSH 密码') }}
-          <input
+          <PasswordInput
             ref="password"
-            type="password"
             autocomplete="new-password"
             :aria-invalid="missing"
             :placeholder="editing === 'replace' ? t('输入新密码') : t('留空则在连接时输入')"

@@ -5,6 +5,7 @@ import { Clipboard, Dialogs } from '@wailsio/runtime'
 import { ClipboardPaste, FileUp, FolderOpen } from 'lucide-vue-next'
 import { message } from '../desktop'
 import AppTooltip from './ui/AppTooltip.vue'
+import PasswordInput from './ui/PasswordInput.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
@@ -85,10 +86,9 @@ defineExpose({ prepare, importing })
       </div>
       <label>
         {{ t('私钥口令') }}
-        <input
+        <PasswordInput
           ref="passphrase"
           :key="source"
-          type="password"
           autocomplete="new-password"
           :disabled="!importing"
           :placeholder="importing ? t('可留空') : t('连接时输入')"

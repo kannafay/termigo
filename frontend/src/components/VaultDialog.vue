@@ -4,6 +4,7 @@ import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { LockKeyhole } from 'lucide-vue-next'
 import { Hosts, message } from '../desktop'
 import AppDialog from './ui/AppDialog.vue'
+import PasswordInput from './ui/PasswordInput.vue'
 
 const props = withDefaults(defineProps<{ open?: boolean; create?: boolean }>(), { open: true })
 const emit = defineEmits<{ unlocked: []; close: [] }>()
@@ -68,9 +69,8 @@ async function submit() {
     <form novalidate class="form" autocomplete="off" @submit.prevent.stop="submit">
       <label>
         {{ t('主密码') }}
-        <input
+        <PasswordInput
           ref="password"
-          type="password"
           autocomplete="new-password"
           data-autofocus
           required
@@ -83,9 +83,8 @@ async function submit() {
       </label>
       <label v-if="creating">
         {{ t('确认主密码') }}
-        <input
+        <PasswordInput
           ref="repeat"
-          type="password"
           autocomplete="new-password"
           :placeholder="t('再次输入主密码')"
           :aria-invalid="!!error && mismatch"

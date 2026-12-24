@@ -17,6 +17,7 @@ import {
 } from '../configuration'
 import AppDialog from './ui/AppDialog.vue'
 import AppCheckbox from './ui/AppCheckbox.vue'
+import PasswordInput from './ui/PasswordInput.vue'
 import VaultDialog from './VaultDialog.vue'
 
 const props = defineProps<{ groups: string[]; hosts?: Host[] }>()
@@ -313,9 +314,8 @@ function cancel() {
     <form class="form" novalidate autocomplete="off" @submit.prevent="confirmEncryptedExport">
       <label>
         {{ t('备份口令') }}
-        <input
+        <PasswordInput
           v-model="exportPass"
-          type="password"
           :placeholder="t('至少 8 个字符')"
           autocomplete="new-password"
           data-autofocus
@@ -324,9 +324,8 @@ function cancel() {
       </label>
       <label>
         {{ t('确认口令') }}
-        <input
+        <PasswordInput
           v-model="exportConfirm"
-          type="password"
           :placeholder="t('再次输入备份口令')"
           autocomplete="new-password"
           @input="exportError = ''"
@@ -354,9 +353,8 @@ function cancel() {
     <form class="form" novalidate autocomplete="off" @submit.prevent="unlockEncryptedImport">
       <label>
         {{ t('备份口令') }}
-        <input
+        <PasswordInput
           v-model="decryptPass"
-          type="password"
           :placeholder="t('输入导出时设置的口令')"
           autocomplete="new-password"
           data-autofocus
