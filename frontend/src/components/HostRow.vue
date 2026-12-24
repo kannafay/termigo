@@ -31,7 +31,7 @@ const actions = computed(() => [
 
 <template>
   <ActionMenu v-slot="{ open }" context :label="t('{0} 主机操作', host.name)" :items="actions">
-    <div class="host">
+    <div class="host" :class="{ 'menu-open': open }">
       <AppTooltip
         :text="[host.name, host.group, formatTarget(host)].filter(Boolean).join('\n')"
         side="right"
@@ -79,7 +79,9 @@ const actions = computed(() => [
   padding: 0 var(--row-end) 0 8px;
   margin-bottom: 2px;
 }
-.host:hover {
+.host:hover,
+.host.menu-open,
+.host:has([aria-expanded='true']) {
   background: var(--hover);
 }
 .host:hover,
