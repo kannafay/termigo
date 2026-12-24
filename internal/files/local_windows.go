@@ -12,7 +12,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const computer = "此电脑"
+const (
+	computer = "此电脑"
+	desktop  = "桌面"
+)
 
 func validName(name string) bool {
 	// Device names with extensions are treated differently across Windows versions.
@@ -88,6 +91,13 @@ func Local(ctx context.Context, name string) (Directory, error) {
 	if name == computer {
 		return drives()
 	}
+	if name == desktop {
+		dir, err := desktopDir()
+		if err != nil {
+			return Directory{}, err
+		}
+		name = dir
+	}
 	if name == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -121,6 +131,17 @@ func Local(ctx context.Context, name string) (Directory, error) {
 		dir.Entries = append(dir.Entries, entry(info))
 	}
 	return dir, nil
+}
+
+func desktopDir() (string, error) {
+	if path, err := windows.KnownFolderPath(windows.FOLDERID_Desktop, 0); err == nil && path != "" {
+		return path, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", errors.New("无法定位本地桌面目录")
+	}
+	return filepath.Join(home, "Desktop"), nil
 }
 
 func drives() (Directory, error) {

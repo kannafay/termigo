@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
-import { ArrowLeft, ArrowRight, ArrowUp, FolderOpen, HardDrive, House, Monitor, RefreshCw, Server, X } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, ArrowUp, FolderOpen, HardDrive, House, Monitor, RefreshCw, Server, Wallpaper, X } from 'lucide-vue-next'
 import { t } from '../i18n.ts'
 import { matchShortcut, shortcutHint } from '../shortcuts'
 import type { Host } from '../desktop'
@@ -37,6 +37,11 @@ const controls = computed(() => [
           text: t('此电脑'),
           run: () => navigate('此电脑'),
           disabled: current.value?.path === '此电脑',
+        },
+        {
+          icon: Wallpaper,
+          text: t('桌面'),
+          run: () => navigate('桌面'),
         },
       ]
     : []),

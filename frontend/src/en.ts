@@ -1198,4 +1198,6 @@ export const english = {
   '主机库操作': 'Host library actions',
   '展开全部分组': 'Expand all groups',
   '折叠全部分组': 'Collapse all groups',
+  '桌面': 'Desktop',
+  '无法定位本地桌面目录': 'Cannot locate local desktop folder.',
 } as const

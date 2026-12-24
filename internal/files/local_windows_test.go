@@ -62,3 +62,14 @@ func TestDriveNavigation(t *testing.T) {
 	}
 	t.Fatalf("missing drive %s", vol)
 }
+
+func TestDesktopNavigation(t *testing.T) {
+	t.Parallel()
+	dir, err := Local(t.Context(), desktop)
+	if err != nil {
+		t.Fatalf("desktop: %v", err)
+	}
+	if !filepath.IsAbs(dir.Path) || len(filepath.VolumeName(dir.Path)) != 2 || dir.Parent == "" {
+		t.Fatalf("unexpected desktop directory: %+v", dir)
+	}
+}
