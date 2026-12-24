@@ -114,6 +114,22 @@ func main() {
 		return application.Get().Dialog.SaveFile().AttachToWindow(window).
 			SetFilename(defaultName).AddFilter(filter, "*.log;*.txt").PromptForSingleSelection()
 	})
+	hosts.SetSSHConfigPicker(func(english bool) (string, error) {
+		title, filter := "选择 SSH 配置文件", "所有文件"
+		if english {
+			title, filter = "Choose SSH config file", "All files"
+		}
+		dialog := application.Get().Dialog.OpenFile().AttachToWindow(window).
+			SetTitle(title).CanChooseFiles(true).CanChooseDirectories(false).
+			AddFilter(filter, "*")
+		if home, err := os.UserHomeDir(); err == nil {
+			sshDir := filepath.Join(home, ".ssh")
+			if info, err := os.Stat(sshDir); err == nil && info.IsDir() {
+				dialog.SetDirectory(sshDir)
+			}
+		}
+		return dialog.PromptForSingleSelection()
+	})
 	app.RegisterService(application.NewService(newOpener(window)))
 	window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
 		target := event.Context().DropTargetDetails()

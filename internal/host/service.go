@@ -32,11 +32,14 @@ func public(items []record) []Host {
 }
 
 type Service struct {
-	mu          sync.Mutex
-	path        string
-	vaultPath   string
-	key         []byte
-	vaultDigest [sha256.Size]byte
+	mu              sync.Mutex
+	path            string
+	vaultPath       string
+	key             []byte
+	vaultDigest     [sha256.Size]byte
+	pickSSHConfig   func(english bool) (string, error)
+	sshPreviewToken string
+	sshPreview      []SSHConfigEntry
 }
 
 func New(dir string) *Service {
@@ -44,6 +47,15 @@ func New(dir string) *Service {
 		path:      filepath.Join(dir, "hosts.json"),
 		vaultPath: filepath.Join(dir, "vault.json"),
 	}
+}
+
+// SetSSHConfigPicker registers the native file dialog for picking an SSH config file.
+//
+//wails:ignore
+func (s *Service) SetSSHConfigPicker(pick func(english bool) (string, error)) {
+	s.mu.Lock()
+	s.pickSSHConfig = pick
+	s.mu.Unlock()
 }
 
 func (s *Service) load() ([]record, error) {

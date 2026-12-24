@@ -180,7 +180,7 @@ go test -count=1 '-tags=integration,soak' -timeout=10m -v ./internal/session ./i
 
 ### 第 2 批 · SSH 进阶
 
-- [ ] 导入 `~/.ssh/config`：解析常用主机配置并预览合并到主机库
+- [x] 导入 `~/.ssh/config`：解析常用主机配置并预览合并到主机库
 - [x] 动态端口转发（SOCKS5 `-D`）：扩展端口转发规则支持本地、远程与动态三种方向
 - [x] SSH Agent 转发：支持复用本机 SSH Agent 并按主机开启转发
 - [x] 多跳跳板机链：从单跳扩展为有序跳板链，支持循环检测与逐跳指纹和认证

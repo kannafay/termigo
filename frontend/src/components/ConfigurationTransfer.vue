@@ -2,14 +2,14 @@
 import { t, type Message } from '../i18n.ts'
 import { fail, useErrorMessage } from '../errors'
 import { shallowRef, useTemplateRef } from 'vue'
-import { Download, FileJson, Upload } from 'lucide-vue-next'
+import { Download, FileDown, FileJson, Upload } from 'lucide-vue-next'
 import { Config, Hosts, type Host } from '../desktop'
 import { applyConfig, exportConfig, maxBackupSize, readConfig, type Backup } from '../configuration'
 import AppDialog from './ui/AppDialog.vue'
 import AppCheckbox from './ui/AppCheckbox.vue'
 
 const props = defineProps<{ groups: string[]; hosts?: Host[] }>()
-const emit = defineEmits<{ imported: [items: Host[], preferences?: Backup['preferences']] }>()
+const emit = defineEmits<{ imported: [items: Host[], preferences?: Backup['preferences']]; importSsh: [] }>()
 const busy = defineModel<boolean>('busy', { required: true })
 const picker = useTemplateRef('picker')
 const error = useErrorMessage()
@@ -99,6 +99,15 @@ function cancel() {
         <input ref="picker" type="file" accept=".json,application/json" hidden @change="preview" />
         <button class="button compact-btn" :disabled="busy || !hosts" @click="picker?.click()">
           <Upload :size="15" />{{ t('导入') }}
+        </button>
+      </div>
+      <div class="row">
+        <div>
+          <h3>{{ t('导入 ~/.ssh/config') }}</h3>
+          <p>{{ t('扫描本机 SSH 配置文件，预览并选择主机导入。') }}</p>
+        </div>
+        <button class="button compact-btn" :disabled="busy || !hosts" @click="emit('importSsh')">
+          <FileDown :size="15" />{{ t('导入') }}
         </button>
       </div>
     </div>

@@ -39,6 +39,7 @@ const emit = defineEmits<{
   connect: [host: Host]
   files: [host: Host]
   project: [host: Host]
+  importSsh: []
   settings: []
   reload: []
 }>()
@@ -166,6 +167,9 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
               <component :is="emptyState[value].icon" :size="26" class="empty-icon" aria-hidden="true" />
               <p role="status">{{ emptyState[value].message }}</p>
               <button class="link" @click="emptyState[value].run">{{ emptyState[value].action }}</button>
+              <button v-if="value === 'hosts' && !needle" class="link secondary-link" @click="emit('importSsh')">
+                {{ t('从 ~/.ssh/config 导入') }}
+              </button>
             </div>
           </Transition>
           <section v-for="{ name, items, folded } in sections[value]" :key="name">
@@ -333,6 +337,13 @@ aside[inert] {
   border-radius: 10px;
   background-clip: padding-box;
   outline-offset: -4px;
+}
+.empty .secondary-link {
+  margin-top: 0;
+  color: var(--muted);
+}
+.empty .secondary-link:hover {
+  color: var(--accent-hover);
 }
 .group-header {
   gap: 2px;

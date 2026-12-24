@@ -16,6 +16,7 @@ import HostEditor from './components/HostEditor.vue'
 import GroupEditor from './components/GroupEditor.vue'
 import Preferences from './components/Preferences.vue'
 import ConfigurationTransfer from './components/ConfigurationTransfer.vue'
+import SSHConfigImportDialog from './components/SSHConfigImportDialog.vue'
 import RecentConnections from './components/RecentConnections.vue'
 import BroadcastDialog from './components/BroadcastDialog.vue'
 import AppDialog from './components/ui/AppDialog.vue'
@@ -56,13 +57,23 @@ const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
 const autoReconnect = shallowRef(localStorage.getItem('autoReconnect') === 'true')
 const selected = computed(() => tabs.value.find((t) => t.key === active.value)?.host?.id)
 const broadcast = provideBroadcast()
+const sshImportOpen = shallowRef(false)
 const { modal, draft, show, dismiss, saveHost, saveGroup, forgetGroup, toggleFavorite, deleteHost } =
   useAppDialogs(hostStore, library, sidebar)
 const { profile, mode, initError, loadProfile, updates, exit } = useAppLifecycle(
   tabs,
   busy,
-  () => !!modal.value || broadcast.dialogOpen.value,
+  () => !!modal.value || broadcast.dialogOpen.value || sshImportOpen.value,
 )
+
+function onSshImported(items: Host[], group: string, added: number) {
+  restore(items)
+  sshImportOpen.value = false
+  if (added > 0) {
+    sidebar.value = true
+    library.value?.reveal(group)
+  }
+}
 
 function imported(items: Host[], prefs?: Backup['preferences']) {
   restore(items)
@@ -98,7 +109,7 @@ function openLocal(shell?: string) {
   open(null, undefined, false, shell)
 }
 
-useAppShortcuts(() => !!modal.value || !!exit.pending.value || broadcast.dialogOpen.value, {
+useAppShortcuts(() => !!modal.value || !!exit.pending.value || broadcast.dialogOpen.value || sshImportOpen.value, {
   local: () => openLocal(),
   newHost() {
     if (active.value) show('editor')
@@ -162,6 +173,7 @@ onMounted(async () => {
         @edit="show('editor', $event)"
         @remove="show('delete', $event)"
         @favorite="toggleFavorite"
+        @import-ssh="sshImportOpen = true"
         @settings="show('settings')"
         @reload="load"
       />
@@ -279,10 +291,22 @@ onMounted(async () => {
       :saving="exit.impact.value.blocked"
       @install="exit.request('update')"
     >
-      <ConfigurationTransfer v-model:busy="busy" :hosts="hosts" :groups="groups" @imported="imported" />
+      <ConfigurationTransfer
+        v-model:busy="busy"
+        :hosts="hosts"
+        :groups="groups"
+        @imported="imported"
+        @import-ssh="sshImportOpen = true"
+      />
     </Preferences>
     <p v-else class="loading-prefs">{{ initError || t('正在读取配置…') }}</p>
   </AppDialog>
+  <SSHConfigImportDialog
+    :open="sshImportOpen"
+    :groups="groups"
+    @close="sshImportOpen = false"
+    @imported="onSshImported"
+  />
   <BroadcastDialog />
   <ExitDialog :exit="exit" :version="updates.offered.value" />
 </template>

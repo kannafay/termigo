@@ -16,6 +16,8 @@ export {
   type Host,
   type Forward,
   type CredentialEdit,
+  type SSHConfigEntry,
+  type SSHConfigPreview,
 } from '../bindings/github.com/kannafay/termigo/internal/host'
 export {
   Service as Sessions,
