@@ -29,45 +29,49 @@ const status = computed(() => {
   <div class="about">
     <section class="pref-section">
       <h2>{{ t('版本与更新') }}</h2>
-      <div class="row">
-        <div>
-          <h3>Termigo {{ version === 'dev' ? t('开发版') : 'v' + version }}</h3>
-          <p role="status">{{ status }}</p>
+      <div class="pref-card">
+        <div class="row">
+          <div>
+            <h3>Termigo {{ version === 'dev' ? t('开发版') : 'v' + version }}</h3>
+            <p role="status">{{ status }}</p>
+          </div>
+          <button v-if="phase === 'available'" class="button primary compact-btn" @click="updates.download">
+            <ArrowDownToLine :size="15" />{{ t('下载更新') }}
+          </button>
+          <button v-else-if="phase === 'downloading' || phase === 'cancelling'" class="button compact-btn" :disabled="phase === 'cancelling'" @click="updates.cancel">
+            {{ t('取消') }}
+          </button>
+          <button v-else-if="phase === 'ready'" class="button primary compact-btn" :disabled="saving" @click="$emit('install')">
+            <RotateCw :size="15" />{{ t('重启并更新') }}
+          </button>
+          <button v-else class="button compact-btn" :disabled="disabled" @click="updates.check()">
+            <RefreshCw :size="15" />{{ t('检查更新') }}
+          </button>
         </div>
-        <button v-if="phase === 'available'" class="button primary compact-btn" @click="updates.download">
-          <ArrowDownToLine :size="15" />{{ t('下载更新') }}
-        </button>
-        <button v-else-if="phase === 'downloading' || phase === 'cancelling'" class="button compact-btn" :disabled="phase === 'cancelling'" @click="updates.cancel">
-          {{ t('取消') }}
-        </button>
-        <button v-else-if="phase === 'ready'" class="button primary compact-btn" :disabled="saving" @click="$emit('install')">
-          <RotateCw :size="15" />{{ t('重启并更新') }}
-        </button>
-        <button v-else class="button compact-btn" :disabled="disabled" @click="updates.check()">
-          <RefreshCw :size="15" />{{ t('检查更新') }}
-        </button>
-      </div>
-      <p v-if="failure" class="warning failure-note" role="alert">{{ failure }}</p>
-      <div class="row">
-        <span class="label">{{ t('自动检查更新') }}</span>
-        <AppSwitch v-model="automatic" :aria-label="t('自动检查更新')" :disabled="version === 'dev'" />
-      </div>
-      <div class="row">
-        <span class="label">{{ t('自动下载更新') }}</span>
-        <AppSwitch v-model="background" :aria-label="t('自动下载更新')" :disabled="version === 'dev' || !automatic" />
+        <p v-if="failure" class="warning failure-note" role="alert">{{ failure }}</p>
+        <div class="row">
+          <span class="label">{{ t('自动检查更新') }}</span>
+          <AppSwitch v-model="automatic" :aria-label="t('自动检查更新')" :disabled="version === 'dev'" />
+        </div>
+        <div class="row">
+          <span class="label">{{ t('自动下载更新') }}</span>
+          <AppSwitch v-model="background" :aria-label="t('自动下载更新')" :disabled="version === 'dev' || !automatic" />
+        </div>
       </div>
     </section>
 
     <section class="pref-section">
       <h2>{{ t('诊断') }}</h2>
-      <div class="row">
-        <div>
-          <h3>{{ t('崩溃日志') }}</h3>
-          <p>{{ t('仅在本机保留最近 10 条记录') }}</p>
+      <div class="pref-card">
+        <div class="row">
+          <div>
+            <h3>{{ t('崩溃日志') }}</h3>
+            <p>{{ t('仅在本机保留最近 10 条记录') }}</p>
+          </div>
+          <button class="button compact-btn" @click="logs = true">
+            <FileWarning :size="15" />{{ t('查看日志') }}
+          </button>
         </div>
-        <button class="button compact-btn" @click="logs = true">
-          <FileWarning :size="15" />{{ t('查看日志') }}
-        </button>
       </div>
     </section>
 
@@ -79,31 +83,41 @@ const status = computed(() => {
 .about {
   display: grid;
   align-content: start;
-  gap: 20px;
+  gap: 18px;
 }
 .pref-section {
   display: grid;
-  gap: 2px;
+  gap: 6px;
 }
 .pref-section h2 {
-  display: flex;
-  align-items: center;
-  padding: 6px 10px;
-  border-radius: 7px;
-  background: var(--sidebar);
-  color: var(--label);
-  font-size: 12.5px;
-  font-weight: 560;
+  padding-inline: 14px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1.3;
-  margin-bottom: 4px;
+}
+.pref-card {
+  border-radius: 10px;
+  background: var(--group-surface);
+  overflow: hidden;
 }
 .row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--field-gap);
-  min-height: 44px;
-  padding: 8px 10px;
+  min-height: 48px;
+  padding: 10px 14px;
+}
+.row + .row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: var(--group-divider);
 }
 h3 {
   font-size: 13.5px;
@@ -120,7 +134,7 @@ h3 {
   font-size: 12.5px;
 }
 .failure-note {
-  padding: 0 10px 6px;
+  padding: 0 14px 10px;
 }
 .compact-btn {
   height: 32px;

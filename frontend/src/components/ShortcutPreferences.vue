@@ -107,33 +107,35 @@ function resetAll() {
       <p v-if="!sections.length" class="empty" role="status">{{ t('未找到匹配的快捷键') }}</p>
       <section v-for="{ scope, ids } in sections" :key="scope">
         <h3>{{ t(scope) }}</h3>
-        <div v-for="id in ids" :key="id" class="command">
-          <span>{{ commands[id].label }}</span>
-          <span class="help" role="status">
-            <span v-if="issue?.id === id" class="warning">{{ issue.text }}</span>
-            <span v-else-if="recording === id">{{ t('Esc 取消 · Backspace 清除') }}</span>
-          </span>
-          <AppTooltip v-if="modified.includes(id)" :text="t('恢复默认{0}', commands[id].key ? ' · ' + commands[id].key : '')">
+        <div class="pref-card">
+          <div v-for="id in ids" :key="id" class="command">
+            <span>{{ commands[id].label }}</span>
+            <span class="help" role="status">
+              <span v-if="issue?.id === id" class="warning">{{ issue.text }}</span>
+              <span v-else-if="recording === id">{{ t('Esc 取消 · Backspace 清除') }}</span>
+            </span>
+            <AppTooltip v-if="modified.includes(id)" :text="t('恢复默认{0}', commands[id].key ? ' · ' + commands[id].key : '')">
+              <button
+                class="icon-btn"
+                :aria-label="t('重置{0}快捷键', commands[id].label)"
+                @click="change(id, commands[id].key, $event)"
+                @blur="issue?.id === id && listen()"
+              ><RotateCcw :size="14" /></button>
+            </AppTooltip>
             <button
-              class="icon-btn"
-              :aria-label="t('重置{0}快捷键', commands[id].label)"
-              @click="change(id, commands[id].key, $event)"
-              @blur="issue?.id === id && listen()"
-            ><RotateCcw :size="14" /></button>
-          </AppTooltip>
-          <button
-            class="binding"
-            :class="{ listening: recording === id }"
-            :aria-label="t('修改{0}快捷键', commands[id].label)"
-            :aria-pressed="recording === id"
-            @click="listen(recording === id ? undefined : id)"
-            @keydown="record(id, $event)"
-            @blur="recording === id && listen()"
-          >
-            <span v-if="recording === id">{{ t('按下组合键') }}</span>
-            <kbd v-else-if="binding(id)">{{ shortcutLabel(id) }}</kbd>
-            <span v-else>{{ t('未设置') }}</span>
-          </button>
+              class="binding"
+              :class="{ listening: recording === id }"
+              :aria-label="t('修改{0}快捷键', commands[id].label)"
+              :aria-pressed="recording === id"
+              @click="listen(recording === id ? undefined : id)"
+              @keydown="record(id, $event)"
+              @blur="recording === id && listen()"
+            >
+              <span v-if="recording === id">{{ t('按下组合键') }}</span>
+              <kbd v-else-if="binding(id)">{{ shortcutLabel(id) }}</kbd>
+              <span v-else>{{ t('未设置') }}</span>
+            </button>
+          </div>
         </div>
       </section>
     </ScrollArea>
@@ -203,21 +205,32 @@ section + section {
   margin-top: 18px;
 }
 h3 {
-  display: flex;
-  align-items: center;
-  padding: 6px 10px;
-  border-radius: 7px;
-  background: var(--sidebar);
-  color: var(--label);
-  font-size: 12.5px;
-  font-weight: 560;
+  padding-inline: 14px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1.3;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
+}
+.pref-card {
+  border-radius: 10px;
+  background: var(--group-surface);
+  overflow: hidden;
 }
 .command {
-  min-height: 38px;
-  padding-inline: 10px;
+  position: relative;
+  min-height: 42px;
+  padding: 4px 10px 4px 14px;
   font-size: 13px;
+}
+.command + .command::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: var(--group-divider);
 }
 .binding {
   flex-shrink: 0;

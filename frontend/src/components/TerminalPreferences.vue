@@ -142,7 +142,7 @@ const preview = computed(() => ({
   <div class="terminal-settings">
     <section class="pref-section">
       <h3>{{ t('字体与预览') }}</h3>
-      <div class="section-stack">
+      <div class="pref-card section-stack">
         <div class="preview" :style="preview" :aria-label="t('终端预览')">
           <div><span :style="{ color: terminalColors.green }">termigo</span> <span :style="{ color: terminalColors.blue }">~/project</span> $ git status</div>
           <div><span :style="{ color: terminalColors.yellow }"> M </span><span :style="{ backgroundColor: terminalColors.selectionBackground }">src/main.ts</span></div>
@@ -212,7 +212,7 @@ const preview = computed(() => ({
 
     <section class="pref-section">
       <h3>{{ t('终端选项') }}</h3>
-      <div class="section-rows">
+      <div class="pref-card section-rows">
         <div v-if="shellOptions.length > 1" class="pref-row">
           <span class="row-label">{{ t('默认本地终端') }}</span>
           <AppSelect
@@ -246,7 +246,7 @@ const preview = computed(() => ({
           <RotateCcw :size="13" aria-hidden="true" />{{ t('恢复默认配色') }}
         </button>
       </div>
-      <div class="colors-body">
+      <div class="pref-card colors-body">
         <div class="base-grid">
           <ColorSwatch
             v-for="[key, label] in base"
@@ -283,22 +283,20 @@ const preview = computed(() => ({
 .terminal-settings {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
+  gap: 18px;
 }
 .pref-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
 }
-.pref-section > h3,
-.section-head {
-  padding: 6px 10px;
-  border-radius: 7px;
-  background: var(--sidebar);
+.pref-section > h3 {
+  padding-inline: 14px;
 }
 .pref-section h3 {
-  color: var(--label);
-  font-size: 12.5px;
-  font-weight: 560;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1.3;
 }
 .section-head {
@@ -306,26 +304,39 @@ const preview = computed(() => ({
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 4px 6px 4px 10px;
+  padding-inline: 14px 4px;
+}
+.pref-card {
+  border-radius: 10px;
+  background: var(--group-surface);
+  overflow: hidden;
 }
 .section-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
-  padding-top: 12px;
+  padding: 14px;
 }
 .section-rows {
   display: grid;
-  gap: 2px;
-  padding-top: 4px;
 }
 .pref-row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 44px;
-  padding: 6px 10px;
+  min-height: 48px;
+  padding: 8px 14px;
+}
+.pref-row + .pref-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: var(--group-divider);
 }
 .row-label {
   display: inline-flex;
@@ -436,7 +447,7 @@ const preview = computed(() => ({
 .colors-body {
   display: grid;
   gap: 12px;
-  padding-top: 12px;
+  padding: 14px;
 }
 .base-grid {
   display: grid;

@@ -52,8 +52,8 @@
   --search: #27272c;
   --search-border: #333339;
   --quick: #222226;
-  --button: #323238;
-  --button-hover: #3e3e46;
+  --button: #36363e;
+  --button-hover: #42424c;
   --error: #ff98aa;
   --danger: #bf4056;
   --danger-soft: color-mix(in srgb, var(--danger) 26%, transparent);
@@ -72,7 +72,9 @@
   --menu-shadow: 0 4px 12px #00000038;
   --dialog-shadow: 0 10px 28px #00000048;
   --surface-card: #ffffff06;
-  --segment-track: #18181b;
+  --group-surface: #2c2c31;
+  --group-divider: #ffffff12;
+  --segment-track: #1c1c20;
   --menu-hover: #ffffff14;
   --key-ink: #a8a9b4;
   --key-border: #42424c;
@@ -133,8 +135,8 @@
   --search: #ffffff;
   --search-border: #e2e2e7;
   --quick: #ffffff;
-  --button: #eeeef2;
-  --button-hover: #e3e3e9;
+  --button: #e9e9ee;
+  --button-hover: #dfdfe6;
   --error: #b22242;
   --danger: #bf304b;
   --danger-soft: #bf304b18;
@@ -152,7 +154,9 @@
   --menu-shadow: 0 4px 14px #09090b14;
   --dialog-shadow: 0 12px 32px #09090b18;
   --surface-card: #18181b05;
-  --segment-track: #eeeef1;
+  --group-surface: #f5f5f7;
+  --group-divider: #18181b10;
+  --segment-track: #e9e9ee;
   --menu-hover: #18181b0e;
   --key-ink: #71717a;
   --key-border: #dcdce3;

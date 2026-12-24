@@ -248,46 +248,50 @@ function cancel() {
   <div class="transfer">
     <section class="pref-section">
       <h2>{{ t('备份与恢复') }}</h2>
-      <div class="row">
-        <div>
-          <h3>{{ t('导出配置') }}</h3>
-          <p>{{ t('将主机、分组和偏好设置保存为 JSON 文件。') }}</p>
+      <div class="pref-card">
+        <div class="row">
+          <div>
+            <h3>{{ t('导出配置') }}</h3>
+            <p>{{ t('将主机、分组和偏好设置保存为 JSON 文件。') }}</p>
+          </div>
+          <button class="button compact-btn" :disabled="busy || !hosts" @click="download">
+            <Download :size="15" />{{ t('导出') }}
+          </button>
         </div>
-        <button class="button compact-btn" :disabled="busy || !hosts" @click="download">
-          <Download :size="15" />{{ t('导出') }}
-        </button>
-      </div>
-      <div class="row">
-        <div>
-          <h3>{{ t('加密导出配置') }}</h3>
-          <p>{{ t('使用口令加密导出主机、已保存凭据和命令片段。') }}</p>
+        <div class="row">
+          <div>
+            <h3>{{ t('加密导出配置') }}</h3>
+            <p>{{ t('使用口令加密导出主机、已保存凭据和命令片段。') }}</p>
+          </div>
+          <button class="button compact-btn" :disabled="busy || !hosts" @click="openEncryptedExport">
+            <LockKeyhole :size="15" />{{ t('加密导出') }}
+          </button>
         </div>
-        <button class="button compact-btn" :disabled="busy || !hosts" @click="openEncryptedExport">
-          <LockKeyhole :size="15" />{{ t('加密导出') }}
-        </button>
-      </div>
-      <div class="row">
-        <div>
-          <h3>{{ t('导入配置') }}</h3>
-          <p>{{ t('支持明文与加密备份，预览后合并到主机库。') }}</p>
+        <div class="row">
+          <div>
+            <h3>{{ t('导入配置') }}</h3>
+            <p>{{ t('支持明文与加密备份，预览后合并到主机库。') }}</p>
+          </div>
+          <input ref="picker" type="file" accept=".json,application/json" hidden @change="preview" />
+          <button class="button compact-btn" :disabled="busy || !hosts" @click="picker?.click()">
+            <Upload :size="15" />{{ t('导入') }}
+          </button>
         </div>
-        <input ref="picker" type="file" accept=".json,application/json" hidden @change="preview" />
-        <button class="button compact-btn" :disabled="busy || !hosts" @click="picker?.click()">
-          <Upload :size="15" />{{ t('导入') }}
-        </button>
       </div>
     </section>
 
     <section class="pref-section">
       <h2>{{ t('外部配置') }}</h2>
-      <div class="row">
-        <div>
-          <h3>{{ t('导入 ~/.ssh/config') }}</h3>
-          <p>{{ t('扫描本机 SSH 配置文件，预览并选择主机导入。') }}</p>
+      <div class="pref-card">
+        <div class="row">
+          <div>
+            <h3>{{ t('导入 ~/.ssh/config') }}</h3>
+            <p>{{ t('扫描本机 SSH 配置文件，预览并选择主机导入。') }}</p>
+          </div>
+          <button class="button compact-btn" :disabled="busy || !hosts" @click="emit('importSsh')">
+            <FileDown :size="15" />{{ t('导入') }}
+          </button>
         </div>
-        <button class="button compact-btn" :disabled="busy || !hosts" @click="emit('importSsh')">
-          <FileDown :size="15" />{{ t('导入') }}
-        </button>
       </div>
     </section>
 
@@ -431,7 +435,7 @@ function cancel() {
 .transfer {
   display: grid;
   align-content: start;
-  gap: 20px;
+  gap: 18px;
 }
 .summary {
   display: grid;
@@ -441,26 +445,36 @@ function cancel() {
 }
 .pref-section {
   display: grid;
-  gap: 2px;
+  gap: 6px;
 }
 .pref-section h2 {
-  display: flex;
-  align-items: center;
-  padding: 6px 10px;
-  border-radius: 7px;
-  background: var(--sidebar);
-  color: var(--label);
-  font-size: 12.5px;
-  font-weight: 560;
+  padding-inline: 14px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1.3;
-  margin-bottom: 4px;
+}
+.pref-card {
+  border-radius: 10px;
+  background: var(--group-surface);
+  overflow: hidden;
 }
 .row {
+  position: relative;
   display: flex;
   gap: var(--field-gap);
   align-items: center;
   justify-content: space-between;
-  padding: 8px 10px;
+  padding: 12px 14px;
+}
+.row + .row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: var(--group-divider);
 }
 .row h3 {
   font-size: 13.5px;
@@ -477,7 +491,7 @@ function cancel() {
   overflow-wrap: anywhere;
 }
 .note {
-  padding-inline: 10px;
+  padding-inline: 14px;
 }
 .compact-btn {
   height: 32px;
