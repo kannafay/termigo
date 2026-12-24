@@ -16,6 +16,7 @@ import GroupEditor from './components/GroupEditor.vue'
 import Preferences from './components/Preferences.vue'
 import ConfigurationTransfer from './components/ConfigurationTransfer.vue'
 import RecentConnections from './components/RecentConnections.vue'
+import BroadcastDialog from './components/BroadcastDialog.vue'
 import AppDialog from './components/ui/AppDialog.vue'
 import ConfirmDialog from './components/ui/ConfirmDialog.vue'
 import ResizeHandle from './components/ui/ResizeHandle.vue'
@@ -26,6 +27,7 @@ import { useTabs } from './composables/useTabs'
 import { useAppDialogs } from './composables/useAppDialogs'
 import { useAppLifecycle } from './composables/useAppLifecycle'
 import { useAppShortcuts } from './composables/useAppShortcuts'
+import { provideBroadcast } from './composables/useBroadcast'
 import { Hosts, Sessions, type Host } from './desktop'
 
 const TerminalWorkspace = defineAsyncComponent(() => import('./components/TerminalWorkspace.vue'))
@@ -52,9 +54,14 @@ const panes = useTemplateRef('panes')
 const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
 const autoReconnect = shallowRef(localStorage.getItem('autoReconnect') === 'true')
 const selected = computed(() => tabs.value.find((t) => t.key === active.value)?.host?.id)
+const broadcast = provideBroadcast()
 const { modal, draft, show, dismiss, saveHost, saveGroup, forgetGroup, toggleFavorite, deleteHost } =
   useAppDialogs(hostStore, library, sidebar)
-const { profile, mode, initError, loadProfile, updates, exit } = useAppLifecycle(tabs, busy, () => !!modal.value)
+const { profile, mode, initError, loadProfile, updates, exit } = useAppLifecycle(
+  tabs,
+  busy,
+  () => !!modal.value || broadcast.dialogOpen.value,
+)
 
 function imported(items: Host[], prefs?: Backup['preferences']) {
   restore(items)
@@ -89,7 +96,7 @@ function openLocal(shell?: string) {
   open(null, undefined, false, shell)
 }
 
-useAppShortcuts(() => !!modal.value || !!exit.pending.value, {
+useAppShortcuts(() => !!modal.value || !!exit.pending.value || broadcast.dialogOpen.value, {
   local: () => openLocal(),
   newHost() {
     if (active.value) show('editor')
@@ -192,6 +199,8 @@ onMounted(async () => {
           <TerminalWorkspace
             v-else
             ref="panes"
+            :tab-key="tab.key"
+            :title="tab.title"
             :layout="tab.layout"
             :host="tab.host"
             :shell="tab.shell"
@@ -263,5 +272,6 @@ onMounted(async () => {
     </Preferences>
     <p v-else>{{ initError || t('正在读取配置…') }}</p>
   </AppDialog>
+  <BroadcastDialog />
   <ExitDialog :exit="exit" :version="updates.offered.value" />
 </template>

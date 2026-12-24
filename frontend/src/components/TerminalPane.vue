@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { nextTick, onBeforeUnmount, onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { ClipboardPaste, Copy, RotateCw, Search, SquareDashed, SquareTerminal, X } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { ClipboardPaste, Copy, Radio, RotateCw, Search, SquareDashed, SquareTerminal, X } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
@@ -12,6 +12,8 @@ import { shortcutLabel, type ShortcutId } from '../shortcuts'
 import { terminalFont, terminalColors } from '../terminal/preferences'
 import { useReconnect } from '../composables/useReconnect'
 import { beginSession } from '../composables/sessionAttempt'
+import { useBroadcastContext } from '../composables/useBroadcast'
+import { formatTarget } from '../composables/useHosts'
 import { bindTerminalInput, selectText } from '../terminal/input'
 import { ScrollbarAddon } from '../terminal/scrollbar'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
@@ -22,6 +24,10 @@ import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
 const props = defineProps<{
+  tabKey: number
+  paneKey: number
+  paneCount: number
+  title: string
   host: Host | null
   shell?: string
   active: boolean
@@ -31,6 +37,11 @@ const props = defineProps<{
   autoReconnect: boolean
 }>()
 const emit = defineEmits<{ close: []; connected: [host: Host] }>()
+const broadcast = useBroadcastContext()
+const paneId = `${props.tabKey}:${props.paneKey}`
+const targetDetail = computed(() => (props.host ? formatTarget(props.host) : ''))
+const broadcasting = computed(() => broadcast.isTargetActive(paneId))
+let unregisterBroadcast: (() => void) | undefined
 const surface = useTemplateRef('surface')
 const searchBox = useTemplateRef('searchBox')
 const searching = shallowRef(false)
@@ -166,12 +177,33 @@ async function insertSnippet(text: string, execute = false) {
 }
 
 function actions(): Action[] {
+  const tabBroadcastActive =
+    broadcast.mode.value === 'tab' && broadcast.scopeTabKey.value === props.tabKey
   return [
     { label: t('复制'), icon: Copy, shortcut: shortcutLabel('copy'), disabled: !hasSelection.value, run: input.copy },
     { label: t('粘贴'), icon: ClipboardPaste, shortcut: shortcutLabel('paste'), disabled: !id.value, run: input.paste },
     { label: t('全选'), icon: SquareDashed, shortcut: shortcutLabel('selectOutput'), run: input.selectAll },
     { label: t('搜索终端'), icon: Search, shortcut: shortcutLabel('findOutput'), separatorBefore: true, run: search },
     { label: t('命令片段'), icon: SquareTerminal, shortcut: shortcutLabel('snippets'), disabled: !id.value, run: openSnippets },
+    ...(props.paneCount > 1
+      ? [
+          {
+            label: t('广播到当前页签分屏'),
+            icon: Radio,
+            checked: tabBroadcastActive,
+            disabled: !id.value,
+            run: () => broadcast.toggleTabBroadcast(props.tabKey),
+          },
+        ]
+      : []),
+    {
+      label: t('广播输入…'),
+      icon: Radio,
+      shortcut: shortcutLabel('broadcast'),
+      checked: broadcasting.value && !tabBroadcastActive,
+      disabled: !id.value,
+      run: () => broadcast.openDialog(props.tabKey),
+    },
     ...props.paneActions().map((action, index) => ({ ...action, separatorBefore: index === 0 })),
   ]
 }
@@ -204,12 +236,16 @@ function warn(text: string) {
   warningTimer = window.setTimeout(() => (warning.value = ''), 2500)
 }
 
-function send(key: string, text: string) {
+function writeSession(key: string, text: string) {
   inputQueue = inputQueue
     .then(async () => {
       if (id.value === key) await Sessions.Write(key, text)
     })
     .catch((e) => handleIOError(key, e))
+}
+
+function send(key: string, text: string) {
+  broadcast.dispatch(paneId, text, () => writeSession(key, text))
 }
 
 function cancelLogin() {
@@ -326,6 +362,9 @@ onMounted(() => {
     snippets: () => {
       if (id.value) openSnippets()
     },
+    broadcast: () => {
+      if (id.value) broadcast.openDialog(props.tabKey)
+    },
     split: (direction) => {
       const action = props.paneActions().find((item) => item.command === direction)
       if (action && !action.disabled) action.run()
@@ -334,8 +373,23 @@ onMounted(() => {
   terminal.onSelectionChange(() => (hasSelection.value = terminal.hasSelection()))
   observer = new ResizeObserver(scheduleResize)
   observer.observe(surface.value!)
+  unregisterBroadcast = broadcast.register({
+    id: paneId,
+    tabKey: props.tabKey,
+    paneKey: props.paneKey,
+    title: props.title,
+    detail: targetDetail.value,
+    ready: () => !!id.value && !disposed,
+    write: (text) => {
+      const key = id.value
+      if (key) writeSession(key, text)
+    },
+  })
   focusActivePane()
   void start()
+})
+watch([() => props.title, targetDetail], ([title, detail]) => {
+  broadcast.updateTarget(paneId, { title, detail })
 })
 watch(
   () => props.active,
@@ -360,6 +414,7 @@ watch(terminalFont, (font) => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  unregisterBroadcast?.()
   input?.dispose()
   window.removeEventListener('mouseup', finishSelection)
   login = {}
@@ -373,7 +428,12 @@ onUnmounted(() => terminal?.dispose())
 </script>
 
 <template>
-  <div class="pane" :style="{ backgroundColor: terminalColors.background }" @mousedown.left.self.prevent="focusActivePane">
+  <div
+    class="pane"
+    :class="{ broadcasting }"
+    :style="{ backgroundColor: terminalColors.background }"
+    @mousedown.left.self.prevent="focusActivePane"
+  >
     <div class="screen" @mousedown.left.self.prevent="focusActivePane">
       <ActionMenu context :label="t('终端操作')" :items="actions">
         <div
@@ -420,6 +480,9 @@ onUnmounted(() => terminal?.dispose())
   overflow: clip;
   container-type: inline-size;
   padding-bottom: 10px;
+}
+.pane.broadcasting {
+  box-shadow: inset 0 2px var(--broadcast);
 }
 .screen {
   position: relative;

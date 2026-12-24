@@ -40,12 +40,13 @@ type InputHandlers = {
   warn: (message: Message) => void
   search: () => void
   snippets: () => void
+  broadcast?: () => void
   split: (direction: 'splitRight' | 'splitDown') => void
 }
 
 export function bindTerminalInput(
   terminal: Terminal,
-  { session, send, warn, search, snippets, split, clipboard }: InputHandlers,
+  { session, send, warn, search, snippets, broadcast, split, clipboard }: InputHandlers,
 ) {
   let queue = Promise.resolve()
   let pasting = false
@@ -120,7 +121,17 @@ export function bindTerminalInput(
     const { ctrlKey: ctrl, shiftKey: shift, code } = event
     // Let the WebView dispatch a contextmenu event on the focused textarea.
     if (!ctrl && !event.altKey && shift && code === 'F10') return false
-    const action = matchShortcut(event, 'copy', 'paste', 'selectOutput', 'findOutput', 'snippets', 'splitRight', 'splitDown')
+    const action = matchShortcut(
+      event,
+      'copy',
+      'paste',
+      'selectOutput',
+      'findOutput',
+      'snippets',
+      'broadcast',
+      'splitRight',
+      'splitDown',
+    )
     if (!action) return true
     // Without a selection, Ctrl+C belongs to the foreground process.
     if (action === 'copy' && ctrl && !shift && !event.altKey && code === 'KeyC' && !terminal.getSelection().trim())
@@ -132,6 +143,7 @@ export function bindTerminalInput(
     else if (action === 'selectOutput') selectAll()
     else if (action === 'findOutput') search()
     else if (action === 'snippets') snippets()
+    else if (action === 'broadcast') broadcast?.()
     else split(action)
     return false
   })

@@ -46,6 +46,8 @@
   --danger-hover: #ad374c;
   --favorite: #ffc96b;
   --favorite-outline: var(--favorite);
+  --broadcast: #f5b942;
+  --broadcast-soft: #f5b9421f;
   --debug-paused: #ffc96b;
   --code-type: #82d4ef;
   --code-string: #99d6b4;
@@ -109,6 +111,8 @@
   --danger-hover: #a91d38;
   --favorite: #f59e0b;
   --favorite-outline: color-mix(in srgb, var(--favorite) 70%, var(--ink));
+  --broadcast: #c97a00;
+  --broadcast-soft: #c97a0018;
   --debug-paused: #a56500;
   --code-type: #12658b;
   --code-string: #12734f;

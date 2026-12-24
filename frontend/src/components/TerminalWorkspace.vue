@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
+import { Radio, X } from 'lucide-vue-next'
 import type { Host } from '../desktop'
 import { splitActions } from '../composables/useTabActions'
+import { useBroadcastContext } from '../composables/useBroadcast'
 import type { PaneLayout } from '../terminal/layout'
 import TerminalPane from './TerminalPane.vue'
+import AppTooltip from './ui/AppTooltip.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 
 const props = defineProps<{
+  tabKey: number
+  title: string
   layout: PaneLayout
   host: Host | null
   shell?: string
@@ -16,8 +21,15 @@ const props = defineProps<{
   autoReconnect: boolean
 }>()
 const emit = defineEmits<{ close: []; connected: [host: Host] }>()
+const broadcast = useBroadcastContext()
 const area = useTemplateRef('area')
 const panes = useTemplateRef('panes')
+const broadcasting = computed(() => broadcast.isTabBroadcasting(props.tabKey))
+const broadcastLabel = computed(() =>
+  broadcast.mode.value === 'tab'
+    ? t('广播中 · 当前页签 {0} 屏', broadcast.activeCount.value)
+    : t('广播中 · {0} 个会话', broadcast.activeCount.value),
+)
 
 function measure() {
   const el = area.value
@@ -51,6 +63,10 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
       :key="pane.key"
       ref="panes"
       :style="position(pane)"
+      :tab-key="tabKey"
+      :pane-key="pane.key"
+      :pane-count="layout.geometry.panes.length"
+      :title="title"
       :host="host"
       :shell="shell"
       :active="active"
@@ -64,6 +80,16 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
       @connected="emit('connected', $event)"
       @close="close(pane.key)"
     />
+    <div v-if="broadcasting" class="broadcast-pill popup popup-surface" data-state="open" role="status">
+      <Radio class="broadcast-icon" :size="14" aria-hidden="true" />
+      <span class="broadcast-label">{{ broadcastLabel }}</span>
+      <button type="button" class="pill-btn" @click="broadcast.openDialog(tabKey)">{{ t('管理') }}</button>
+      <AppTooltip :text="t('停止广播')" side="bottom">
+        <button type="button" class="icon-btn pill-close" :aria-label="t('停止广播')" @click="broadcast.stop()">
+          <X :size="14" />
+        </button>
+      </AppTooltip>
+    </div>
     <ResizeHandle
       v-for="divider in layout.geometry.dividers"
       :key="'split-' + divider.split.key"
@@ -90,6 +116,41 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
 }
 .selected {
   box-shadow: inset 0 2px var(--accent);
+}
+.broadcast-pill {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  border-color: color-mix(in srgb, var(--broadcast) 48%, var(--border));
+  font-size: 12px;
+  white-space: nowrap;
+}
+.broadcast-icon {
+  color: var(--broadcast);
+}
+.broadcast-label {
+  color: var(--ink);
+  font-weight: 500;
+}
+.pill-btn {
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--broadcast);
+  background: var(--broadcast-soft);
+}
+.pill-btn:hover {
+  background: color-mix(in srgb, var(--broadcast) 26%, transparent);
+}
+.pill-close {
+  width: 22px;
+  height: 22px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .pane {

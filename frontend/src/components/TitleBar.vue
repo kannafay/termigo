@@ -12,6 +12,7 @@ import {
   Minus,
   PanelLeft,
   Plus,
+  Radio,
   Square,
   SquareTerminal,
   Terminal,
@@ -23,6 +24,7 @@ import { defaultLocalShell, localShells } from '../terminal/shells'
 import { useTabActions } from '../composables/useTabActions'
 import { useTabDrag } from '../composables/useTabDrag'
 import { useTabScroll } from '../composables/useTabScroll'
+import { useBroadcastContext } from '../composables/useBroadcast'
 import { formatTarget } from '../composables/useHosts'
 import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -57,6 +59,7 @@ const { actions, confirming, request, impact, description, closeOne, confirmClos
   (host) => emit('project', host),
 )
 const dialogOpen = useCoveredByDialog()
+const broadcast = useBroadcastContext()
 const brand = useTemplateRef('brand')
 const folding = shallowRef(false)
 const list = useTemplateRef('list')
@@ -266,6 +269,12 @@ watch(labels, measureSessions, { flush: 'post' })
                           {{ tab.key }}
                         </span>
                       </span>
+                      <Radio
+                        v-if="broadcast.isTabBroadcasting(tab.key)"
+                        class="tab-broadcast"
+                        :size="13"
+                        :aria-label="t('广播输入')"
+                      />
                     </button>
                   </AppTooltip>
                   <AppTooltip :text="t('关闭会话')" :disabled="open || dragging">
@@ -560,6 +569,10 @@ nav {
   gap: 8px;
   border-radius: 6px;
   flex: 1;
+}
+.tab-broadcast {
+  flex: none;
+  color: var(--broadcast);
 }
 /* Reserve the session number from the start so toggling it never moves the close button. */
 .tab-number {
