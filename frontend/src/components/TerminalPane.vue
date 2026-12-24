@@ -11,6 +11,7 @@ import {
   FileText,
   FolderOpen,
   Highlighter,
+  LoaderCircle,
   Radio,
   RotateCw,
   Search,
@@ -88,6 +89,8 @@ function finishSelection() {
   hasSelection.value = terminal.hasSelection()
 }
 const ended = shallowRef('')
+const opening = shallowRef(false)
+const awaitingOutput = shallowRef(false)
 const prompt = shallowRef<OpenResult>()
 let login: Login = {}
 let connecting: ReturnType<typeof beginSession> | undefined
@@ -360,11 +363,36 @@ function send(key: string, text: string) {
   broadcast.dispatch(paneId, text, () => writeSession(key, text))
 }
 
+const isConnecting = computed(() => !!props.host && !ended.value && !prompt.value && (opening.value || awaitingOutput.value))
+const waitingAuth = computed(() => !!props.host && !ended.value && !!prompt.value)
+const statusVisible = computed(() => !!(ended.value || pending.value || isConnecting.value || waitingAuth.value))
+const connectingText = computed(() => {
+  const host = props.host
+  if (!host) return ''
+  const target = targetDetail.value
+  if (host.jumpIds?.length || host.jumpId) return t('正在通过跳板机连接 {0}…', target)
+  if (host.proxy?.type) return t('正在通过 {0} 代理连接 {1}…', host.proxy.type.toUpperCase(), target)
+  return t('正在连接 {0}…', target)
+})
+
 const endedTone = computed<'warn' | 'error' | 'idle'>(() => {
-  if (seconds.value) return 'warn'
-  if (ended.value && ended.value !== '会话已结束') return 'error'
+  if (seconds.value || waitingAuth.value) return 'warn'
+  if (ended.value && ended.value !== '会话已结束' && ended.value !== '已取消连接' && ended.value !== '已取消自动重连')
+    return 'error'
   return 'idle'
 })
+
+function cancelConnect() {
+  if (seconds.value || pending.value) {
+    stop()
+    return
+  }
+  ended.value = '已取消连接'
+  opening.value = false
+  awaitingOutput.value = false
+  connecting?.cancel()
+  finish()
+}
 
 function cancelLogin() {
   prompt.value = undefined
@@ -381,6 +409,8 @@ async function start(automatic = false) {
   if (running || disposed) return
   if (!automatic) reset()
   running = true
+  opening.value = true
+  awaitingOutput.value = false
   prompt.value = undefined
   ended.value = ''
   window.clearTimeout(resizeTimer)
@@ -398,7 +428,8 @@ async function start(automatic = false) {
     )
     const result = await connecting.result
     connecting = undefined
-    if (disposed || (automatic && !pending.value)) {
+    opening.value = false
+    if (disposed || ended.value || (automatic && !pending.value)) {
       if (result.id) await Sessions.Close(result.id)
       return
     }
@@ -420,6 +451,7 @@ async function start(automatic = false) {
     const key = result.id
     canMonitor.value = !!result.canMonitor
     id.value = key
+    if (props.host) awaitingOutput.value = true
     if (key && props.host) emit('connected', props.host)
     const connectedAt = performance.now()
     searching.value = false
@@ -444,6 +476,7 @@ async function start(automatic = false) {
       const { data, disconnected } = await Sessions.Read(key)
       if (disposed || key !== id.value) return
       if (!data) {
+        awaitingOutput.value = false
         ended.value = disconnected ? '连接已中断' : '会话已结束'
         if (disconnected) {
           if (performance.now() - connectedAt >= 30000) reset()
@@ -451,6 +484,7 @@ async function start(automatic = false) {
         }
         return
       }
+      awaitingOutput.value = false
       const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
       await new Promise<void>((resolve) => terminal.write(bytes, resolve))
       repaintUntil = 0
@@ -462,6 +496,8 @@ async function start(automatic = false) {
     login = {}
     fail(e)
   } finally {
+    opening.value = false
+    awaitingOutput.value = false
     pending.value = false
     connecting = undefined
     finish()
@@ -619,20 +655,24 @@ onUnmounted(() => terminal?.dispose())
       :active="active"
       @close="setServerMonitor(false)"
     />
-    <div v-if="ended || pending" class="ended" role="status">
+    <div v-if="statusVisible" class="ended" role="status">
       <div class="ended-message">
-        <RotateCw v-if="pending" :size="14" class="status-spin loading-spin" aria-hidden="true" />
+        <LoaderCircle v-if="pending || isConnecting" :size="14" class="status-spin loading-spin" aria-hidden="true" />
         <span v-else class="status-dot" :data-tone="endedTone" aria-hidden="true" />
         <ScrollArea class="reason" padding="0">
           <template v-if="pending">{{ t('正在重新连接…') }}</template>
+          <template v-else-if="isConnecting">{{ connectingText }}</template>
+          <template v-else-if="waitingAuth">{{ t('等待验证 · {0}', targetDetail) }}</template>
           <template v-else-if="seconds">{{ t('连接已中断，{0} 秒后重连', seconds) }}</template>
           <template v-else>{{ message(ended) }}</template>
         </ScrollArea>
       </div>
       <div class="ended-actions">
         <span class="ended-divider" aria-hidden="true" />
-        <button v-if="seconds || pending" type="button" class="ended-btn" @click="stop">{{ t('取消') }}</button>
-        <button v-if="!pending" type="button" class="ended-btn primary" @click="start()">
+        <button v-if="seconds || pending || isConnecting" type="button" class="ended-btn" @click="cancelConnect">
+          {{ t('取消') }}
+        </button>
+        <button v-if="!pending && !isConnecting && !waitingAuth" type="button" class="ended-btn primary" @click="start()">
           <RotateCw :size="13" aria-hidden="true" />
           {{ seconds ? t('立即重连') : host ? t('重新连接') : t('重新打开') }}
         </button>

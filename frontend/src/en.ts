@@ -1235,4 +1235,9 @@ export const english = {
   '通用图标': 'General',
   '系统与环境': 'OS & platforms',
   '默认': 'Default',
+  '正在连接 {0}…': 'Connecting to {0}…',
+  '正在通过 {0} 代理连接 {1}…': 'Connecting to {1} via {0} proxy…',
+  '正在通过跳板机连接 {0}…': 'Connecting to {0} via jump host…',
+  '等待验证 · {0}': 'Awaiting verification · {0}',
+  '正在打开终端…': 'Opening terminal…',
 } as const

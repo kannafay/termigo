@@ -129,6 +129,7 @@ func (s *terminalService) command(target *host.Host, localPort int) (string, []s
 	args := []string{
 		"-F", "none", "-o", `UserKnownHostsFile="` + known + `"`,
 		"-o", "StrictHostKeyChecking=ask",
+		"-o", "ConnectTimeout=15",
 		"-o", "ServerAliveInterval=" + strconv.Itoa(int(aliveInterval/time.Second)),
 		"-o", "ServerAliveCountMax=" + strconv.Itoa(aliveLimit),
 	}

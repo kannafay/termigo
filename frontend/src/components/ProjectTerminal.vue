@@ -7,6 +7,7 @@ import {
   Copy,
   CornerDownRight,
   FolderSync,
+  LoaderCircle,
   RotateCw,
   Search,
   SquareDashed,
@@ -47,6 +48,7 @@ const searchBox = useTemplateRef('searchBox')
 const followDir = shallowRef(true)
 const terminalCwd = shallowRef(props.currentDir || props.root)
 const id = shallowRef('')
+const opening = shallowRef(false)
 const ended = shallowRef('')
 const warning = shallowRef('')
 const searching = shallowRef(false)
@@ -147,11 +149,13 @@ function finish() {
 async function start() {
   if (running || disposed || !props.session) return
   running = true
+  opening.value = true
   ended.value = ''
   window.clearTimeout(resizeTimer)
   if (surface.value?.clientWidth && surface.value.clientHeight) fit.fit()
   try {
     const key = await Sessions.OpenWorkspaceTerminal(props.session, terminal.cols || 80, terminal.rows || 14)
+    opening.value = false
     if (disposed || !props.session) {
       if (key) await Sessions.Close(key)
       return
@@ -190,6 +194,7 @@ async function start() {
   } catch (e) {
     if (!disposed) ended.value = rawMessage(e)
   } finally {
+    opening.value = false
     finish()
     running = false
   }
@@ -397,10 +402,11 @@ onBeforeUnmount(() => {
         @close="searching = false; focus()"
       />
       <div v-if="warning" class="pt-warning warning" role="status">{{ message(warning) }}</div>
-      <div v-if="ended && !id" class="pt-ended" role="status">
-        <span class="pt-dot" :data-error="ended !== '会话已结束' ? '' : undefined" aria-hidden="true" />
-        <span class="pt-ended-text truncate">{{ message(ended) }}</span>
-        <button v-if="session" type="button" class="pt-retry" @click="start()">
+      <div v-if="(ended || opening) && !id" class="pt-ended" role="status">
+        <LoaderCircle v-if="opening" :size="13" class="pt-spin loading-spin" aria-hidden="true" />
+        <span v-else class="pt-dot" :data-error="ended !== '会话已结束' ? '' : undefined" aria-hidden="true" />
+        <span class="pt-ended-text truncate">{{ opening ? t('正在打开终端…') : message(ended) }}</span>
+        <button v-if="session && !opening" type="button" class="pt-retry" @click="start()">
           <RotateCw :size="12" aria-hidden="true" />
           {{ t('重新连接') }}
         </button>
@@ -522,6 +528,10 @@ onBeforeUnmount(() => {
 }
 .pt-dot[data-error] {
   background: var(--error);
+}
+.pt-spin {
+  flex: none;
+  color: var(--accent);
 }
 .pt-ended-text {
   min-width: 0;

@@ -68,8 +68,9 @@ func TestSessionAuthentication(t *testing.T) {
 	if err != nil || strings.Contains(strings.Join(args, " "), "PreferredAuthentications") {
 		t.Fatalf("legacy OpenSSH defaults: %v %v", args, err)
 	}
-	if !slices.Contains(args, "ServerAliveInterval=30") || !slices.Contains(args, "ServerAliveCountMax=3") {
-		t.Fatalf("missing SSH keepalives: %v", args)
+	if !slices.Contains(args, "ConnectTimeout=15") ||
+		!slices.Contains(args, "ServerAliveInterval=30") || !slices.Contains(args, "ServerAliveCountMax=3") {
+		t.Fatalf("missing SSH timeout or keepalives: %v", args)
 	}
 	h.Auth = host.AuthPassword
 	_, args, err = svc.command(&h, 0)
