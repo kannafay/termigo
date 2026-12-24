@@ -43,40 +43,42 @@ function clearAll() {
 </script>
 
 <template>
-  <AppDialog :open="open" :icon="History" :title="t('最近连接')" :error="error" @close="emit('close')">
-    <div class="toolbar">
-      <AppSwitch :model-value="enabled" :aria-label="t('记录最近连接')" @update:model-value="setEnabled" />
-      {{ t('记录最近连接') }}
-      <button v-if="rows.length || error" class="text-action clear" @click="confirming = true">
-        <Trash2 :size="14" />{{ t('清空记录') }}
-      </button>
-    </div>
-    <div v-if="rows.length" ref="list">
-      <div v-for="({ key, host, at }, index) in rows" :key="key" class="entry">
-        <template v-if="host">
-          <AppTooltip
-            :text="[host.name, formatTarget(host), new Date(at).toLocaleString(language)].join('\n')"
-            side="right"
-          >
-            <button class="reopen" :aria-label="t('连接 {0}', formatTarget(host))" @click="emit('connect', host)">
-              <span class="truncate">{{ host.id ? host.name : formatTarget(host, false) }}</span>
-              <span v-if="host.id" class="truncate endpoint">{{ formatTarget(host, false) }}</span>
-              <time :datetime="new Date(at).toISOString()">{{ date.format(at) }}</time>
+  <AppDialog :open="open" :width="520" :icon="History" :title="t('最近连接')" :error="error" @close="emit('close')">
+    <div class="recent-wrap">
+      <div class="toolbar">
+        <AppSwitch :model-value="enabled" :aria-label="t('记录最近连接')" @update:model-value="setEnabled" />
+        <span class="toolbar-label">{{ t('记录最近连接') }}</span>
+        <button v-if="rows.length || error" class="text-action clear" @click="confirming = true">
+          <Trash2 :size="14" />{{ t('清空记录') }}
+        </button>
+      </div>
+      <div v-if="rows.length" ref="list" class="entry-list">
+        <div v-for="({ key, host, at }, index) in rows" :key="key" class="entry">
+          <template v-if="host">
+            <AppTooltip
+              :text="[host.name, formatTarget(host), new Date(at).toLocaleString(language)].join('\n')"
+              side="right"
+            >
+              <button class="reopen" :aria-label="t('连接 {0}', formatTarget(host))" @click="emit('connect', host)">
+                <span class="truncate">{{ host.id ? host.name : formatTarget(host, false) }}</span>
+                <span v-if="host.id" class="truncate endpoint">{{ formatTarget(host, false) }}</span>
+                <time :datetime="new Date(at).toISOString()">{{ date.format(at) }}</time>
+              </button>
+            </AppTooltip>
+          </template>
+          <span v-else class="reopen">{{ t('主机不可用') }}</span>
+          <AppTooltip :text="t('移除记录')">
+            <button class="icon-btn" :aria-label="t('移除记录 {0}', host?.name ?? '')" @click="forget(key, index)">
+              <X :size="14" />
             </button>
           </AppTooltip>
-        </template>
-        <span v-else class="reopen">{{ t('主机不可用') }}</span>
-        <AppTooltip :text="t('移除记录')">
-          <button class="icon-btn" :aria-label="t('移除记录 {0}', host?.name ?? '')" @click="forget(key, index)">
-            <X :size="14" />
-          </button>
-        </AppTooltip>
+        </div>
       </div>
-    </div>
-    <div v-else-if="!error" class="empty">
-      <History :size="26" aria-hidden="true" />
-      <p role="status">{{ enabled ? t('暂无最近连接') : t('已暂停记录') }}</p>
-      <button ref="quick" class="link" @click="emit('quick')">{{ t('快速连接') }}</button>
+      <div v-else-if="!error" class="empty">
+        <History :size="24" aria-hidden="true" />
+        <p role="status">{{ enabled ? t('暂无最近连接') : t('已暂停记录') }}</p>
+        <button ref="quick" class="link" @click="emit('quick')">{{ t('快速连接') }}</button>
+      </div>
     </div>
   </AppDialog>
   <ConfirmDialog
@@ -91,6 +93,10 @@ function clearAll() {
 </template>
 
 <style scoped>
+.recent-wrap {
+  display: grid;
+  gap: 12px;
+}
 .toolbar,
 .entry {
   display: flex;
@@ -99,22 +105,38 @@ function clearAll() {
   font-size: 13px;
 }
 .toolbar {
-  margin-bottom: 10px;
-  color: var(--label);
+  min-height: 46px;
+  padding: 6px 12px 6px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
+  color: var(--ink);
+}
+.toolbar-label {
+  font-size: 13.5px;
 }
 .clear {
   margin-left: auto;
   gap: 5px;
   padding: 4px 8px;
   border-radius: 6px;
+  color: var(--muted);
 }
 .clear:hover {
   background: var(--danger-soft);
   color: var(--error);
 }
+.entry-list {
+  display: grid;
+  padding: 4px;
+  gap: 2px;
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
+}
 .entry {
   padding-right: 6px;
-  border-radius: var(--control-radius);
+  border-radius: 7px;
 }
 .entry:hover {
   background: var(--hover);
@@ -130,7 +152,7 @@ function clearAll() {
   gap: 2px 8px;
   border-radius: inherit;
   text-align: left;
-  font-size: 14px;
+  font-size: 13.5px;
 }
 time,
 .endpoint {
@@ -146,7 +168,10 @@ time {
   display: grid;
   justify-items: center;
   gap: 8px;
-  padding-block: 24px;
+  padding: 28px 16px;
+  border-radius: 10px;
+  border: 1px dashed var(--border);
+  background: var(--surface-card);
   color: var(--muted);
   font-size: 13px;
 }

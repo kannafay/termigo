@@ -69,46 +69,48 @@ const preview = computed(() => ({
 
 <template>
   <div class="terminal-settings">
-    <div class="preview" :style="preview" :aria-label="t('终端预览')">
-      <div><span :style="{ color: terminalColors.green }">termigo</span> <span :style="{ color: terminalColors.blue }">~/project</span> $ git status</div>
-      <div><span :style="{ color: terminalColors.yellow }"> M </span><span :style="{ backgroundColor: terminalColors.selectionBackground }">src/main.ts</span></div>
-      <div>$ <span class="cursor" :style="{ backgroundColor: terminalColors.cursor }"></span></div>
-    </div>
-    <div class="typography form">
-      <AppCombobox
-        v-model="font"
-        :label="t('终端字体')"
-        :placeholder="t('默认等宽字体')"
-        :empty-label="t('默认等宽字体')"
-        :custom-label="t('使用')"
-        :items="fonts"
-        :maxlength="80"
-        :icon="Type"
-      />
-      <div class="field">
-        {{ t('终端字号') }}
-        <div class="stepper">
-          <AppTooltip :text="t('减小字号')">
-            <button class="icon-btn" :aria-label="t('减小字号')" :disabled="size <= minSize" @click="size--">
-              <Minus />
-            </button>
-          </AppTooltip>
-          <output>{{ size }}</output>
-          <AppTooltip :text="t('增大字号')">
-            <button class="icon-btn" :aria-label="t('增大字号')" :disabled="size >= maxSize" @click="size++">
-              <Plus />
-            </button>
-          </AppTooltip>
+    <div class="pref-card">
+      <div class="preview" :style="preview" :aria-label="t('终端预览')">
+        <div><span :style="{ color: terminalColors.green }">termigo</span> <span :style="{ color: terminalColors.blue }">~/project</span> $ git status</div>
+        <div><span :style="{ color: terminalColors.yellow }"> M </span><span :style="{ backgroundColor: terminalColors.selectionBackground }">src/main.ts</span></div>
+        <div>$ <span class="cursor" :style="{ backgroundColor: terminalColors.cursor }"></span></div>
+      </div>
+      <div class="typography form">
+        <AppCombobox
+          v-model="font"
+          :label="t('终端字体')"
+          :placeholder="t('默认等宽字体')"
+          :empty-label="t('默认等宽字体')"
+          :custom-label="t('使用')"
+          :items="fonts"
+          :maxlength="80"
+          :icon="Type"
+        />
+        <div class="field">
+          {{ t('终端字号') }}
+          <div class="stepper">
+            <AppTooltip :text="t('减小字号')">
+              <button class="icon-btn" :aria-label="t('减小字号')" :disabled="size <= minSize" @click="size--">
+                <Minus />
+              </button>
+            </AppTooltip>
+            <output>{{ size }}</output>
+            <AppTooltip :text="t('增大字号')">
+              <button class="icon-btn" :aria-label="t('增大字号')" :disabled="size >= maxSize" @click="size++">
+                <Plus />
+              </button>
+            </AppTooltip>
+          </div>
         </div>
       </div>
-    </div>
-    <p v-if="missing" class="warning" role="status">{{ t('字体不可用，已回退到默认等宽字体') }}</p>
-    <div v-if="shellOptions.length > 1" class="form">
-      <AppSelect
-        v-model="selectedShell"
-        :label="t('默认本地终端')"
-        :items="shellOptions"
-      />
+      <p v-if="missing" class="warning" role="status">{{ t('字体不可用，已回退到默认等宽字体') }}</p>
+      <div v-if="shellOptions.length > 1" class="form">
+        <AppSelect
+          v-model="selectedShell"
+          :label="t('默认本地终端')"
+          :items="shellOptions"
+        />
+      </div>
     </div>
     <div class="highlight-card">
       <div class="highlight-row">
@@ -124,7 +126,7 @@ const preview = computed(() => ({
         </button>
       </div>
     </div>
-    <div class="colors">
+    <div class="pref-card colors">
       <div class="heading">
         {{ activeTheme === 'dark' ? t('深色方案') : t('浅色方案') }}
         <button class="text-action" :disabled="!customized" @click="resetColors">
@@ -157,7 +159,16 @@ const preview = computed(() => ({
 .colors {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--field-gap);
+  gap: 14px;
+}
+.pref-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
 }
 .preview {
   display: grid;
@@ -199,8 +210,6 @@ const preview = computed(() => ({
   font-variant-numeric: tabular-nums;
 }
 .colors {
-  border-top: 1px solid var(--separator);
-  padding-top: 10px;
   gap: 12px;
 }
 .heading {

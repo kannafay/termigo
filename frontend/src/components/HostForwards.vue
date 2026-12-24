@@ -171,10 +171,10 @@ fieldset {
   min-width: 0;
   display: grid;
   gap: 12px;
-}
-fieldset + fieldset {
-  border-top: 1px solid var(--separator);
-  padding-top: var(--field-gap);
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
 }
 .controls,
 .endpoints {
@@ -226,8 +226,11 @@ fieldset + fieldset {
 .empty {
   display: grid;
   justify-items: center;
-  gap: 6px;
-  padding-block: 54px;
+  gap: 8px;
+  padding: 40px 16px;
+  border-radius: 10px;
+  border: 1px dashed var(--border);
+  background: var(--surface-card);
 }
 .add {
   color: var(--accent);

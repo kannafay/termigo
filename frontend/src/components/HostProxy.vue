@@ -77,7 +77,7 @@ defineExpose({ prepare })
 </script>
 
 <template>
-  <div class="form">
+  <div class="section-card form">
     <div class="field">
       <span>{{ t('代理类型') }}</span>
       <SegmentedControl :model-value="kind" :label="t('代理类型')" :items="modes" @update:model-value="select" />
@@ -119,6 +119,12 @@ defineExpose({ prepare })
 </template>
 
 <style scoped>
+.section-card {
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
+}
 .notice {
   font-size: 13px;
   color: var(--muted);

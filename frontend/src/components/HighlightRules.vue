@@ -137,7 +137,7 @@ function confirmReset() {
     :open="open"
     :title="editing === undefined ? t('关键词高亮') : editing ? t('编辑高亮规则') : t('新建高亮规则')"
     :icon="Highlighter"
-    :width="540"
+    :width="560"
     :error="highlightError"
     @close="emit('close')"
   >
@@ -273,27 +273,35 @@ function confirmReset() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--separator);
+  min-height: 46px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
 }
 .master-label {
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--ink);
   font-weight: 500;
 }
 .rules-scroll {
   max-height: min(300px, 44vh);
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
 }
 .rules-list {
   display: grid;
-  gap: 4px;
+  align-content: start;
+  padding: 4px;
+  gap: 2px;
 }
 .rule-row {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 6px 6px 6px 8px;
-  border-radius: var(--control-radius);
+  border-radius: 7px;
 }
 .rule-row:hover {
   background: var(--hover);

@@ -105,7 +105,7 @@ function apply() {
     :open="broadcast.dialogOpen.value"
     :title="t('广播输入')"
     :icon="Radio"
-    :width="500"
+    :width="520"
     @close="broadcast.closeDialog()"
   >
     <div class="broadcast-body">
@@ -181,6 +181,18 @@ function apply() {
   display: grid;
   gap: 14px;
 }
+.note,
+.panel-note {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
+}
+.panel-note .note {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
 .note {
   color: var(--label);
   font-size: 13px;
@@ -217,16 +229,21 @@ function apply() {
 }
 .target-scroll {
   max-height: min(240px, 38vh);
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
 }
 .target-list {
   display: grid;
+  align-content: start;
+  padding: 4px;
   gap: 2px;
 }
 .target-row {
   display: flex;
   align-items: center;
   padding: 2px 6px;
-  border-radius: var(--control-radius);
+  border-radius: 7px;
 }
 .target-row:hover {
   background: var(--hover);

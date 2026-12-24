@@ -204,7 +204,7 @@ function onSearchKeydown(event: KeyboardEvent) {
     :open="open"
     :title="editing === undefined ? t('命令片段') : editing ? t('编辑命令片段') : t('新建命令片段')"
     :icon="SquareTerminal"
-    :width="540"
+    :width="580"
     :error="error"
     @close="emit('close')"
   >
@@ -439,16 +439,21 @@ function onSearchKeydown(event: KeyboardEvent) {
 }
 .snippet-scroll {
   max-height: min(320px, 46vh);
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
 }
 .snippet-list {
   display: grid;
+  align-content: start;
+  padding: 4px;
   gap: 2px;
 }
 .snippet {
   display: flex;
   align-items: center;
   gap: 2px;
-  border-radius: var(--control-radius);
+  border-radius: 7px;
   padding-right: 6px;
 }
 .snippet:hover,

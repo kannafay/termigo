@@ -111,6 +111,7 @@ async function runSearch() {
 }
 .results {
   display: grid;
+  align-content: start;
   padding: 4px;
   gap: 2px;
 }

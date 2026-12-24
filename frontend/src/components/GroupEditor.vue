@@ -81,12 +81,16 @@ function submit() {
 
 <style scoped>
 .group-scroll {
-  margin-inline-end: calc(-1 * var(--scrollbar-space));
-  max-height: min(200px, 32vh);
+  max-height: min(220px, 34vh);
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
 }
 .choices {
   display: grid;
+  align-content: start;
   grid-template-columns: minmax(0, 1fr);
+  padding: 4px;
   gap: 2px;
 }
 .choices button {
@@ -95,7 +99,7 @@ function submit() {
   gap: 8px;
   padding-inline: 10px;
   height: var(--control-height);
-  border-radius: var(--control-radius);
+  border-radius: 7px;
   color: var(--label);
 }
 .choices button:enabled:hover {

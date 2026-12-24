@@ -80,7 +80,7 @@ function launch(preset: SessionPreset) {
     :open="open"
     :title="t('会话预设')"
     :icon="LayoutGrid"
-    :width="540"
+    :width="560"
     :error="error"
     @close="emit('close')"
   >
@@ -177,6 +177,7 @@ function launch(preset: SessionPreset) {
 }
 .list {
   display: grid;
+  align-content: start;
   gap: 8px;
 }
 .preset-card {

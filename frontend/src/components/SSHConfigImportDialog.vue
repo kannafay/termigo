@@ -276,6 +276,7 @@ async function confirmImport() {
 }
 .entries {
   display: grid;
+  align-content: start;
   padding: 4px;
   gap: 2px;
 }

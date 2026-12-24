@@ -247,7 +247,8 @@ onMounted(async () => {
     :open="modal === 'editor'"
     :title="draft.id ? t('编辑主机') : t('新建主机')"
     :icon="draft.id ? Pencil : Server"
-    :width="520"
+    :width="720"
+    flush
     :busy="busy"
     @close="dismiss"
   >
