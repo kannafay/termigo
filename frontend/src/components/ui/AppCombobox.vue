@@ -12,7 +12,6 @@ import {
   ComboboxRoot,
   ComboboxTrigger,
 } from 'reka-ui'
-import AppTooltip from './AppTooltip.vue'
 import ScrollArea from './ScrollArea.vue'
 import { useOverlayZIndex } from './dialogLayer'
 
@@ -55,11 +54,9 @@ const selected = computed(() => (custom.value ? '' : draft.value || null))
           :maxlength="maxlength"
           spellcheck="false"
         />
-        <AppTooltip :text="t('选择{0}', label)" :disabled="open">
-          <ComboboxTrigger class="arrow icon-btn" type="button" :aria-label="t('选择{0}', label)">
-            <ChevronDown aria-hidden="true" />
-          </ComboboxTrigger>
-        </AppTooltip>
+        <ComboboxTrigger class="arrow icon-btn" type="button" :aria-label="t('选择{0}', label)">
+          <ChevronDown aria-hidden="true" />
+        </ComboboxTrigger>
       </ComboboxAnchor>
       <ComboboxPortal>
         <!-- Keep the portalled list accessible on rapid reopen. The input

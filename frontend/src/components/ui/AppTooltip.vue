@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { shallowRef, watchEffect } from 'vue'
+import { computed, shallowRef, watchEffect } from 'vue'
 import { TooltipContent, TooltipPortal, TooltipRoot, TooltipTrigger } from 'reka-ui'
 import { useCoveredByDialog, useOverlayZIndex } from './dialogLayer'
 
@@ -8,10 +8,13 @@ const props = defineProps<{
   side?: 'top' | 'right' | 'bottom' | 'left'
   sideOffset?: number
   disabled?: boolean
+  topmost?: boolean
 }>()
 const open = shallowRef(false)
 const covered = useCoveredByDialog()
 const overlayZ = useOverlayZIndex(6)
+const suppressed = computed(() => props.disabled || (!props.topmost && covered.value))
+const zIndex = computed(() => (props.topmost ? 210 : overlayZ.value))
 
 // A WebView hidden in the tray may never receive pointerleave.
 watchEffect((onCleanup) => {
@@ -19,21 +22,21 @@ watchEffect((onCleanup) => {
   const close = () => {
     open.value = false
   }
-  if (props.disabled || covered.value || !document.hasFocus()) return close()
+  if (suppressed.value || !document.hasFocus()) return close()
   window.addEventListener('blur', close)
   onCleanup(() => window.removeEventListener('blur', close))
 })
 </script>
 
 <template>
-  <TooltipRoot v-model:open="open" :disabled="disabled || covered">
+  <TooltipRoot v-model:open="open" :disabled="suppressed">
     <TooltipTrigger as-child>
       <slot />
     </TooltipTrigger>
     <TooltipPortal>
       <TooltipContent
         class="app-tooltip"
-        :style="{ zIndex: overlayZ }"
+        :style="{ zIndex }"
         :aria-label="text"
         :side="side ?? 'bottom'"
         :side-offset="sideOffset ?? 6"

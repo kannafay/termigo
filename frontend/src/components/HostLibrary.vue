@@ -14,8 +14,9 @@ import {
   Star,
   X,
 } from 'lucide-vue-next'
-import { emptyHost } from '../composables/useHosts'
-import type { Host } from '../desktop'
+import { emptyHost, formatTarget } from '../composables/useHosts'
+import { useHostDrag } from '../composables/useHostDrag'
+import type { Host, HostOrder } from '../desktop'
 import AppTabs from './ui/AppTabs.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import HostRow from './HostRow.vue'
@@ -26,12 +27,15 @@ const props = defineProps<{
   selected?: string
   mode: string
   updateAvailable: boolean
+  busy?: boolean
   error: string
 }>()
 const emit = defineEmits<{
   create: [host: Host]
   createGroup: []
   removeEmptyGroup: [name: string]
+  reorderGroups: [groups: string[]]
+  reorderHosts: [order: HostOrder[]]
   edit: [host: Host]
   move: [host: Host]
   remove: [host: Host]
@@ -65,6 +69,20 @@ const hiddenMatches = reactive(new Set<string>())
 const collapsed = computed(() => (needle.value ? hiddenMatches : hiddenGroups))
 watch(needle, () => hiddenMatches.clear())
 
+const drag = useHostDrag({
+  enabled: () => !needle.value && !props.busy && !props.error && !!props.hosts,
+  view: () => view.value,
+  hosts: () => props.hosts ?? [],
+  groups: () => props.groups,
+  isGroupFolded: (group) => collapsed.value.has(group),
+  expandGroup: (group) => {
+    collapsed.value.delete(group)
+  },
+  onReorderGroups: (names) => emit('reorderGroups', names),
+  onReorderHosts: (order) => emit('reorderHosts', order),
+})
+watch([view, needle], () => drag.cancel())
+
 const sections = computed(() => {
   if (!props.hosts) return { hosts: [], favorites: [] }
   const buckets = new Map<string, Host[]>()
@@ -85,12 +103,33 @@ const sections = computed(() => {
 
 const emptyState = computed(() => {
   if (needle.value) {
-    const noMatch = { icon: Search, message: t('没有匹配的主机'), action: t('清除搜索'), run: clearSearch }
+    const noMatch = {
+      tone: 'search' as const,
+      icon: Search,
+      message: t('没有匹配的主机'),
+      hint: t('试试搜索主机名、地址或分组'),
+      action: t('清除搜索'),
+      run: clearSearch,
+    }
     return { hosts: noMatch, favorites: noMatch }
   }
   return {
-    hosts: { icon: Server, message: t('暂无保存的主机'), action: t('新建主机'), run: () => create() },
-    favorites: { icon: Star, message: t('还没有收藏主机'), action: t('显示全部'), run: showAll },
+    hosts: {
+      tone: 'hosts' as const,
+      icon: Server,
+      message: t('暂无保存的主机'),
+      hint: t('保存常用地址、凭据与跳板配置'),
+      action: t('新建主机'),
+      run: () => create(),
+    },
+    favorites: {
+      tone: 'favorites' as const,
+      icon: Star,
+      message: t('还没有收藏主机'),
+      hint: t('收藏常用主机后，会集中显示在这里'),
+      action: t('显示全部'),
+      run: showAll,
+    },
   }
 })
 
@@ -135,11 +174,9 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
         />
         <kbd v-if="!query && shortcutLabel('findHost')">{{ shortcutLabel('findHost', ' ') }}</kbd>
       </label>
-      <AppTooltip v-if="query" :text="t('清除搜索')" side="right">
-        <button class="icon-btn" :aria-label="t('清除搜索')" @click="clearSearch">
-          <X :size="14" />
-        </button>
-      </AppTooltip>
+      <button v-if="query" class="icon-btn" :aria-label="t('清除搜索')" @click="clearSearch">
+        <X :size="14" />
+      </button>
     </div>
     <AppTabs ref="tabs" v-model="view" :label="t('主机视图')" :items="views">
       <template #actions>
@@ -157,50 +194,73 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
         </AppTooltip>
       </template>
       <template #default="{ value }">
-        <div class="library" :aria-busy="!hosts && !error">
+        <div
+          class="library"
+          :class="{ dragging: drag.dragging.value }"
+          :aria-busy="!hosts && !error"
+          @click.capture="drag.afterDrag"
+          @contextmenu.capture="drag.dragging.value && $event.preventDefault()"
+        >
           <div v-if="error" class="warning px-2" role="alert">
             {{ error }}
             <button class="link" @click="emit('reload')">{{ t('重新加载') }}</button>
           </div>
           <Transition v-else name="empty">
             <div v-if="hosts && !sections[value].length" class="empty">
-              <component :is="emptyState[value].icon" :size="26" class="empty-icon" aria-hidden="true" />
-              <p role="status">{{ emptyState[value].message }}</p>
-              <button class="link" @click="emptyState[value].run">{{ emptyState[value].action }}</button>
-              <button v-if="value === 'hosts' && !needle" class="link secondary-link" @click="emit('importSsh')">
-                {{ t('从 ~/.ssh/config 导入') }}
-              </button>
+              <div class="empty-badge" :data-tone="emptyState[value].tone" aria-hidden="true">
+                <component :is="emptyState[value].icon" :size="20" class="empty-icon" />
+              </div>
+              <p class="empty-title" role="status">{{ emptyState[value].message }}</p>
+              <p class="empty-hint">{{ emptyState[value].hint }}</p>
+              <div class="empty-actions">
+                <button class="link" @click="emptyState[value].run">{{ emptyState[value].action }}</button>
+                <button v-if="value === 'hosts' && !needle" class="link secondary-link" @click="emit('importSsh')">
+                  {{ t('从 ~/.ssh/config 导入') }}
+                </button>
+              </div>
             </div>
           </Transition>
-          <section v-for="{ name, items, folded } in sections[value]" :key="name">
-            <div v-if="value === 'hosts'" ref="groupHeaders" class="group-header" :data-group="name">
-              <AppTooltip :text="name || t('未分组')" side="right" :side-offset="48">
-                <button class="group-title" :aria-expanded="!folded" @click="toggleGroup(name)">
-                  <ChevronDown :size="14" :class="{ '-rotate-90': folded }" />
-                  <Folder v-if="name" />
-                  <Layers v-else />
-                  <span class="truncate">{{ name || t('未分组') }}</span>
-                  <span class="count">{{ items.length }}</span>
-                </button>
-              </AppTooltip>
-              <AppTooltip v-if="!items.length" :text="t('移除空分组')" side="right">
-                <button
-                  class="icon-btn remove-group"
-                  :aria-label="t('移除空分组 {0}', name)"
-                  @click="emit('removeEmptyGroup', name)"
-                >
-                  <X :size="14" />
-                </button>
-              </AppTooltip>
-              <AppTooltip v-else :text="t('在此分组新建主机')" side="right">
-                <button
-                  class="icon-btn"
-                  :aria-label="t('在{0}中新建主机', name || t('未分组'))"
-                  @click="create(name)"
-                >
-                  <Plus />
-                </button>
-              </AppTooltip>
+          <section
+            v-for="{ name, items, folded } in sections[value]"
+            :key="name"
+            :data-group-section="value === 'hosts' ? name : undefined"
+            :class="{ 'drag-source': value === 'hosts' && drag.draggedGroup.value === name && name !== '' }"
+          >
+            <div
+              v-if="value === 'hosts'"
+              ref="groupHeaders"
+              class="group-header"
+              :class="{ 'drop-into': drag.dropIntoGroup.value === name }"
+              :data-group="name"
+              @pointerdown="drag.startGroupDrag($event, name, items.length)"
+            >
+              <button class="group-title" :aria-expanded="!folded" @click="toggleGroup(name)">
+                <ChevronDown :size="14" :class="{ '-rotate-90': folded }" />
+                <Folder v-if="name" />
+                <Layers v-else />
+                <span class="truncate">{{ name || t('未分组') }}</span>
+                <span class="count">{{ items.length }}</span>
+              </button>
+              <div class="group-end">
+                <AppTooltip v-if="!items.length" :text="t('移除空分组')" side="right" :disabled="drag.dragging.value">
+                  <button
+                    class="icon-btn remove-group"
+                    :aria-label="t('移除空分组 {0}', name)"
+                    @click="emit('removeEmptyGroup', name)"
+                  >
+                    <X :size="14" />
+                  </button>
+                </AppTooltip>
+                <AppTooltip v-else :text="t('在此分组新建主机')" side="right" :disabled="drag.dragging.value">
+                  <button
+                    class="icon-btn"
+                    :aria-label="t('在{0}中新建主机', name || t('未分组'))"
+                    @click="create(name)"
+                  >
+                    <Plus />
+                  </button>
+                </AppTooltip>
+              </div>
             </div>
             <div class="group-body" :inert="folded">
               <div class="rows">
@@ -212,26 +272,74 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
                 >
                   <Plus :size="14" /> {{ t('添加主机') }}
                 </button>
-                <HostRow
+                <div
                   v-for="host in items"
                   :key="host.id"
-                  :host="host"
-                  :selected="selected === host.id"
-                  :in-favorites="value === 'favorites'"
-                  @connect="emit('connect', host)"
-                  @files="emit('files', host)"
-                  @project="emit('project', host)"
-                  @edit="emit('edit', host)"
-                  @move="emit('move', host)"
-                  @favorite="emit('favorite', host)"
-                  @remove="emit('remove', host)"
-                />
+                  class="host-item"
+                  :class="{ 'drag-source': drag.draggedHostId.value === host.id }"
+                  :data-host-id="host.id"
+                  @pointerdown="drag.startHostDrag($event, host)"
+                >
+                  <HostRow
+                    :host="host"
+                    :selected="selected === host.id"
+                    :in-favorites="value === 'favorites'"
+                    :dragging="drag.dragging.value"
+                    @connect="emit('connect', host)"
+                    @files="emit('files', host)"
+                    @project="emit('project', host)"
+                    @edit="emit('edit', host)"
+                    @move="emit('move', host)"
+                    @favorite="emit('favorite', host)"
+                    @remove="emit('remove', host)"
+                  />
+                </div>
               </div>
             </div>
           </section>
+          <div
+            v-if="drag.dropLine.value && value === view"
+            class="drop-indicator"
+            aria-hidden="true"
+            :style="{
+              top: drag.dropLine.value.top + 'px',
+              left: drag.dropLine.value.left + 'px',
+              width: drag.dropLine.value.width + 'px',
+            }"
+          />
         </div>
       </template>
     </AppTabs>
+    <Teleport to="body">
+      <div
+        v-if="drag.ghost.value"
+        class="drag-ghost popup-surface"
+        aria-hidden="true"
+        :style="{
+          left: drag.ghost.value.x + 'px',
+          top: drag.ghost.value.y + 'px',
+          width: drag.ghost.value.width + 'px',
+        }"
+      >
+        <template v-if="drag.ghost.value.kind === 'group'">
+          <div class="ghost-group">
+            <Folder :size="16" />
+            <span class="truncate">{{ drag.ghost.value.group }}</span>
+            <span class="count">{{ drag.ghost.value.count }}</span>
+          </div>
+        </template>
+        <template v-else>
+          <div class="ghost-host">
+            <span class="ghost-server"><Server :size="16" /></span>
+            <span class="ghost-name">
+              <Star v-if="drag.ghost.value.host.favorite" :size="12" class="ghost-gold" fill="currentColor" />
+              <span class="truncate">{{ drag.ghost.value.host.name }}</span>
+            </span>
+            <small class="truncate">{{ formatTarget(drag.ghost.value.host, false) }}</small>
+          </div>
+        </template>
+      </div>
+    </Teleport>
     <button class="settings" :aria-keyshortcuts="ariaShortcuts('settings')" @click="emit('settings')">
       <Settings2 />
       {{ t('设置') }}
@@ -303,18 +411,94 @@ aside[inert] {
   visibility: hidden;
 }
 .library {
+  position: relative;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
   padding-block: 8px;
 }
+.library.dragging,
+.library.dragging * {
+  cursor: grabbing !important;
+}
+.drag-source {
+  opacity: 0.35;
+}
+.group-header.drop-into {
+  border-radius: var(--control-radius);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.drop-indicator {
+  position: absolute;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 4;
+}
+.drop-indicator::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  top: -2.5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 .empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 12px 48px;
+  text-align: center;
+}
+.empty-badge {
   display: grid;
-  justify-items: center;
-  padding: 24px 10px;
-  font-size: 12px;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  border: 1px solid var(--separator);
+  background: var(--hover);
   color: var(--muted);
 }
+.empty-badge[data-tone='hosts'] {
+  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.empty-badge[data-tone='favorites'] {
+  border-color: color-mix(in srgb, var(--favorite) 26%, transparent);
+  background: color-mix(in srgb, var(--favorite) 14%, transparent);
+  color: var(--favorite);
+}
 .empty-icon {
-  margin-bottom: 10px;
-  stroke-width: 1.5;
+  stroke-width: 1.7;
+}
+.empty-title {
+  margin: 14px 0 4px;
+  font-size: 13.5px;
+  font-weight: 560;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.empty-hint {
+  margin: 0;
+  max-width: 204px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  text-wrap: balance;
+}
+.empty-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 8px;
 }
 .empty-leave-active {
   display: none;
@@ -346,8 +530,39 @@ aside[inert] {
   color: var(--accent-hover);
 }
 .group-header {
-  gap: 2px;
-  padding-right: 4px;
+  --group-hover-bg: color-mix(in srgb, var(--ink) 5%, var(--sidebar));
+  position: relative;
+  border-radius: var(--control-radius);
+  overflow: clip;
+}
+.group-header:hover,
+.group-header:has(.group-end :focus-visible) {
+  background: var(--group-hover-bg);
+}
+.group-header:hover .group-title {
+  color: var(--ink);
+}
+.group-end {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding: 0 4px 0 24px;
+  border-radius: 0 var(--control-radius) var(--control-radius) 0;
+  background: linear-gradient(to right, transparent, var(--group-hover-bg) 20px);
+  opacity: 0;
+  pointer-events: none;
+}
+.library:not(.dragging) .group-header:not(.drop-into):hover .group-end,
+.library:not(.dragging) .group-header:not(.drop-into):has(:focus-visible) .group-end {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .group-end {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .remove-group:enabled:hover {
   background: var(--danger-soft);
@@ -358,15 +573,11 @@ aside[inert] {
   min-width: 0;
   height: var(--control-height);
   gap: 7px;
-  padding: 0 8px;
+  padding: 0 12px 0 8px;
   border-radius: var(--control-radius);
   color: var(--label);
   font-size: 13px;
   font-weight: 550;
-}
-.group-title:hover {
-  background: var(--hover);
-  color: var(--ink);
 }
 .group-title svg,
 .count {
@@ -408,6 +619,59 @@ aside[inert] {
   font-size: 12px;
   color: var(--muted);
 }
+.drag-ghost {
+  position: fixed;
+  z-index: 40;
+  pointer-events: none;
+  border-radius: var(--control-radius);
+  opacity: 0.94;
+  transform: scale(1.015);
+  transform-origin: center;
+}
+.ghost-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: var(--control-height);
+  padding: 0 10px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 550;
+}
+.ghost-group svg {
+  color: var(--muted);
+}
+.ghost-host {
+  --line: 16px;
+  display: grid;
+  grid-template-columns: calc(2 * var(--line)) minmax(0, 1fr);
+  column-gap: 8px;
+  line-height: var(--line);
+  padding: 10px 10px 10px 8px;
+}
+.ghost-server {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: var(--control-radius);
+}
+.ghost-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 520;
+  color: var(--ink);
+}
+.ghost-host small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ghost-gold {
+  color: var(--favorite);
+}
 @media (prefers-reduced-motion: no-preference) {
   .group-action {
     transition: opacity 140ms var(--ease);
@@ -428,6 +692,12 @@ aside[inert] {
     transition:
       var(--rail-motion),
       opacity 200ms var(--ease);
+  }
+  .group-header {
+    transition: background-color 130ms var(--ease);
+  }
+  .group-end {
+    transition: opacity 130ms var(--ease);
   }
   .group-body {
     transition:

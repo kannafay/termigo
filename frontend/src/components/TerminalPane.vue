@@ -624,9 +624,7 @@ onUnmounted(() => terminal?.dispose())
         <RotateCw :size="14" />
         {{ seconds ? t('立即重连') : host ? t('重新连接') : t('重新打开') }}
       </button>
-      <AppTooltip :text="t('关闭会话')" side="top">
-        <button class="icon-btn" :aria-label="t('关闭会话')" @click="$emit('close')"><X /></button>
-      </AppTooltip>
+      <button class="icon-btn" :aria-label="t('关闭会话')" @click="$emit('close')"><X /></button>
     </div>
     <SessionLogin
       v-if="host"

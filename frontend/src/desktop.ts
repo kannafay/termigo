@@ -15,6 +15,7 @@ export type {
 export {
   Service as Hosts,
   type Host,
+  type HostOrder,
   type Forward,
   type CredentialEdit,
   type SSHConfigEntry,

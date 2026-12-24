@@ -26,6 +26,8 @@ const props = defineProps<{
   label: string
   items: readonly SelectOption[]
   icon?: Component
+  hideLabel?: boolean
+  compact?: boolean
   disabled?: boolean
 }>()
 const value = defineModel<string>({ required: true })
@@ -38,9 +40,9 @@ const selectedIcon = computed(
 
 <template>
   <div class="field">
-    <label :for="id">{{ label }}</label>
+    <label v-if="!hideLabel" :for="id">{{ label }}</label>
     <SelectRoot v-model="value" :disabled="disabled">
-      <SelectTrigger :id="id" class="select-trigger" :aria-label="label">
+      <SelectTrigger :id="id" class="select-trigger" :class="{ compact }" :aria-label="label">
         <component :is="selectedIcon" v-if="selectedIcon" class="select-icon" :size="15" aria-hidden="true" />
         <SelectValue class="select-value" />
         <ChevronDown class="select-arrow" :size="16" aria-hidden="true" />
@@ -61,7 +63,7 @@ const selectedIcon = computed(
                 class="menu-item select-item"
                 :value="item.value"
               >
-                <component :is="item.icon ?? icon" v-if="item.icon ?? icon" :size="15" aria-hidden="true" />
+                <component :is="item.icon" v-if="item.icon" :size="15" aria-hidden="true" />
                 <span class="select-text">
                   <SelectItemText>{{ item.label }}</SelectItemText>
                   <small v-if="item.detail" class="select-detail truncate">{{ item.detail }}</small>
@@ -93,6 +95,10 @@ const selectedIcon = computed(
   color: var(--ink);
   font: 14px/1.5 var(--font);
   text-align: left;
+}
+.select-trigger.compact {
+  height: 34px;
+  font-size: 13px;
 }
 .select-trigger:enabled:hover:not(:focus) {
   border-color: color-mix(in srgb, var(--input-border) 70%, var(--muted));

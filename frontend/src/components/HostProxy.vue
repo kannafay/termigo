@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, shallowRef, useTemplateRef } from 'vue'
+import { Globe, Shield, Waypoints, Zap } from 'lucide-vue-next'
 import EndpointFields from './EndpointFields.vue'
 import JumpPicker from './JumpPicker.vue'
 import type { Host } from '../desktop'
@@ -21,10 +22,10 @@ const user = shallowRef(proxy?.user ?? '')
 const endpoint = useTemplateRef('endpoint')
 const issue = shallowRef('')
 const modes = [
-  { get label() { return t('直连') }, value: 'direct' },
-  { label: 'HTTP', value: 'http' },
-  { label: 'SOCKS5', value: 'socks5' },
-  { get label() { return t('跳板机') }, value: 'jump' },
+  { get label() { return t('直连') }, value: 'direct', icon: Zap },
+  { label: 'HTTP', value: 'http', icon: Globe },
+  { label: 'SOCKS5', value: 'socks5', icon: Shield },
+  { get label() { return t('跳板机') }, value: 'jump', icon: Waypoints },
 ]
 
 function select(value: string) {
@@ -120,10 +121,7 @@ defineExpose({ prepare })
 
 <style scoped>
 .section-card {
-  padding: 16px;
-  border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  padding: 0;
 }
 .notice {
   font-size: 13px;

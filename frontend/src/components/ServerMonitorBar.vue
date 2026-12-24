@@ -152,22 +152,18 @@ const uptimeText = computed(() => formatUptime(metrics.value?.uptimeSeconds ?? 0
     </template>
 
     <div class="m-actions">
-      <AppTooltip :text="t('刷新资源数据')" side="top">
-        <button
-          type="button"
-          class="m-btn"
-          :aria-label="t('刷新资源数据')"
-          :disabled="loading"
-          @click="poll(true)"
-        >
-          <RefreshCw :size="12" :class="{ spin: loading }" aria-hidden="true" />
-        </button>
-      </AppTooltip>
-      <AppTooltip :text="t('隐藏资源监控栏')" side="top">
-        <button type="button" class="m-btn" :aria-label="t('隐藏资源监控栏')" @click="emit('close')">
-          <X :size="12" aria-hidden="true" />
-        </button>
-      </AppTooltip>
+      <button
+        type="button"
+        class="m-btn"
+        :aria-label="t('刷新资源数据')"
+        :disabled="loading"
+        @click="poll(true)"
+      >
+        <RefreshCw :size="12" :class="{ spin: loading }" aria-hidden="true" />
+      </button>
+      <button type="button" class="m-btn" :aria-label="t('隐藏资源监控栏')" @click="emit('close')">
+        <X :size="12" aria-hidden="true" />
+      </button>
     </div>
   </div>
 </template>

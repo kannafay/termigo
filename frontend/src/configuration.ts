@@ -8,6 +8,7 @@ import { parseHighlights } from './terminal/highlights.ts'
 import { parseLocalShell } from './terminal/shells.ts'
 import { validSnippet, type Snippet } from './terminal/snippets.ts'
 import { parsePresets } from './workspace/presets.ts'
+import { parseGroupOrder } from './hosts/order.ts'
 import { minWidth, maxWidth, defaultWidth } from './composables/useSidebar.ts'
 
 export const maxBackupSize = 8 * 1024 * 1024
@@ -28,6 +29,7 @@ function preferences(storage: Storage) {
     terminalAppearance: parseAppearance(storage.getItem('terminalAppearance'), storage.getItem('fontSize')),
     terminalHighlights: parseHighlights(storage.getItem('terminalHighlights')),
     sessionPresets: parsePresets(storage.getItem('sessionPresets')),
+    hostGroupOrder: parseGroupOrder(storage.getItem('hostGroupOrder')),
     shortcuts: parseBindings(storage.getItem('shortcuts')),
   }
 }
@@ -159,6 +161,8 @@ function validatePreferences(prefs: any): Preferences {
       !sameRecord(prefs.terminalHighlights, parseHighlights(JSON.stringify(prefs.terminalHighlights)))) ||
     (prefs.sessionPresets !== undefined &&
       !sameRecord(prefs.sessionPresets, parsePresets(JSON.stringify(prefs.sessionPresets)))) ||
+    (prefs.hostGroupOrder !== undefined &&
+      !sameRecord(prefs.hostGroupOrder, parseGroupOrder(JSON.stringify(prefs.hostGroupOrder)))) ||
     !sameRecord(prefs.shortcuts, parseBindings(JSON.stringify(prefs.shortcuts)))
   ) {
     fail('配置中的偏好设置无效')
@@ -180,6 +184,8 @@ function validatePreferences(prefs: any): Preferences {
         : parseHighlights(JSON.stringify(prefs.terminalHighlights)),
     sessionPresets:
       prefs.sessionPresets === undefined ? parsePresets(null) : parsePresets(JSON.stringify(prefs.sessionPresets)),
+    hostGroupOrder:
+      prefs.hostGroupOrder === undefined ? [] : parseGroupOrder(JSON.stringify(prefs.hostGroupOrder)),
     shortcuts,
   }
 }

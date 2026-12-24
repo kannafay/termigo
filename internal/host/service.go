@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/kannafay/termigo/internal/storage"
 )
@@ -163,6 +165,61 @@ func checkJumpUsage(items []record, id string) error {
 		}
 	}
 	return nil
+}
+
+type HostOrder struct {
+	ID    string `json:"id"`
+	Group string `json:"group"`
+}
+
+func (s *Service) Reorder(order []HostOrder) ([]Host, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	if len(order) == 0 {
+		return public(items), nil
+	}
+	byID := make(map[string]record, len(items))
+	for _, item := range items {
+		byID[item.ID] = item
+	}
+	seen := make(map[string]bool, len(order))
+	reordered := make([]record, 0, len(items))
+	for _, entry := range order {
+		if entry.ID == "" || seen[entry.ID] {
+			return nil, errors.New("主机排序参数无效")
+		}
+		rec, ok := byID[entry.ID]
+		if !ok {
+			return nil, ErrNotFound
+		}
+		group := strings.TrimSpace(entry.Group)
+		if len([]rune(group)) > 40 || strings.IndexFunc(group, unicode.IsControl) >= 0 {
+			return nil, errors.New("请检查名称和分组长度及特殊字符")
+		}
+		rec.Group = group
+		seen[entry.ID] = true
+		reordered = append(reordered, rec)
+	}
+	for _, item := range items {
+		if !seen[item.ID] {
+			reordered = append(reordered, item)
+		}
+	}
+	changed := false
+	for i := range items {
+		if items[i].ID != reordered[i].ID || items[i].Group != reordered[i].Group {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return public(items), nil
+	}
+	return public(reordered), s.persist(reordered)
 }
 
 func (s *Service) Delete(id string) ([]Host, error) {

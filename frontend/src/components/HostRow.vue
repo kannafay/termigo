@@ -7,7 +7,7 @@ import type { Host } from '../desktop'
 import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
-const { host } = defineProps<{ host: Host; selected: boolean; inFavorites: boolean }>()
+const { host, dragging } = defineProps<{ host: Host; selected: boolean; inFavorites: boolean; dragging?: boolean }>()
 const emit = defineEmits<{
   connect: []
   files: []
@@ -34,7 +34,7 @@ const actions = computed(() => [
         :text="[host.name, host.group, formatTarget(host)].filter(Boolean).join('\n')"
         side="right"
         :side-offset="20"
-        :disabled="open"
+        :disabled="open || dragging"
       >
         <button
           class="open-host"
@@ -51,7 +51,7 @@ const actions = computed(() => [
         </button>
       </AppTooltip>
       <div class="more">
-        <ActionMenu :label="t('{0} 更多操作', host.name)" :tooltip="t('更多操作')" :items="actions" />
+        <ActionMenu align="start" :label="t('{0} 更多操作', host.name)" :items="actions" />
       </div>
     </div>
   </ActionMenu>

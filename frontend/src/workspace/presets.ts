@@ -5,7 +5,7 @@ import { countSplitPanes, sanitizeSplitSnapshot, type SplitSnapshot } from '../t
 import { parseLocalShell } from '../terminal/shells.ts'
 
 export type PresetTab =
-  | { kind: 'terminal'; hostId?: string; shell?: string; layout?: SplitSnapshot }
+  | { kind: 'terminal'; hostId?: string; shell?: string; title?: string; layout?: SplitSnapshot }
   | { kind: 'sftp'; hostId: string; initialPath?: string }
   | { kind: 'project'; hostId: string; root: string }
 
@@ -47,7 +47,13 @@ function sanitizePresetTab(raw: unknown): PresetTab | null {
       return { kind: 'terminal', hostId: item.hostId, ...(layout ? { layout } : {}) }
     }
     const shell = typeof item.shell === 'string' && item.shell ? parseLocalShell(item.shell) : undefined
-    return { kind: 'terminal', ...(shell ? { shell } : {}), ...(layout ? { layout } : {}) }
+    const title = validName(item.title) ? item.title.trim() : undefined
+    return {
+      kind: 'terminal',
+      ...(shell ? { shell } : {}),
+      ...(title ? { title } : {}),
+      ...(layout ? { layout } : {}),
+    }
   }
   if (item.kind === 'sftp') {
     if (!validId(item.hostId)) return null
@@ -100,7 +106,12 @@ export function capturePresetTabs(tabs: readonly Tab[]): PresetTab[] {
         if (!tab.host.id) continue // Skip unsaved quick-connect hosts.
         captured.push({ kind: 'terminal', hostId: tab.host.id, ...(layout ? { layout } : {}) })
       } else {
-        captured.push({ kind: 'terminal', ...(tab.shell ? { shell: tab.shell } : {}), ...(layout ? { layout } : {}) })
+        captured.push({
+          kind: 'terminal',
+          ...(tab.shell ? { shell: tab.shell } : {}),
+          ...(tab.customTitle && tab.title ? { title: tab.title } : {}),
+          ...(layout ? { layout } : {}),
+        })
       }
     } else if (tab.kind === 'sftp') {
       if (!tab.host?.id) continue
@@ -134,7 +145,8 @@ export function describePreset(preset: SessionPreset, hosts: readonly Host[]) {
         }
         labels.push(panes > 1 ? `${h.name} ×${panes}` : h.name)
       } else {
-        labels.push(panes > 1 ? `${tab.shell || 'Shell'} ×${panes}` : tab.shell || 'Shell')
+        const name = tab.title || tab.shell || 'Shell'
+        labels.push(panes > 1 ? `${name} ×${panes}` : name)
       }
     } else {
       paneCount += 1

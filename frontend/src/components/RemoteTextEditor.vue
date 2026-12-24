@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { matchShortcut, shortcutHint } from '../shortcuts'
+import { matchShortcut } from '../shortcuts'
 import { computed, useTemplateRef, watch } from 'vue'
 import { FilePenLine } from 'lucide-vue-next'
 import { remotePath } from '../filePaths.ts'
@@ -81,11 +81,9 @@ watch(
         <button v-if="!connected" class="button primary" :disabled="!failure || saving" @click="focus(); emit('reconnect')">
           {{ t('重新连接') }}
         </button>
-        <AppTooltip v-else-if="source && !source.readOnly" :text="shortcutHint('save', t('保存'))" side="top">
-          <button class="button primary" :disabled="!canSave" @click="save">
-            {{ saving ? t('保存中…') : t('保存') }}
-          </button>
-        </AppTooltip>
+        <button v-else-if="source && !source.readOnly" class="button primary" :disabled="!canSave" @click="save">
+          {{ saving ? t('保存中…') : t('保存') }}
+        </button>
       </div>
     </div>
     <ConfirmDialog

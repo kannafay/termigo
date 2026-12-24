@@ -1,7 +1,8 @@
 <script setup lang="ts" generic="T extends string">
-import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, type Component } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watchEffect, type Component } from 'vue'
 import { TabsContent, TabsIndicator, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import ScrollArea from './ScrollArea.vue'
+import { dialogRailHeaderKey } from './dialogLayer'
 
 const props = defineProps<{
   label: string
@@ -26,6 +27,16 @@ const bar = useTemplateRef('bar')
 const panels = useTemplateRef('panels')
 
 const isRail = computed(() => props.variant === 'rail')
+const dialogRailHeader = inject(dialogRailHeaderKey, null)
+watchEffect(() => {
+  if (!dialogRailHeader || !isRail.value) return
+  if (compact.value) {
+    dialogRailHeader.value = null
+    return
+  }
+  const current = props.items.find((item) => item.value === active.value)
+  dialogRailHeader.value = current ? { label: current.label, icon: current.icon } : null
+})
 const orientation = computed<'vertical' | 'horizontal'>(() =>
   isRail.value && !compact.value ? 'vertical' : 'horizontal',
 )
@@ -50,6 +61,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
+  if (dialogRailHeader && isRail.value) dialogRailHeader.value = null
 })
 
 function focus() {
@@ -110,7 +122,7 @@ defineExpose({ focus, focusInvalid })
                 ? undefined
                 : padding ??
                   (isRail
-                    ? '20px 24px 24px'
+                    ? '10px 24px 24px'
                     : variant === 'form'
                       ? 'var(--field-gap) var(--scrollbar-space) var(--field-gap) 2px'
                       : undefined)
@@ -277,12 +289,13 @@ defineExpose({ focus, focusInvalid })
   flex-direction: row;
 }
 .rail-tabs .bar {
+  position: relative;
+  z-index: 1;
   flex: none;
-  width: 172px;
+  width: var(--dialog-rail-width, 172px);
   padding: 0;
   box-shadow: none;
-  background: color-mix(in srgb, var(--sidebar) 76%, transparent);
-  border-right: 1px solid var(--separator);
+  background: var(--sidebar);
   align-items: stretch;
 }
 .rail-tabs .tabs-list {
@@ -291,7 +304,7 @@ defineExpose({ focus, focusInvalid })
   align-items: stretch;
   gap: 3px;
   margin-right: 0;
-  padding: 12px 10px;
+  padding: 6px 10px 12px;
 }
 .rail-tabs .trigger {
   justify-content: flex-start;
@@ -315,6 +328,7 @@ defineExpose({ focus, focusInvalid })
 }
 .rail-tabs .viewport {
   margin-inline-end: 0;
+  contain: paint;
 }
 
 /* Compact narrow-container fallback for rail tabs */
@@ -323,8 +337,6 @@ defineExpose({ focus, focusInvalid })
 }
 .rail-tabs.rail-compact .bar {
   width: auto;
-  border-right: 0;
-  border-bottom: 1px solid var(--separator);
 }
 .rail-tabs.rail-compact .tabs-list {
   flex-direction: row;

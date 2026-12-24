@@ -120,3 +120,63 @@ func TestStartupCommandNormalization(t *testing.T) {
 		}
 	}
 }
+
+func TestReorderPreservesSecretsAndValidatesInput(t *testing.T) {
+	dir := t.TempDir()
+	book := New(dir)
+	if err := book.UnlockVault("master-pass", true); err != nil {
+		t.Fatal(err)
+	}
+	h1List, err := book.SaveCredential(
+		Host{Name: "Alpha", Address: "10.0.0.1", User: "root", Port: 22, Group: "Prod", Auth: AuthPassword},
+		CredentialEdit{Action: "store", Secret: "secret-password"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h2List, err := book.Save(Host{Name: "Beta", Address: "10.0.0.2", User: "root", Port: 22, Group: "Prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h3List, err := book.Save(Host{Name: "Gamma", Address: "10.0.0.3", User: "root", Port: 22, Group: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id1, id2, id3 := h1List[0].ID, h2List[1].ID, h3List[2].ID
+
+	reordered, err := book.Reorder([]HostOrder{
+		{ID: id3, Group: "Dev"},
+		{ID: id1, Group: " Dev "},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reordered) != 3 || reordered[0].ID != id3 || reordered[1].ID != id1 || reordered[2].ID != id2 {
+		t.Fatalf("unexpected order: %+v", reordered)
+	}
+	if reordered[0].Group != "Dev" || reordered[1].Group != "Dev" || reordered[2].Group != "Prod" {
+		t.Fatalf("unexpected groups: %+v", reordered)
+	}
+	if !reordered[1].HasSecret {
+		t.Fatal("secret flag lost after reorder")
+	}
+	secret, err := book.credential(reordered[1])
+	if err != nil || string(secret) != "secret-password" {
+		t.Fatalf("sealed password corrupted after reorder: %q %v", string(secret), err)
+	}
+
+	// Reject duplicate ID, unknown ID and invalid group without modifying stored file.
+	if _, err := book.Reorder([]HostOrder{{ID: id1, Group: "Dev"}, {ID: id1, Group: "Dev"}}); err == nil {
+		t.Fatal("accepted duplicate ID")
+	}
+	if _, err := book.Reorder([]HostOrder{{ID: "missing", Group: "Dev"}}); err != ErrNotFound {
+		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+	if _, err := book.Reorder([]HostOrder{{ID: id1, Group: "bad\nname"}}); err == nil {
+		t.Fatal("accepted control character in group")
+	}
+	reloaded, err := New(dir).List()
+	if err != nil || len(reloaded) != 3 || reloaded[0].ID != id3 || reloaded[1].ID != id1 || reloaded[2].ID != id2 {
+		t.Fatalf("order changed after failed validation: %+v %v", reloaded, err)
+	}
+}

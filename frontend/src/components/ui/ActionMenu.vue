@@ -74,7 +74,7 @@ function select(item: Action) {
       <slot :open="open" />
     </ContextMenuTrigger>
     <div v-else-if="standalone" ref="anchor" class="menu-anchor" aria-hidden="true" />
-    <AppTooltip v-else :text="tooltip ?? label" :disabled="open" :side="tooltipSide ?? 'right'">
+    <AppTooltip v-else :text="tooltip ?? ''" :disabled="!tooltip || open" :side="tooltipSide ?? 'right'">
       <DropdownMenuTrigger as-child @pointerdown="rememberTrigger" @keydown="rememberTrigger">
         <slot name="trigger" :open="open">
           <button ref="trigger" type="button" class="icon-btn" :aria-label="label">

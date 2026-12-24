@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n.ts'
-import { nextTick, useTemplateRef, watch, type Component } from 'vue'
+import { nextTick, provide, shallowRef, useTemplateRef, watch, type Component } from 'vue'
+import { System, Window } from '@wailsio/runtime'
 import { X } from 'lucide-vue-next'
 import {
   DialogClose,
@@ -12,9 +13,8 @@ import {
   DialogTitle,
   type PointerDownOutsideEvent,
 } from 'reka-ui'
-import AppTooltip from './AppTooltip.vue'
 import ScrollArea from './ScrollArea.vue'
-import { useDialogLayer } from './dialogLayer'
+import { dialogRailHeaderKey, useDialogLayer, type DialogRailHeader } from './dialogLayer'
 
 const props = defineProps<{
   open: boolean
@@ -30,6 +30,8 @@ const props = defineProps<{
 defineSlots<{ default?(): unknown; actions?(): unknown }>()
 const emit = defineEmits<{ close: [] }>()
 const body = useTemplateRef('body')
+const railHeader = shallowRef<DialogRailHeader | null>(null)
+provide(dialogRailHeaderKey, railHeader)
 const { depth, covered } = useDialogLayer(() => props.open)
 
 // Restore focus when the layer becomes inert, even if it reopens before unmount.
@@ -66,10 +68,14 @@ watch(
   { flush: 'post' },
 )
 
-// Using the window caption must not dismiss the active dialog or discard its draft.
-function preserveOnTitleBar(event: PointerDownOutsideEvent) {
+// Dragging the dimmed title bar or clicking window controls (- / □ / ×) must not dismiss the dialog.
+function preserveOnWindowChrome(event: PointerDownOutsideEvent) {
   const target = event.detail.originalEvent.target
-  if (target instanceof Element && target.closest('.titlebar')) event.preventDefault()
+  if (target instanceof Element && target.closest('.window-buttons, .veil-caption')) event.preventDefault()
+}
+
+function toggleWindowMaximise() {
+  if (System.IsDesktop()) void Window.ToggleMaximise()
 }
 
 function requestClose(open: boolean) {
@@ -80,7 +86,9 @@ function requestClose(open: boolean) {
 <template>
   <DialogRoot :open="open" @update:open="requestClose">
     <DialogPortal>
-      <DialogOverlay class="veil dialog-veil" :style="{ '--dialog-depth': depth }" />
+      <DialogOverlay class="veil dialog-veil" :style="{ '--dialog-depth': depth }">
+        <div class="veil-caption" @dblclick.left="toggleWindowMaximise" />
+      </DialogOverlay>
       <DialogContent
         class="dialog dialog-panel popup-surface"
         :class="{ wide, flush, covered }"
@@ -91,19 +99,21 @@ function requestClose(open: boolean) {
         v-bind="description ? {} : { 'aria-describedby': undefined }"
         :aria-busy="busy"
         :inert="!open"
-        @pointer-down-outside="preserveOnTitleBar"
+        @pointer-down-outside="preserveOnWindowChrome"
         @open-auto-focus.prevent="focusInitial"
       >
-        <div class="heading">
+        <div class="heading" :class="{ 'rail-head': flush && !!railHeader }">
           <DialogTitle class="title">
             <component :is="icon" v-if="icon" :size="17" aria-hidden="true" />
             {{ title }}
           </DialogTitle>
-          <AppTooltip :text="t('关闭 (Esc)')" side="top">
-            <DialogClose class="icon-btn" :disabled="busy" :aria-label="t('关闭')">
-              <X />
-            </DialogClose>
-          </AppTooltip>
+          <span v-if="flush && railHeader" class="rail-heading">
+            <component :is="railHeader.icon" v-if="railHeader.icon" :size="16" aria-hidden="true" />
+            <span class="truncate">{{ railHeader.label }}</span>
+          </span>
+          <DialogClose class="icon-btn" :disabled="busy" :aria-label="t('关闭')">
+            <X />
+          </DialogClose>
         </div>
         <div v-if="flush" ref="body" class="dialog-flush">
           <slot />
@@ -136,27 +146,40 @@ function requestClose(open: boolean) {
 <style scoped>
 .veil {
   position: fixed;
-  inset: var(--titlebar-height) 0 0;
+  inset: 0;
   background: var(--overlay);
+  pointer-events: auto;
   z-index: calc(20 + var(--dialog-depth, 0) * 10);
+}
+.veil-caption {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--titlebar-height);
+  --wails-draggable: drag;
+}
+.veil[data-state='closed'] .veil-caption {
+  pointer-events: none;
+  --wails-draggable: no-drag;
 }
 .dialog {
   position: fixed;
   z-index: calc(21 + var(--dialog-depth, 0) * 10);
-  top: 50%;
-  left: 50%;
-  /* Keep normal dialogs centered. Only shift down if the title bar would be covered. */
-  translate: -50% max(-50%, calc(var(--titlebar-height) - 47vh));
+  /* Center with layout rather than translate(-50%) to avoid fractional-pixel border shimmer at 125% DPI. */
+  inset: 0;
+  margin: auto;
+  height: fit-content;
   width: min(var(--dialog-width, 480px), 94vw);
-  max-height: calc(92vh - var(--titlebar-height));
+  max-height: calc(100vh - 2 * var(--titlebar-height));
   display: flex;
   flex-direction: column;
   overflow: clip;
   outline: none;
   border-radius: 14px;
   background: var(--panel);
+  backdrop-filter: none;
   box-shadow: var(--dialog-shadow);
   --dialog-inset: 24px;
+  --dialog-rail-width: 172px;
   --field-gap: 16px;
   --label-gap: 6px;
 }
@@ -186,23 +209,45 @@ function requestClose(open: boolean) {
 .dialog.flush .dialog-actions {
   margin: 0;
   padding: 14px var(--dialog-inset);
-  background: color-mix(in srgb, var(--sidebar) 46%, transparent);
+  background: var(--sidebar);
+  border-top: 0;
 }
 .heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-inline: var(--dialog-inset);
-  padding-block: 18px 14px;
-  border-bottom: 1px solid var(--separator);
+  padding: 14px var(--dialog-inset);
+  background: var(--sidebar);
 }
-.dialog.flush .heading {
-  margin-inline: 0;
-  padding-inline: var(--dialog-inset);
+.heading.rail-head {
+  justify-content: flex-start;
+  padding: 14px 16px 10px 0;
+  background: linear-gradient(
+    to right,
+    var(--sidebar) var(--dialog-rail-width),
+    var(--panel) var(--dialog-rail-width)
+  );
 }
-.dialog:has(:deep(.form-tabs)) .heading {
-  padding-bottom: 0;
-  border-bottom: 0;
+.heading.rail-head .title {
+  width: var(--dialog-rail-width);
+  flex: none;
+  padding-inline: 22px 12px;
+}
+.rail-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding-inline: 24px 12px;
+  text-align: left;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--strong);
+  line-height: 1.3;
+}
+.rail-heading :deep(svg) {
+  color: var(--label);
 }
 .title {
   display: flex;

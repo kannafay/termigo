@@ -1,16 +1,24 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, shallowRef, watch } from 'vue'
+import { computed, shallowRef, useId, watch } from 'vue'
 import { Highlighter, Minus, Plus, RotateCcw, Type } from 'lucide-vue-next'
 import { activeTheme } from '../appearance'
 import { ansiKeys } from '../terminal/palette'
-import { maxSize, minSize, parseFont, terminalColors, terminalFont, useTerminalPreferences } from '../terminal/preferences'
+import {
+  commitFontSize,
+  inspectFontSize,
+  maxSize,
+  minSize,
+  parseFont,
+  terminalColors,
+  terminalFont,
+  useTerminalPreferences,
+} from '../terminal/preferences'
 import { highlightRules, highlightsEnabled } from '../terminal/highlights'
 import { defaultLocalShell, localShellError, localShells, setDefaultLocalShell } from '../terminal/shells'
 import { shellIcon } from './shellIcon'
 import AppCombobox from './ui/AppCombobox.vue'
 import AppSelect from './ui/AppSelect.vue'
-import AppTooltip from './ui/AppTooltip.vue'
 import ColorSwatch from './ui/ColorSwatch.vue'
 import HighlightRules from './HighlightRules.vue'
 
@@ -34,9 +42,17 @@ const selectedShell = computed({
 const base = computed(() => [
   ['foreground', t('文字')], ['background', t('背景')], ['cursor', t('光标')], ['selectionBackground', t('选区')],
 ] as const)
-const ansi = computed(() => {
+const ansiRows = computed(() => {
   const labels = [t('黑'), t('红'), t('绿'), t('黄'), t('蓝'), t('紫'), t('青'), t('白')]
-  return ansiKeys.map((name, i) => ({ name, label: t('{0}{1}色', i >= 8 ? t('亮') : '', labels[i % 8]) }))
+  const mapRow = (offset: number) =>
+    ansiKeys.slice(offset, offset + 8).map((name, i) => ({
+      name,
+      label: t('{0}{1}色', offset >= 8 ? t('亮') : '', labels[i]),
+    }))
+  return [
+    { key: 'normal', label: t('标准'), items: mapRow(0) },
+    { key: 'bright', label: t('高亮'), items: mapRow(8) },
+  ] as const
 })
 const font = shallowRef(family.value)
 const candidates = [
@@ -55,10 +71,65 @@ function available(name: string) {
 }
 const fonts = candidates.filter(available)
 const missing = computed(() => font.value.trim() && (!parseFont(font.value) || !available(parseFont(font.value))))
+const sizeId = useId()
+const sizeErrorId = useId()
+const sizeText = shallowRef(String(size.value))
+const sizeError = shallowRef('')
+const editingSize = shallowRef(false)
 watch(font, (value) => (family.value = value))
 watch(family, (value) => {
   if (value !== parseFont(font.value)) font.value = value
 })
+watch(size, (value) => {
+  if (!editingSize.value) {
+    sizeText.value = String(value)
+    sizeError.value = ''
+  }
+})
+function onSizeInput(event: Event) {
+  const raw = (event.target as HTMLInputElement).value
+  sizeText.value = raw
+  const check = inspectFontSize(raw)
+  if (check.state === 'valid') {
+    size.value = check.value
+    sizeError.value = ''
+  } else if (check.state === 'empty') {
+    sizeError.value = ''
+  } else if (check.state === 'range') {
+    sizeError.value = check.partial ? '' : t('字号范围为 {0}–{1}', minSize, maxSize)
+  } else {
+    sizeError.value = t('请输入 {0}–{1} 的整数', minSize, maxSize)
+  }
+}
+function commitSize() {
+  const next = commitFontSize(sizeText.value, size.value)
+  size.value = next
+  sizeText.value = String(next)
+  sizeError.value = ''
+}
+function stepSize(delta: number) {
+  const next = Math.min(maxSize, Math.max(minSize, size.value + delta))
+  size.value = next
+  sizeText.value = String(next)
+  sizeError.value = ''
+}
+function onSizeKeydown(event: KeyboardEvent) {
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    commitSize()
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    sizeText.value = String(size.value)
+    sizeError.value = ''
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    stepSize(1)
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    stepSize(-1)
+  }
+}
 const preview = computed(() => ({
   ...terminalFont.value,
   fontSize: terminalFont.value.fontSize + 'px',
@@ -69,113 +140,220 @@ const preview = computed(() => ({
 
 <template>
   <div class="terminal-settings">
-    <div class="pref-card">
-      <div class="preview" :style="preview" :aria-label="t('终端预览')">
-        <div><span :style="{ color: terminalColors.green }">termigo</span> <span :style="{ color: terminalColors.blue }">~/project</span> $ git status</div>
-        <div><span :style="{ color: terminalColors.yellow }"> M </span><span :style="{ backgroundColor: terminalColors.selectionBackground }">src/main.ts</span></div>
-        <div>$ <span class="cursor" :style="{ backgroundColor: terminalColors.cursor }"></span></div>
-      </div>
-      <div class="typography form">
-        <AppCombobox
-          v-model="font"
-          :label="t('终端字体')"
-          :placeholder="t('默认等宽字体')"
-          :empty-label="t('默认等宽字体')"
-          :custom-label="t('使用')"
-          :items="fonts"
-          :maxlength="80"
-          :icon="Type"
-        />
-        <div class="field">
-          {{ t('终端字号') }}
-          <div class="stepper">
-            <AppTooltip :text="t('减小字号')">
-              <button class="icon-btn" :aria-label="t('减小字号')" :disabled="size <= minSize" @click="size--">
+    <section class="pref-section">
+      <h3>{{ t('字体与预览') }}</h3>
+      <div class="section-stack">
+        <div class="preview" :style="preview" :aria-label="t('终端预览')">
+          <div><span :style="{ color: terminalColors.green }">termigo</span> <span :style="{ color: terminalColors.blue }">~/project</span> $ git status</div>
+          <div><span :style="{ color: terminalColors.yellow }"> M </span><span :style="{ backgroundColor: terminalColors.selectionBackground }">src/main.ts</span></div>
+          <div>$ <span class="cursor" :style="{ backgroundColor: terminalColors.cursor }"></span></div>
+        </div>
+        <div class="typography form">
+          <AppCombobox
+            v-model="font"
+            :label="t('终端字体')"
+            :placeholder="t('默认等宽字体')"
+            :empty-label="t('默认等宽字体')"
+            :custom-label="t('使用')"
+            :items="fonts"
+            :maxlength="80"
+            :icon="Type"
+          />
+          <div class="field">
+            <label :for="sizeId">{{ t('终端字号') }}</label>
+            <div class="stepper" :data-invalid="!!sizeError || undefined">
+              <button
+                type="button"
+                class="icon-btn"
+                :aria-label="t('减小字号')"
+                :disabled="size <= minSize"
+                @mousedown.prevent
+                @click="stepSize(-1)"
+              >
                 <Minus />
               </button>
-            </AppTooltip>
-            <output>{{ size }}</output>
-            <AppTooltip :text="t('增大字号')">
-              <button class="icon-btn" :aria-label="t('增大字号')" :disabled="size >= maxSize" @click="size++">
+              <input
+                :id="sizeId"
+                class="size-input"
+                type="text"
+                inputmode="numeric"
+                role="spinbutton"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="3"
+                :value="sizeText"
+                :aria-valuenow="size"
+                :aria-valuemin="minSize"
+                :aria-valuemax="maxSize"
+                :aria-invalid="!!sizeError"
+                :aria-describedby="sizeError ? sizeErrorId : undefined"
+                @focus="editingSize = true"
+                @blur=";(editingSize = false), commitSize()"
+                @input="onSizeInput"
+                @keydown="onSizeKeydown"
+              />
+              <button
+                type="button"
+                class="icon-btn"
+                :aria-label="t('增大字号')"
+                :disabled="size >= maxSize"
+                @mousedown.prevent
+                @click="stepSize(1)"
+              >
                 <Plus />
               </button>
-            </AppTooltip>
+            </div>
           </div>
         </div>
+        <p v-if="sizeError" :id="sizeErrorId" class="warning" role="alert">{{ sizeError }}</p>
+        <p v-if="missing" class="warning" role="status">{{ t('字体不可用，已回退到默认等宽字体') }}</p>
       </div>
-      <p v-if="missing" class="warning" role="status">{{ t('字体不可用，已回退到默认等宽字体') }}</p>
-      <div v-if="shellOptions.length > 1" class="form">
-        <AppSelect
-          v-model="selectedShell"
-          :label="t('默认本地终端')"
-          :items="shellOptions"
-        />
-      </div>
-    </div>
-    <div class="highlight-card">
-      <div class="highlight-row">
-        <span class="highlight-label">
-          {{ t('关键词高亮') }}
-          <small class="highlight-meta">
-            {{ highlightsEnabled ? t('已启用 · {0} 条', enabledHighlightCount) : t('已关闭') }}
-          </small>
-        </span>
-        <button type="button" class="button compact-btn" @click="highlightOpen = true">
-          <Highlighter :size="14" aria-hidden="true" />
-          {{ t('管理规则') }}
-        </button>
-      </div>
-    </div>
-    <div class="pref-card colors">
-      <div class="heading">
-        {{ activeTheme === 'dark' ? t('深色方案') : t('浅色方案') }}
-        <button class="text-action" :disabled="!customized" @click="resetColors">
-          <RotateCcw :size="14" />{{ t('恢复默认配色') }}
-        </button>
-      </div>
-      <div class="basic">
-        <div v-for="[key, label] in base" :key="key" class="color">
-          <ColorSwatch :color="terminalColors[key].slice(0, 7)" :label="label" @change="setColor(key, $event)" />
-          {{ label }}
+    </section>
+
+    <section class="pref-section">
+      <h3>{{ t('终端选项') }}</h3>
+      <div class="section-rows">
+        <div v-if="shellOptions.length > 1" class="pref-row">
+          <span class="row-label">{{ t('默认本地终端') }}</span>
+          <AppSelect
+            v-model="selectedShell"
+            class="shell-select"
+            :label="t('默认本地终端')"
+            :items="shellOptions"
+            hide-label
+            compact
+          />
+        </div>
+        <div class="pref-row">
+          <span class="row-label">
+            {{ t('关键词高亮') }}
+            <small class="row-meta">
+              {{ highlightsEnabled ? t('已启用 · {0} 条', enabledHighlightCount) : t('已关闭') }}
+            </small>
+          </span>
+          <button type="button" class="button compact-btn" @click="highlightOpen = true">
+            <Highlighter :size="14" aria-hidden="true" />
+            {{ t('管理规则') }}
+          </button>
         </div>
       </div>
-      <div class="ansi" role="group" :aria-label="t('ANSI 颜色')">
-        <ColorSwatch
-          v-for="{ name, label } in ansi"
-          :key="name"
-          :color="terminalColors[name]"
-          :label="'ANSI ' + label"
-          @change="setColor(name, $event)"
-        />
+    </section>
+
+    <section class="pref-section">
+      <div class="section-head">
+        <h3>{{ activeTheme === 'dark' ? t('深色方案') : t('浅色方案') }}</h3>
+        <button type="button" class="text-action reset-colors" :disabled="!customized" @click="resetColors">
+          <RotateCcw :size="13" aria-hidden="true" />{{ t('恢复默认配色') }}
+        </button>
       </div>
-    </div>
+      <div class="colors-body">
+        <div class="base-grid">
+          <ColorSwatch
+            v-for="[key, label] in base"
+            :key="key"
+            variant="chip"
+            :color="terminalColors[key].slice(0, 7)"
+            :label="label"
+            @change="setColor(key, $event)"
+          />
+        </div>
+        <div class="ansi-grid" role="group" :aria-label="t('ANSI 颜色')">
+          <template v-for="row in ansiRows" :key="row.key">
+            <span class="ansi-label">{{ row.label }}</span>
+            <div class="ansi-strip">
+              <ColorSwatch
+                v-for="{ name, label } in row.items"
+                :key="name"
+                :color="terminalColors[name]"
+                :label="'ANSI ' + label"
+                @change="setColor(name, $event)"
+              />
+            </div>
+          </template>
+        </div>
+      </div>
+    </section>
+
     <p v-if="error || localShellError" class="warning" role="alert">{{ error || localShellError }}</p>
   </div>
   <HighlightRules :open="highlightOpen" @close="highlightOpen = false" />
 </template>
 
 <style scoped>
-.terminal-settings,
-.colors {
+.terminal-settings {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  gap: 24px;
 }
-.pref-card {
+.pref-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pref-section h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--strong);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.pref-section h3::before {
+  content: '';
+  width: 3px;
+  height: 12px;
+  border-radius: 99px;
+  background: var(--accent);
+  flex: none;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.section-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
-  padding: 16px;
-  border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  padding-top: 10px;
+}
+.section-rows {
+  display: grid;
+  gap: 2px;
+  padding-top: 6px;
+}
+.pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding-block: 6px;
+}
+.row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.row-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+.shell-select {
+  width: auto;
+  min-width: 180px;
+  max-width: 100%;
+  flex: none;
 }
 .preview {
   display: grid;
   align-content: center;
-  height: 110px;
+  height: 104px;
   padding: 0 16px;
-  border-radius: var(--control-radius);
+  border-radius: 9px;
   border: 1px solid var(--separator);
   line-height: 1.25;
   overflow: hidden;
@@ -193,13 +371,10 @@ const preview = computed(() => ({
   grid-template-columns: minmax(0, 1fr) 112px;
   gap: 12px;
 }
-.stepper,
-.heading {
+.stepper {
   display: flex;
   justify-content: space-between;
   align-items: center;
-}
-.stepper {
   padding-inline: 3px;
   height: var(--control-height);
   font-size: 14px;
@@ -209,68 +384,98 @@ const preview = computed(() => ({
   border-radius: var(--control-radius);
   font-variant-numeric: tabular-nums;
 }
-.colors {
-  gap: 12px;
+.stepper:hover:not(:focus-within):not([data-invalid='true']) {
+  border-color: color-mix(in srgb, var(--input-border) 70%, var(--muted));
 }
-.heading {
-  font-weight: 600;
+.stepper:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
 }
-.heading button {
-  height: 28px;
-  font-size: 13px;
+.stepper[data-invalid='true'] {
+  border-color: var(--error);
+}
+.stepper[data-invalid='true']:focus-within {
+  box-shadow: 0 0 0 1px var(--error);
+}
+.stepper .size-input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  text-align: center;
+  color: var(--ink);
+  font: 14px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.stepper .size-input:focus {
+  outline: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stepper {
+    transition:
+      border-color 90ms var(--focus-ease),
+      box-shadow 120ms var(--focus-ease);
+  }
+}
+.reset-colors {
+  height: 24px;
+  margin-block: -4px;
+  padding-inline: 6px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--muted);
-  gap: 6px;
+  gap: 5px;
   border-radius: 6px;
 }
-.heading button:enabled:hover {
+.reset-colors:enabled:hover {
   color: var(--accent);
+  background: var(--hover);
 }
-.basic,
-.ansi {
+.colors-body {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 9px;
-}
-.color {
-  display: grid;
-  grid-template-columns: 26px 1fr;
-  gap: 9px;
-  align-items: center;
-  font-size: 13px;
-  color: var(--label);
-}
-.ansi {
-  grid-template-columns: repeat(8, 1fr);
-  padding: 4px 0;
-}
-.highlight-card {
-  border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
-  padding: 8px 14px;
-}
-.highlight-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  min-height: 36px;
+  padding-top: 12px;
 }
-.highlight-label {
-  display: inline-flex;
-  align-items: center;
+.base-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
-  font-size: 13.5px;
-  color: var(--ink);
 }
-.highlight-meta {
+.ansi-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+}
+.ansi-label {
   font-size: 12px;
   color: var(--muted);
+  white-space: nowrap;
+}
+.ansi-strip {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--segment-track);
+  border: 1px solid var(--separator);
+}
+@media (max-width: 560px) {
+  .base-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .compact-btn {
   height: 32px;
   padding-inline: 12px;
+  gap: 6px;
   font-size: 13px;
 }
 </style>

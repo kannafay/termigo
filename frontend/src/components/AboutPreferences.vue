@@ -26,8 +26,9 @@ const status = computed(() => {
 </script>
 
 <template>
-  <section class="about">
-    <div class="card">
+  <div class="about">
+    <section class="pref-section">
+      <h2>{{ t('版本与更新') }}</h2>
       <div class="row">
         <div>
           <h3>Termigo {{ version === 'dev' ? t('开发版') : 'v' + version }}</h3>
@@ -55,8 +56,10 @@ const status = computed(() => {
         <span class="label">{{ t('自动下载更新') }}</span>
         <AppSwitch v-model="background" :aria-label="t('自动下载更新')" :disabled="version === 'dev' || !automatic" />
       </div>
-    </div>
-    <div class="card">
+    </section>
+
+    <section class="pref-section">
+      <h2>{{ t('诊断') }}</h2>
       <div class="row">
         <div>
           <h3>{{ t('崩溃日志') }}</h3>
@@ -66,33 +69,47 @@ const status = computed(() => {
           <FileWarning :size="15" />{{ t('查看日志') }}
         </button>
       </div>
-    </div>
+    </section>
+
     <CrashLogs :open="logs" @close="logs = false" />
-  </section>
+  </div>
 </template>
 
 <style scoped>
 .about {
   display: grid;
   align-content: start;
-  gap: 14px;
+  gap: 24px;
 }
-.card {
-  border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
-  overflow: hidden;
+.pref-section {
+  display: grid;
+  gap: 2px;
+}
+.pref-section h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--strong);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-bottom: 6px;
+}
+.pref-section h2::before {
+  content: '';
+  width: 3px;
+  height: 12px;
+  border-radius: 99px;
+  background: var(--accent);
+  flex: none;
 }
 .row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--field-gap);
-  min-height: 50px;
-  padding: 10px 16px;
-}
-.row + .row {
-  border-top: 1px solid var(--separator);
+  min-height: 44px;
+  padding-block: 8px;
 }
 h3 {
   font-size: 13.5px;
@@ -109,11 +126,12 @@ h3 {
   font-size: 12.5px;
 }
 .failure-note {
-  padding: 0 16px 10px;
+  padding-bottom: 6px;
 }
 .compact-btn {
   height: 32px;
   padding-inline: 12px;
+  gap: 6px;
   font-size: 13px;
 }
 </style>

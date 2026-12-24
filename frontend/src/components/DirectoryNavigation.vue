@@ -127,16 +127,14 @@ defineExpose({ navigateByKey })
       @blur="projectRoot && address === current?.path && (editingPath = false)"
       @keydown.esc.prevent="reset"
     />
-    <AppTooltip v-if="address && address !== current?.path" :text="t('前往目录')">
-      <button class="icon-btn" type="submit" :aria-label="t('前往{0}目录', label)"><ArrowRight /></button>
-    </AppTooltip>
+    <button v-if="address && address !== current?.path" class="icon-btn" type="submit" :aria-label="t('前往{0}目录', label)">
+      <ArrowRight />
+    </button>
   </form>
   <div v-if="error && !offline" class="failure" role="alert">
     <p class="warning">{{ error }}</p>
     <button class="link" @click="emit('retry')">{{ t('重试') }}</button>
-    <AppTooltip v-if="current" :text="t('收起提示')">
-      <button class="icon-btn" :aria-label="t('收起提示')" @click="reset"><X /></button>
-    </AppTooltip>
+    <button v-if="current" class="icon-btn" :aria-label="t('收起提示')" @click="reset"><X /></button>
   </div>
 </template>
 

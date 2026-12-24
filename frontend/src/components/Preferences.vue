@@ -47,6 +47,6 @@ const page = shallowRef<Page>(props.updates.offered.value ? 'about' : 'general')
   height: clamp(320px, calc(86vh - var(--titlebar-height) - 62px), 540px);
 }
 .pref-shortcuts {
-  padding: 4px 20px 12px 24px;
+  padding: 6px 20px 12px 22px;
 }
 </style>

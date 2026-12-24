@@ -8,6 +8,7 @@ import {
   FolderOpen,
   FoldHorizontal,
   ListX,
+  Pencil,
   Rows2,
   X,
 } from 'lucide-vue-next'
@@ -55,6 +56,7 @@ export function useTabActions(
   duplicate: (key: number) => void,
   files: (host: Host) => void,
   project: (host: Host) => void,
+  rename?: (key: number) => void,
 ) {
   const confirming = shallowRef(false)
   const request = shallowRef({ title: '', description: '', keys: [] as number[] })
@@ -105,6 +107,9 @@ export function useTabActions(
 
     return [
       { label: t('复制会话'), icon: CopyPlus, run: () => duplicate(key) },
+      ...(rename && tab.kind === 'terminal' && !host
+        ? [{ label: t('重命名'), icon: Pencil, run: () => rename(key) }]
+        : []),
       ...(host && tab.kind !== 'sftp'
         ? [{ label: t('打开 SFTP'), icon: FolderOpen, run: () => files(host) }]
         : []),

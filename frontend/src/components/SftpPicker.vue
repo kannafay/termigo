@@ -5,7 +5,6 @@ import { ArrowRight, Server, ServerOff } from 'lucide-vue-next'
 import { formatTarget, parseTarget } from '../composables/useHosts'
 import type { Host } from '../desktop'
 import { message, rawMessage } from '../errors'
-import AppTooltip from './ui/AppTooltip.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
 const { hosts } = defineProps<{ hosts: Host[] }>()
@@ -45,11 +44,9 @@ function connect() {
         :aria-invalid="!!error"
         @input="error = ''"
       />
-      <AppTooltip :text="t('连接 SFTP')">
-        <button class="icon-btn" type="submit" :aria-label="t('连接 SFTP')" :disabled="!target.trim()">
-          <ArrowRight />
-        </button>
-      </AppTooltip>
+      <button class="icon-btn" type="submit" :aria-label="t('连接 SFTP')" :disabled="!target.trim()">
+        <ArrowRight />
+      </button>
     </form>
     <p v-if="error" class="warning" role="alert">{{ message(error) }}</p>
     <ScrollArea fade padding="4px 12px">

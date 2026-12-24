@@ -29,31 +29,31 @@
   --scrollbar-space: 12px;
   --scrollbar-edge: 2px;
   --control-radius: 8px;
-  --bar: #252731;
-  --sidebar: #1f212b;
-  --panel: #242631;
-  --canvas: #181a22;
-  --ink: #ecedf5;
+  --bar: #222226;
+  --sidebar: #1d1d20;
+  --panel: #242428;
+  --canvas: #171719;
+  --ink: #efeff3;
   --accent: #b79aff;
   --accent-hover: #c9b9ff;
   --accent-fill: #7656e4;
   --accent-fill-hover: #8668ef;
   --accent-ink: #ffffff;
   --accent-soft: #b79aff1a;
-  --muted: #a3a6b8;
-  --label: #c3c5d8;
-  --placeholder: #9fa1b3;
+  --muted: #a1a2ad;
+  --label: #c8c9d2;
+  --placeholder: #90919c;
   --hover: #ffffff0d;
-  --highlight: #383b4b;
-  --border: #3d414f;
-  --input: #191b24;
-  --field-surface: color-mix(in srgb, var(--input) 78%, transparent);
-  --input-border: #414452;
-  --search: #2b2d39;
-  --search-border: #323543;
-  --quick: #262832;
-  --button: #373a48;
-  --button-hover: #444858;
+  --highlight: #373740;
+  --border: #3a3a42;
+  --input: #19191c;
+  --field-surface: color-mix(in srgb, var(--input) 82%, transparent);
+  --input-border: #3f3f48;
+  --search: #27272c;
+  --search-border: #333339;
+  --quick: #222226;
+  --button: #323238;
+  --button-hover: #3e3e46;
   --error: #ff98aa;
   --danger: #bf4056;
   --danger-soft: color-mix(in srgb, var(--danger) 26%, transparent);
@@ -66,28 +66,28 @@
   --code-type: #82d4ef;
   --code-string: #99d6b4;
   --code-number: #ffbe92;
-  --overlay: #04050b7a;
+  --overlay: #06060a80;
   --popup-tint-opacity: 88%;
-  --separator: #ffffff18;
-  --menu-shadow: 0 4px 14px -2px #07081088, 0 1px 3px #07081048;
-  --dialog-shadow: 0 24px 60px -12px #04050cb8, 0 8px 22px -6px #04050c7a, inset 0 1px 0 #ffffff12;
+  --separator: #ffffff16;
+  --menu-shadow: 0 4px 12px #00000038;
+  --dialog-shadow: 0 10px 28px #00000048;
   --surface-card: #ffffff06;
-  --segment-track: #151720;
+  --segment-track: #18181b;
   --menu-hover: #ffffff14;
-  --key-ink: #a8acbe;
-  --key-border: #424552;
-  --key-surface: #ffffff05;
-  --action-ink: #d1d0e1;
-  --action-icon: #aaaabd;
+  --key-ink: #a8a9b4;
+  --key-border: #42424c;
+  --key-surface: #ffffff06;
+  --action-ink: #d5d5de;
+  --action-icon: #a6a7b1;
   --strong: #ffffff;
-  --tab-ink: #f5f5fb;
-  --tab-tint: #ffffff07;
-  --window-control: #c3c5d1;
-  --control-hover: #ffffff12;
-  --slider-shadow: inset 0 1px 0 #ffffff16, 0 1px 3px #05060d66;
-  --slider: #353849;
-  --art-shadow: #0b091743;
-  --quick-shadow: 0 7px 20px #08091226, inset 0 1px #ffffff04;
+  --tab-ink: #f6f6fa;
+  --tab-tint: #ffffff08;
+  --window-control: #c4c5ce;
+  --control-hover: #ffffff14;
+  --slider-shadow: none;
+  --slider: #36363f;
+  --art-shadow: transparent;
+  --quick-shadow: none;
   --focus-ring: 0 0 0 1px var(--accent);
   --ease: cubic-bezier(0.66, 0, 0.34, 1);
   --settle: cubic-bezier(0.22, 0.82, 0.32, 1.18);
@@ -111,63 +111,63 @@
 }
 :root[data-theme='light'] {
   color-scheme: light;
-  --bar: #e8eaf2;
-  --sidebar: #f2f3f9;
-  --panel: #fafbff;
-  --canvas: #fcfcff;
-  --ink: #202234;
+  --bar: #ebebf0;
+  --sidebar: #f4f4f6;
+  --panel: #ffffff;
+  --canvas: #ffffff;
+  --ink: #18181b;
   --accent: #6841c5;
   --accent-hover: #5630af;
   --accent-fill: var(--accent);
   --accent-fill-hover: var(--accent-hover);
   --accent-ink: #ffffff;
-  --accent-soft: #7041d315;
-  --muted: #5e637a;
-  --label: #474c63;
-  --placeholder: #6a7086;
-  --hover: #3630500e;
-  --highlight: #e3e5f1;
-  --border: #cbd0df;
+  --accent-soft: #6841c514;
+  --muted: #71717a;
+  --label: #3f3f46;
+  --placeholder: #8e8e98;
+  --hover: #18181b0b;
+  --highlight: #e7e7ec;
+  --border: #dcdce3;
   --input: #ffffff;
-  --input-border: #bec4d7;
-  --search: #fafbff;
-  --search-border: #d7dae7;
+  --input-border: #d4d4dc;
+  --search: #ffffff;
+  --search-border: #e2e2e7;
   --quick: #ffffff;
-  --button: #e6e8f1;
-  --button-hover: #daddeb;
+  --button: #eeeef2;
+  --button-hover: #e3e3e9;
   --error: #b22242;
   --danger: #bf304b;
   --danger-soft: #bf304b18;
   --danger-hover: #a91d38;
   --favorite: #f59e0b;
-  --favorite-outline: color-mix(in srgb, var(--favorite) 70%, var(--ink));
+  --favorite-outline: var(--favorite);
   --broadcast: #c97a00;
   --broadcast-soft: #c97a0018;
   --debug-paused: #a56500;
   --code-type: #12658b;
   --code-string: #12734f;
   --code-number: #aa4517;
-  --overlay: #1e203945;
-  --separator: #302b4c1d;
-  --menu-shadow: 0 6px 20px -3px #28224826, 0 1px 4px #2822480d;
-  --dialog-shadow: 0 24px 56px -12px #1c193636, 0 6px 18px -4px #1c19361a, inset 0 1px 0 #ffffffcc;
-  --surface-card: #302b4c06;
-  --segment-track: #eaecf4;
-  --menu-hover: #44306812;
-  --key-ink: #5d627a;
-  --key-border: #cdd1e0;
-  --key-surface: #382c6b06;
-  --action-ink: #42465e;
-  --action-icon: #636882;
-  --strong: #17192b;
-  --tab-ink: #232538;
-  --tab-tint: #30245409;
-  --window-control: #575d75;
-  --control-hover: #382e600f;
-  --slider-shadow: 0 1px 3px #1c19361c, 0 0 0 1px #1c19360c;
+  --overlay: #09090b38;
+  --separator: #18181b14;
+  --menu-shadow: 0 4px 14px #09090b14;
+  --dialog-shadow: 0 12px 32px #09090b18;
+  --surface-card: #18181b05;
+  --segment-track: #eeeef1;
+  --menu-hover: #18181b0e;
+  --key-ink: #71717a;
+  --key-border: #dcdce3;
+  --key-surface: #18181b05;
+  --action-ink: #27272a;
+  --action-icon: #71717a;
+  --strong: #09090b;
+  --tab-ink: #18181b;
+  --tab-tint: #18181b09;
+  --window-control: #52525b;
+  --control-hover: #18181b11;
+  --slider-shadow: none;
   --slider: #ffffff;
-  --art-shadow: #43228a21;
-  --quick-shadow: 0 6px 20px #402b8012, 0 1px 2px #35235a08;
+  --art-shadow: transparent;
+  --quick-shadow: none;
 }
 :root.tray {
   background: transparent;
@@ -178,6 +178,13 @@ body,
   height: 100%;
   margin: 0;
   overflow: hidden;
+}
+/* Wails sets frameless window-resize cursors on body. Keep edge scrollbars and buttons from hiding them. */
+body[style*='ew-resize'] *,
+body[style*='ns-resize'] *,
+body[style*='nwse-resize'] *,
+body[style*='nesw-resize'] * {
+  cursor: inherit !important;
 }
 #app {
   display: flex;
@@ -414,14 +421,6 @@ kbd {
   background: var(--panel);
   box-shadow: var(--menu-shadow);
   border-radius: 10px;
-}
-@supports (backdrop-filter: blur(1px)) {
-  @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
-    .popup-surface:not(.standalone) {
-      background: color-mix(in srgb, var(--search) var(--popup-tint-opacity), transparent);
-      backdrop-filter: blur(10px) saturate(120%);
-    }
-  }
 }
 /* Portalled menus and dialogs can cover the native title bar. */
 .popup,

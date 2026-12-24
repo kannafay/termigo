@@ -12,6 +12,7 @@ import {
   ChevronDown,
   CircleCheck,
   CloudDownload,
+  FileDiff,
   GitBranch,
   GitBranchPlus,
   GitCommitHorizontal,
@@ -239,6 +240,7 @@ async function submitNewBranch() {
               :aria-selected="tab === 'changes'"
               @click="openTab('changes')"
             >
+              <FileDiff :size="13" aria-hidden="true" />
               {{ t('更改') }}
             </button>
             <button
@@ -289,11 +291,9 @@ async function submitNewBranch() {
               </button>
             </AppTooltip>
           </template>
-          <AppTooltip :text="t('刷新 Git 状态')">
-            <button type="button" class="icon-btn" :aria-label="t('刷新 Git 状态')" :disabled="busy" @click="reload">
-              <RefreshCw :class="{ 'loading-spin-slow': loading }" />
-            </button>
-          </AppTooltip>
+          <button type="button" class="icon-btn" :aria-label="t('刷新 Git 状态')" :disabled="busy" @click="reload">
+            <RefreshCw :class="{ 'loading-spin-slow': loading }" />
+          </button>
         </div>
       </div>
 

@@ -1,12 +1,18 @@
-import { computed, inject, provide, shallowRef, watch, type ComputedRef, type InjectionKey, type Ref } from 'vue'
+import { computed, inject, provide, shallowRef, watch, type Component, type ComputedRef, type InjectionKey, type Ref } from 'vue'
 
 interface LayerContext {
   id: symbol
   depth: Ref<number>
 }
 
+export interface DialogRailHeader {
+  label: string
+  icon?: Component
+}
+
 // A portalled tooltip or menu belongs to its trigger's dialog layer, not to the document body.
 const layer: InjectionKey<LayerContext> = Symbol()
+export const dialogRailHeaderKey: InjectionKey<Ref<DialogRailHeader | null>> = Symbol()
 const stack = shallowRef<symbol[]>([])
 
 export function useDialogLayer(open: () => boolean) {

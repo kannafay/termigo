@@ -5,7 +5,6 @@ import { Clipboard } from '@wailsio/runtime'
 import { Crashes, message, type CrashEntry } from '../desktop'
 import { language, t } from '../i18n'
 import AppDialog from './ui/AppDialog.vue'
-import AppTooltip from './ui/AppTooltip.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 
 const props = withDefaults(defineProps<{ open?: boolean }>(), { open: true })
@@ -100,11 +99,9 @@ async function clear() {
               <small>{{ new Date(entry.at).toLocaleString(language) }} · Termigo {{ entry.version }}</small>
             </span>
           </button>
-          <AppTooltip :text="copied === index ? t('已复制') : t('复制日志')">
-            <button class="icon-btn" :aria-label="t('复制日志')" @click="copy(entry, index)">
-              <Check v-if="copied === index" /><Copy v-else />
-            </button>
-          </AppTooltip>
+          <button class="icon-btn" :aria-label="copied === index ? t('已复制') : t('复制日志')" @click="copy(entry, index)">
+            <Check v-if="copied === index" /><Copy v-else />
+          </button>
         </div>
         <pre v-if="selected === index">{{ entry.frames?.join('\n') || t('未获取到调用栈') }}</pre>
       </article>

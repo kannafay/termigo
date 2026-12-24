@@ -48,12 +48,13 @@ const {
   chooseProject,
   openProject,
   setTarget,
+  rename,
   close,
   duplicate,
   move,
 } = useTabs()
 const hostStore = useHosts(Hosts)
-const { hosts, load, groups, restore, busy, error, loadError } = hostStore
+const { hosts, load, groups, restore, reorderGroups, reorderHosts, busy, error, loadError } = hostStore
 const home = useTemplateRef('home')
 const recent = useRecentConnections(hosts)
 const library = useTemplateRef('library')
@@ -155,6 +156,7 @@ onMounted(async () => {
       @select="selectTab"
       @local="openLocal"
       @duplicate="duplicate"
+      @rename="rename"
       @files="files"
       @project="chooseProject"
       @move="move"
@@ -171,6 +173,7 @@ onMounted(async () => {
         :groups="groups"
         :selected="selected"
         :mode="mode"
+        :busy="busy"
         :update-available="!!updates.offered.value"
         :error="loadError || (!modal ? error : '')"
         @connect="open"
@@ -179,6 +182,8 @@ onMounted(async () => {
         @create="show('editor', $event)"
         @create-group="show('group')"
         @remove-empty-group="forgetGroup"
+        @reorder-groups="reorderGroups"
+        @reorder-hosts="reorderHosts"
         @move="show('group', $event)"
         @edit="show('editor', $event)"
         @remove="show('delete', $event)"

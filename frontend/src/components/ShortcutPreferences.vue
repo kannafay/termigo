@@ -96,9 +96,7 @@ function resetAll() {
             @keydown.esc="query && ($event.preventDefault(), query = '')"
           />
         </label>
-        <AppTooltip v-if="query" :text="t('清除搜索')">
-          <button class="icon-btn" :aria-label="t('清除快捷键搜索')" @click="filterBy('')"><X :size="14" /></button>
-        </AppTooltip>
+        <button v-if="query" class="icon-btn" :aria-label="t('清除快捷键搜索')" @click="filterBy('')"><X :size="14" /></button>
       </div>
       <button class="text-action" :disabled="!modified.length" @click="confirm = true">
         <RotateCcw :size="14" />{{ t('全部重置') }}
@@ -159,7 +157,7 @@ function resetAll() {
   flex-direction: column;
 }
 .toolbar {
-  margin: var(--field-gap) var(--scrollbar-space) 0 2px;
+  margin: 4px var(--scrollbar-space) 0 2px;
 }
 .commands {
   flex: 1;
@@ -202,15 +200,25 @@ function resetAll() {
   color: var(--ink);
 }
 section + section {
-  margin-top: var(--field-gap);
+  margin-top: 22px;
 }
 h3 {
-  color: var(--muted);
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--strong);
+  font-size: 13px;
   font-weight: 600;
-  border-bottom: 1px solid var(--separator);
-  padding-bottom: 6px;
-  margin-bottom: 4px;
+  line-height: 1.3;
+  margin-bottom: 6px;
+}
+h3::before {
+  content: '';
+  width: 3px;
+  height: 12px;
+  border-radius: 99px;
+  background: var(--accent);
+  flex: none;
 }
 .command {
   min-height: 38px;

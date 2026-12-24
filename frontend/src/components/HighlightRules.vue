@@ -21,7 +21,6 @@ import {
 import AppCheckbox from './ui/AppCheckbox.vue'
 import AppDialog from './ui/AppDialog.vue'
 import AppSwitch from './ui/AppSwitch.vue'
-import AppTooltip from './ui/AppTooltip.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
@@ -212,26 +211,22 @@ function confirmReset() {
               :aria-label="t('启用规则 {0}', rule.pattern)"
               @update:model-value="toggleRule(rule.id, $event)"
             />
-            <AppTooltip :text="t('编辑')">
-              <button
-                type="button"
-                class="icon-btn"
-                :aria-label="t('编辑 {0}', rule.pattern)"
-                @click="openEditor(rule)"
-              >
-                <Pencil />
-              </button>
-            </AppTooltip>
-            <AppTooltip :text="t('删除')">
-              <button
-                type="button"
-                class="icon-btn remove"
-                :aria-label="t('删除 {0}', rule.pattern)"
-                @click="removeRule(rule.id)"
-              >
-                <Trash2 />
-              </button>
-            </AppTooltip>
+            <button
+              type="button"
+              class="icon-btn"
+              :aria-label="t('编辑 {0}', rule.pattern)"
+              @click="openEditor(rule)"
+            >
+              <Pencil />
+            </button>
+            <button
+              type="button"
+              class="icon-btn remove"
+              :aria-label="t('删除 {0}', rule.pattern)"
+              @click="removeRule(rule.id)"
+            >
+              <Trash2 />
+            </button>
           </div>
         </div>
       </ScrollArea>

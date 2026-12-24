@@ -139,16 +139,14 @@ function launch(preset: SessionPreset) {
                   <RefreshCw :size="14" />
                 </button>
               </AppTooltip>
-              <AppTooltip :text="t('删除预设')" side="top">
-                <button
-                  type="button"
-                  class="icon-btn danger-btn"
-                  :aria-label="t('删除预设')"
-                  @click="deletePreset(preset.id)"
-                >
-                  <Trash2 :size="14" />
-                </button>
-              </AppTooltip>
+              <button
+                type="button"
+                class="icon-btn danger-btn"
+                :aria-label="t('删除预设')"
+                @click="deletePreset(preset.id)"
+              >
+                <Trash2 :size="14" />
+              </button>
             </div>
           </div>
         </div>

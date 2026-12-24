@@ -11,7 +11,6 @@ import HostProxy from './HostProxy.vue'
 import VaultDialog from './VaultDialog.vue'
 import AppCombobox from './ui/AppCombobox.vue'
 import AppTabs from './ui/AppTabs.vue'
-import AppTooltip from './ui/AppTooltip.vue'
 
 const props = defineProps<{ initial: Host; hosts: Host[]; busy: boolean; groups: string[]; error: string }>()
 const emit = defineEmits<{ save: [host: Host, edit: CredentialEdit]; cancel: [] }>()
@@ -232,17 +231,15 @@ async function submit() {
         {{ vaultError || error }}
       </p>
       <div class="editor-footer">
-        <AppTooltip :text="form.favorite ? t('取消收藏') : t('收藏')" side="top">
-          <button
-            type="button"
-            class="icon-btn favorite"
-            :aria-label="t('收藏')"
-            :aria-pressed="form.favorite"
-            @click="form.favorite = !form.favorite"
-          >
-            <Star :fill="form.favorite ? 'currentColor' : 'none'" />
-          </button>
-        </AppTooltip>
+        <button
+          type="button"
+          class="text-action favorite"
+          :aria-pressed="form.favorite"
+          @click="form.favorite = !form.favorite"
+        >
+          <Star :size="15" :fill="form.favorite ? 'currentColor' : 'none'" />
+          {{ form.favorite ? t('已收藏') : t('收藏') }}
+        </button>
         <button type="button" class="button" @click="$emit('cancel')">{{ t('取消') }}</button>
         <button class="button primary" type="submit">{{ busy ? t('保存中…') : t('保存') }}</button>
       </div>
@@ -265,13 +262,10 @@ async function submit() {
 }
 .section-stack {
   display: grid;
-  gap: 14px;
+  gap: 16px;
 }
 .section-card {
-  padding: 16px;
-  border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  padding: 0;
 }
 .details {
   display: grid;
@@ -317,14 +311,46 @@ async function submit() {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 14px var(--dialog-inset);
-  border-top: 1px solid var(--separator);
-  background: color-mix(in srgb, var(--sidebar) 46%, transparent);
+  padding: 12px 24px 12px 10px;
+  background: linear-gradient(
+    to right,
+    var(--sidebar) var(--dialog-rail-width, 172px),
+    var(--panel) var(--dialog-rail-width, 172px)
+  );
 }
 .favorite {
   margin-right: auto;
+  width: calc(var(--dialog-rail-width, 172px) - 20px);
+  height: 36px;
+  padding: 0 12px;
+  justify-content: flex-start;
+  gap: 10px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.favorite:enabled:hover {
+  color: var(--ink);
+  background: var(--hover);
 }
 .favorite[aria-pressed='true'] {
+  color: var(--strong);
+  background: color-mix(in srgb, var(--favorite) 12%, transparent);
+}
+.favorite[aria-pressed='true']:enabled:hover {
+  background: color-mix(in srgb, var(--favorite) 18%, transparent);
+}
+.favorite[aria-pressed='true'] > svg {
   color: var(--favorite);
+}
+@media (max-width: 560px) {
+  .editor-footer {
+    padding-inline: var(--dialog-inset);
+    background: var(--sidebar);
+  }
+  .favorite {
+    width: auto;
+  }
 }
 </style>

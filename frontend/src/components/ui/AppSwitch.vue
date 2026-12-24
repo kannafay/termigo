@@ -26,26 +26,23 @@ const checked = defineModel<boolean>({ required: true })
 .switch::before {
   content: '';
   height: 22px;
-  background: var(--button-hover);
-  box-shadow: inset 0 0 0 1px var(--separator);
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
 }
 .thumb {
   width: 16px;
   height: 16px;
   margin-left: 3px;
   background: #ffffff;
-  box-shadow: 0 1px 2px #00000038;
 }
 .switch[aria-checked='true']::before {
   background: var(--accent-fill);
-  box-shadow: none;
 }
 .switch[aria-checked='true'] .thumb {
   background: var(--accent-ink);
   transform: translateX(16px);
 }
 .switch:enabled:hover::before {
-  background: color-mix(in srgb, var(--button-hover) 75%, var(--muted));
+  background: color-mix(in srgb, var(--ink) 26%, transparent);
 }
 .switch[aria-checked='true']:enabled:hover::before {
   background: var(--accent-fill-hover);

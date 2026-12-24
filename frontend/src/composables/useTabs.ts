@@ -21,10 +21,22 @@ export type Tab = {
   host: Host | null
   title: string
 } & (
-  | { kind: 'terminal'; layout: PaneLayout; skipForwards: boolean; shell?: string; initialPath?: string }
+  | {
+      kind: 'terminal'
+      layout: PaneLayout
+      skipForwards: boolean
+      shell?: string
+      customTitle?: boolean
+      initialPath?: string
+    }
   | { kind: 'sftp'; activity: Activity; initialPath?: string; syncPath?: { path: string; seq: number } }
   | { kind: 'project'; host: Host; project: Project; activity: Activity }
 )
+
+export function normalizeTabTitle(name: string) {
+  const cleaned = name.replace(/\p{Cc}/gu, '').trim()
+  return [...cleaned].slice(0, 60).join('').trim()
+}
 
 function fileTitle(host: Host | null) {
   return host ? 'SFTP · ' + host.name : 'SFTP'
@@ -67,17 +79,21 @@ export function useTabs() {
     shell?: string,
     initialPath?: string,
     layoutSnapshot?: SplitSnapshot,
+    customTitle?: string,
   ) {
     const localShell = host ? undefined : shell || defaultLocalShell.value.id
+    const fallbackTitle = host?.name || localShellName(localShell)
+    const custom = !host && customTitle ? normalizeTabTitle(customTitle) : ''
     insert(
       {
         key: next++,
         kind: 'terminal',
         host,
-        title: host?.name || localShellName(localShell),
+        title: custom || fallbackTitle,
         layout: createPaneLayout(layoutSnapshot),
         skipForwards,
         shell: localShell,
+        customTitle: !!custom && custom !== fallbackTitle,
         initialPath: host && initialPath ? initialPath : undefined,
       },
       index,
@@ -130,7 +146,7 @@ export function useTabs() {
           if (!firstKey) firstKey = key
         } else {
           const key = next
-          open(null, tabs.value.length, false, item.shell, undefined, item.layout)
+          open(null, tabs.value.length, false, item.shell, undefined, item.layout, item.title)
           if (!firstKey) firstKey = key
         }
       } else if (item.kind === 'sftp') {
@@ -207,6 +223,21 @@ export function useTabs() {
     )
   }
 
+  function rename(key: number, name: string) {
+    const current = tabs.value.find((tab) => tab.key === key)
+    if (!current || current.kind !== 'terminal' || current.host) return
+    const fallback = localShellName(current.shell)
+    const custom = normalizeTabTitle(name)
+    const nextTitle = custom || fallback
+    const nextCustom = !!custom && custom !== fallback
+    if (current.title === nextTitle && !!current.customTitle === nextCustom) return
+    tabs.value = tabs.value.map((tab) =>
+      tab.key === key && tab.kind === 'terminal' && !tab.host
+        ? { ...tab, title: nextTitle, customTitle: nextCustom }
+        : tab,
+    )
+  }
+
   function duplicate(key: number) {
     const index = tabs.value.findIndex((tab) => tab.key === key)
     const tab = tabs.value[index]
@@ -249,6 +280,7 @@ export function useTabs() {
     chooseProject,
     openProject,
     setTarget,
+    rename,
     close,
     duplicate,
     move,

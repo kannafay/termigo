@@ -2,7 +2,7 @@
 import { t } from '../i18n.ts'
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { Clipboard, Dialogs } from '@wailsio/runtime'
-import { ClipboardPaste, FolderOpen } from 'lucide-vue-next'
+import { ClipboardPaste, FileUp, FolderOpen } from 'lucide-vue-next'
 import { message } from '../desktop'
 import AppTooltip from './ui/AppTooltip.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
@@ -11,9 +11,9 @@ import ScrollArea from './ui/ScrollArea.vue'
 const maxKeyBytes = 128 * 1024
 const props = defineProps<{ initialPath?: string }>()
 const sources = [
-  { value: 'import', get label() { return t('导入文件') } },
-  { value: 'paste', get label() { return t('粘贴私钥') } },
-  { value: 'path', get label() { return t('引用路径') } },
+  { value: 'import', get label() { return t('导入文件') }, icon: FileUp },
+  { value: 'paste', get label() { return t('粘贴私钥') }, icon: ClipboardPaste },
+  { value: 'path', get label() { return t('引用路径') }, icon: FolderOpen },
 ]
 const source = shallowRef(props.initialPath ? 'path' : 'import')
 const importing = computed(() => source.value !== 'path')
@@ -137,8 +137,13 @@ defineExpose({ prepare, importing })
 <style scoped>
 .key-options {
   display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 12px;
+}
+@media (max-width: 560px) {
+  .key-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .editor {
   position: relative;

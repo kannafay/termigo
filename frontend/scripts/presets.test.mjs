@@ -30,7 +30,7 @@ test('preset capture, parsing and description filter unsaved hosts and track mis
   const tabs = [
     { key: 1, kind: 'terminal', host: { id: 'h1', name: 'web-1' }, title: 'web-1', layout: splitLayout, skipForwards: false },
     { key: 2, kind: 'terminal', host: { id: '', name: 'quick' }, title: 'quick', layout: createPaneLayout(), skipForwards: false },
-    { key: 3, kind: 'terminal', host: null, shell: 'pwsh', title: 'PowerShell 7', layout: createPaneLayout(), skipForwards: false },
+    { key: 3, kind: 'terminal', host: null, shell: 'pwsh', title: 'Build Runner', customTitle: true, layout: createPaneLayout(), skipForwards: false },
     { key: 4, kind: 'sftp', host: { id: 'h2', name: 'db-1' }, title: 'SFTP · db-1', initialPath: '/var/log', activity: { transfers: 0 } },
     { key: 5, kind: 'project', host: { id: 'h1', name: 'web-1' }, title: 'app', project: { root: '/srv/app' }, activity: { transfers: 0 } },
   ]
@@ -39,6 +39,7 @@ test('preset capture, parsing and description filter unsaved hosts and track mis
   assert.equal(captured[0].hostId, 'h1')
   assert.equal(countSplitPanes(captured[0].layout), 2)
   assert.equal(captured[1].shell, 'pwsh')
+  assert.equal(captured[1].title, 'Build Runner')
   assert.equal(captured[2].initialPath, '/var/log')
   assert.equal(captured[3].root, '/srv/app')
 
@@ -49,10 +50,12 @@ test('preset capture, parsing and description filter unsaved hosts and track mis
   const parsed = parsePresets(serialized)
   assert.equal(parsed.length, 1)
   assert.equal(parsed[0].name, 'Prod Ops')
+  assert.equal(parsed[0].tabs[1].title, 'Build Runner')
 
   const info = describePreset(parsed[0], [{ id: 'h1', name: 'web-1' }])
   assert.equal(info.tabCount, 4)
   assert.equal(info.paneCount, 5)
   assert.equal(info.missingHosts, 1)
   assert.equal(info.availableTabs, 3)
+  assert.ok(info.labels.includes('Build Runner'))
 })

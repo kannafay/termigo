@@ -1,29 +1,50 @@
 <script setup lang="ts">
 import { language, languages, t } from '../i18n.ts'
-import { onMounted, shallowRef } from 'vue'
-import { Check, Copy, LockKeyhole, LockKeyholeOpen } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
+import { Check, Copy, FolderOpen, Languages, LockKeyhole, LockKeyholeOpen, Monitor, Moon, Sun } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
-import { Hosts, type Profile } from '../desktop'
+import { Hosts, Opener, type Profile } from '../desktop'
 import { useErrorMessage } from '../errors'
 import { recoverDrafts } from '../composables/useDraftRecovery'
 import { themeMode, themeOptions } from '../appearance'
+import AppSelect from './ui/AppSelect.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import VaultDialog from './VaultDialog.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
-defineProps<{ profile: Profile }>()
+const props = defineProps<{ profile: Profile }>()
 const autoReconnect = defineModel<boolean>('autoReconnect', { required: true })
+const themeIcons = { dark: Moon, light: Sun, system: Monitor } as const
+const themeItems = computed(() => themeOptions.map((item) => ({ ...item, icon: themeIcons[item.value] })))
 const copied = shallowRef(false)
 const error = useErrorMessage()
 const vault = shallowRef('')
 const unlock = shallowRef(false)
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+
+function splitLocalPath(fullPath: string): [string, string] | null {
+  const trimmed = fullPath.replace(/[\\/]+$/, '')
+  const sep = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'))
+  if (sep < 0) return null
+  const name = trimmed.slice(sep + 1)
+  if (!name) return null
+  const rawDir = trimmed.slice(0, sep)
+  const dir = /^[a-zA-Z]:$/.test(rawDir) ? `${rawDir}\\` : rawDir
+  return [dir, name]
+}
+
+const directoryTarget = computed(() => splitLocalPath(props.profile.directory))
+
 onMounted(async () => {
   try {
     vault.value = await Hosts.VaultState()
   } catch (e) {
     error.value = e
   }
+})
+onBeforeUnmount(() => {
+  if (copyTimer !== undefined) clearTimeout(copyTimer)
 })
 
 function unlocked() {
@@ -56,9 +77,28 @@ function toggleRecovery(enabled: boolean) {
 async function copyPath(path: string) {
   error.value = ''
   copied.value = false
+  if (copyTimer !== undefined) {
+    clearTimeout(copyTimer)
+    copyTimer = undefined
+  }
   try {
     await Clipboard.SetText(path)
     copied.value = true
+    copyTimer = setTimeout(() => {
+      copied.value = false
+      copyTimer = undefined
+    }, 1800)
+  } catch (e) {
+    error.value = e
+  }
+}
+
+async function openDirectory() {
+  const target = directoryTarget.value
+  if (!target) return
+  error.value = ''
+  try {
+    await Opener.Open(target[0], target[1], 'directory', 'explorer')
   } catch (e) {
     error.value = e
   }
@@ -67,18 +107,28 @@ async function copyPath(path: string) {
 
 <template>
   <div class="general-prefs">
-    <div class="pref-group">
-      <div class="pref">
-        <span class="pref-label">{{ t('语言') }}</span>
-        <SegmentedControl v-model="language" class="theme" :label="t('语言')" :items="languages" />
-      </div>
+    <section class="pref-section">
+      <h3>{{ t('外观') }}</h3>
       <div class="pref">
         <span class="pref-label">{{ t('外观主题') }}</span>
-        <SegmentedControl v-model="themeMode" class="theme" :label="t('外观主题')" :items="themeOptions" />
+        <SegmentedControl v-model="themeMode" class="theme" :label="t('外观主题')" :items="themeItems" fit />
       </div>
-    </div>
+      <div class="pref">
+        <span class="pref-label">{{ t('语言') }}</span>
+        <AppSelect
+          v-model="language"
+          class="language-select"
+          :label="t('语言')"
+          :items="languages"
+          :icon="Languages"
+          hide-label
+          compact
+        />
+      </div>
+    </section>
 
-    <div class="pref-group">
+    <section class="pref-section">
+      <h3>{{ t('会话与安全') }}</h3>
       <div class="pref">
         <span class="pref-label">{{ t('已保存凭据的主机断线重连') }}</span>
         <AppTooltip :text="t('自动尝试最多 3 次，重连后开启新会话')" side="left">
@@ -103,27 +153,43 @@ async function copyPath(path: string) {
           />
         </AppTooltip>
       </div>
-    </div>
+    </section>
 
-    <div class="pref-group">
+    <section class="pref-section">
+      <h3>{{ t('存储') }}</h3>
       <div class="pref">
         <span class="pref-label">{{ t('运行模式') }}</span>
         <span class="pref-value">{{ profile.portable ? t('便携模式') : t('标准模式') }}</span>
       </div>
       <div class="pref path-row">
-        <div class="path-head">
+        <div class="path-info">
           <span class="pref-label">{{ t('数据目录') }}</span>
-          <AppTooltip :text="copied ? t('已复制') : t('复制路径')" side="left">
-            <button type="button" class="icon-btn" :aria-label="t('复制路径')" @click="copyPath(profile.directory)">
-              <Check v-if="copied" />
-              <Copy v-else />
-            </button>
-          </AppTooltip>
+          <p class="path">{{ profile.directory }}</p>
+        </div>
+        <div class="path-actions">
+          <button
+            type="button"
+            class="icon-btn path-copy"
+            :class="{ copied }"
+            :aria-label="copied ? t('已复制') : t('复制路径')"
+            @click="copyPath(profile.directory)"
+          >
+            <Check v-if="copied" :size="15" aria-hidden="true" />
+            <Copy v-else :size="15" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            class="button compact-btn"
+            :disabled="!directoryTarget"
+            @click="openDirectory"
+          >
+            <FolderOpen :size="14" aria-hidden="true" />
+            {{ t('打开') }}
+          </button>
           <span class="sr-only" role="status">{{ copied ? t('已复制路径') : '' }}</span>
         </div>
-        <p class="path">{{ profile.directory }}</p>
       </div>
-    </div>
+    </section>
 
     <p v-if="error" class="warning" role="alert">{{ error }}</p>
   </div>
@@ -134,24 +200,37 @@ async function copyPath(path: string) {
 .general-prefs {
   display: grid;
   align-content: start;
-  gap: 14px;
+  gap: 24px;
 }
-.pref-group {
-  border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
-  overflow: hidden;
+.pref-section {
+  display: grid;
+  gap: 2px;
+}
+.pref-section h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--strong);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-bottom: 6px;
+}
+.pref-section h3::before {
+  content: '';
+  width: 3px;
+  height: 12px;
+  border-radius: 99px;
+  background: var(--accent);
+  flex: none;
 }
 .pref {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 50px;
-  padding: 8px 16px;
-}
-.pref + .pref {
-  border-top: 1px solid var(--separator);
+  min-height: 44px;
+  padding-block: 6px;
 }
 .pref-label {
   color: var(--ink);
@@ -162,38 +241,50 @@ async function copyPath(path: string) {
   color: var(--muted);
   font-size: 13px;
 }
-.theme {
-  width: min(272px, 64%);
+.theme,
+.language-select {
+  width: auto;
+  max-width: 100%;
   flex: none;
+}
+.language-select {
+  min-width: 150px;
 }
 .compact-btn {
   height: 32px;
   padding-inline: 12px;
+  gap: 6px;
   font-size: 13px;
 }
 .path-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-content: stretch;
-  align-items: stretch;
-  gap: 8px;
-  padding-block: 10px 14px;
-}
-.path-head {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  padding-block: 8px;
+}
+.path-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
 }
 .path {
-  padding: 9px 12px;
-  background: var(--segment-track);
-  border: 1px solid var(--separator);
-  color: var(--label);
-  border-radius: var(--control-radius);
-  font: 12.5px/1.5 var(--mono);
+  color: var(--muted);
+  font: 12px/1.45 var(--mono);
   overflow-wrap: anywhere;
   user-select: text;
   margin: 0;
+}
+.path-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.path-copy {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--control-radius);
+}
+.path-copy.copied {
+  color: var(--accent);
 }
 </style>

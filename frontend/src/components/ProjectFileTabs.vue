@@ -146,7 +146,7 @@ function retire(el: Element) {
                   >
                 </button>
               </AppTooltip>
-              <AppTooltip :disabled="menu" :text="file.dirty.value ? t('未保存，关闭文件') : t('关闭文件')">
+              <AppTooltip :disabled="menu || !file.dirty.value" :text="t('未保存，关闭文件')">
                 <button
                   class="icon-btn close"
                   :aria-label="t('关闭文件 {0}', file.fullPath)"

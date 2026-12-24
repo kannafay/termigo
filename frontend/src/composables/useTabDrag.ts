@@ -29,7 +29,7 @@ export function useTabDrag(
   function start(event: PointerEvent, key: number) {
     if (!event.isPrimary || event.button !== 0 || drag || !list.value || !track.value) return
     suppressClick = false
-    if (tabs().length < 2 || (event.target as Element).closest('.icon-btn')) return
+    if (tabs().length < 2 || (event.target as Element).closest('.icon-btn, .tab-rename')) return
     const items = Array.from(track.value.querySelectorAll<HTMLElement>('.session:not([inert])'))
     const tab = event.currentTarget as HTMLElement
     const from = items.indexOf(tab)

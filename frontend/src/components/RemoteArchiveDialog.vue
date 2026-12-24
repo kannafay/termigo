@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { shallowRef, watch } from 'vue'
-import { FileArchive } from 'lucide-vue-next'
+import { FileArchive, Package } from 'lucide-vue-next'
 import { Sessions, message } from '../desktop'
 import AppDialog from './ui/AppDialog.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
@@ -17,8 +17,8 @@ const busy = shallowRef(false)
 const error = shallowRef('')
 
 const formats = [
-  { label: 'tar.gz', value: 'tar.gz' },
-  { label: 'zip', value: 'zip' },
+  { label: 'tar.gz', value: 'tar.gz', icon: Package },
+  { label: 'zip', value: 'zip', icon: FileArchive },
 ] as const
 
 function defaultName(names: string[], fmt: 'tar.gz' | 'zip') {

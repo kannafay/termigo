@@ -66,34 +66,28 @@ function remove(id: string) {
         </span>
         <span class="hop-actions">
           <template v-if="chain.length > 1">
-            <AppTooltip :text="t('上移')" side="top">
-              <button
-                type="button"
-                class="hop-btn"
-                :aria-label="t('上移')"
-                :disabled="index === 0"
-                @click="move(index, -1)"
-              >
-                <ChevronUp :size="14" aria-hidden="true" />
-              </button>
-            </AppTooltip>
-            <AppTooltip :text="t('下移')" side="top">
-              <button
-                type="button"
-                class="hop-btn"
-                :aria-label="t('下移')"
-                :disabled="index === chain.length - 1"
-                @click="move(index, 1)"
-              >
-                <ChevronDown :size="14" aria-hidden="true" />
-              </button>
-            </AppTooltip>
-          </template>
-          <AppTooltip :text="t('移除')" side="top">
-            <button type="button" class="hop-btn" :aria-label="t('移除')" @click="remove(hop.id)">
-              <X :size="14" aria-hidden="true" />
+            <button
+              type="button"
+              class="hop-btn"
+              :aria-label="t('上移')"
+              :disabled="index === 0"
+              @click="move(index, -1)"
+            >
+              <ChevronUp :size="14" aria-hidden="true" />
             </button>
-          </AppTooltip>
+            <button
+              type="button"
+              class="hop-btn"
+              :aria-label="t('下移')"
+              :disabled="index === chain.length - 1"
+              @click="move(index, 1)"
+            >
+              <ChevronDown :size="14" aria-hidden="true" />
+            </button>
+          </template>
+          <button type="button" class="hop-btn" :aria-label="t('移除')" @click="remove(hop.id)">
+            <X :size="14" aria-hidden="true" />
+          </button>
         </span>
       </li>
     </ol>

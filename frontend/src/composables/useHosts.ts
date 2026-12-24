@@ -1,12 +1,14 @@
 import { language } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
-import type { Hosts, Host, CredentialEdit } from '../desktop'
+import type { Hosts, Host, HostOrder, CredentialEdit } from '../desktop'
 import { fail, useErrorMessage } from '../errors.ts'
+import { parseGroupOrder, sortGroups } from '../hosts/order.ts'
 
-type HostAPI = Pick<typeof Hosts, 'List' | 'Save' | 'SaveCredential' | 'Delete'>
+type HostAPI = Pick<typeof Hosts, 'List' | 'Save' | 'SaveCredential' | 'Delete' | 'Reorder'>
 
-// hosts.json owns group membership. Only empty folders need separate storage.
+// hosts.json owns group membership. Only empty folders and custom group order need separate storage.
 const folderKey = 'hostFolders'
+const groupOrderKey = 'hostGroupOrder'
 function readEmptyFolders(): string[] {
   try {
     const names: unknown = JSON.parse(localStorage.getItem(folderKey) ?? '[]')
@@ -16,6 +18,13 @@ function readEmptyFolders(): string[] {
   }
   return []
 }
+function readGroupOrder(): string[] {
+  try {
+    return parseGroupOrder(localStorage.getItem(groupOrderKey))
+  } catch {
+    return []
+  }
+}
 
 export function useHosts(api: HostAPI) {
   // Undefined until the first successful response. Wails can return null for an empty library.
@@ -24,10 +33,11 @@ export function useHosts(api: HostAPI) {
   const loadError = useErrorMessage()
   const busy = shallowRef(false)
   const emptyFolders = shallowRef(readEmptyFolders())
+  const groupOrder = shallowRef(readGroupOrder())
   const groups = computed(() => {
     const names = new Set(emptyFolders.value)
     for (const host of hosts.value ?? []) if (host.group) names.add(host.group)
-    return [...names].sort((a, b) => a.localeCompare(b, language.value, { numeric: true }))
+    return sortGroups(names, groupOrder.value, language.value)
   })
 
   function setEmptyFolders(names: string[], failure = error) {
@@ -42,14 +52,38 @@ export function useHosts(api: HostAPI) {
     }
   }
 
+  function setGroupOrder(names: string[], failure = loadError) {
+    try {
+      if (names.length) localStorage.setItem(groupOrderKey, JSON.stringify(names))
+      else localStorage.removeItem(groupOrderKey)
+      groupOrder.value = names
+      return true
+    } catch {
+      failure.value = '无法保存分组顺序，请检查本地存储空间'
+      return false
+    }
+  }
+
   function createGroup(name: string) {
     if (!name || groups.value.includes(name)) return false
-    return setEmptyFolders([...emptyFolders.value, name])
+    if (!setEmptyFolders([...emptyFolders.value, name])) return false
+    if (groupOrder.value.length) setGroupOrder([...groups.value])
+    return true
   }
 
   function removeEmptyGroup(name: string) {
     if (busy.value || !hosts.value || hosts.value.some((h) => h.group === name)) return false
-    return setEmptyFolders(emptyFolders.value.filter((group) => group !== name))
+    if (!setEmptyFolders(emptyFolders.value.filter((group) => group !== name))) return false
+    if (groupOrder.value.includes(name)) {
+      setGroupOrder(groupOrder.value.filter((group) => group !== name))
+    }
+    return true
+  }
+
+  function reorderGroups(ordered: string[]) {
+    if (!ordered.length) return false
+    const next = sortGroups(groups.value, ordered, language.value)
+    return setGroupOrder(next, loadError)
   }
 
   async function change(request: () => Promise<Host[] | null>, failure = error) {
@@ -79,6 +113,27 @@ export function useHosts(api: HostAPI) {
     }
   }
 
+  async function reorderHosts(order: HostOrder[]) {
+    if (busy.value || !hosts.value || !order.length) return false
+    const previous = hosts.value
+    const byId = new Map(previous.map((item) => [item.id, item]))
+    const optimistic: Host[] = []
+    const seen = new Set<string>()
+    for (const entry of order) {
+      const existing = byId.get(entry.id)
+      if (!existing || seen.has(entry.id)) continue
+      seen.add(entry.id)
+      optimistic.push(existing.group === entry.group ? existing : { ...existing, group: entry.group })
+    }
+    for (const existing of previous) {
+      if (!seen.has(existing.id)) optimistic.push(existing)
+    }
+    hosts.value = optimistic
+    const ok = await change(() => api.Reorder(order), loadError)
+    if (!ok) hosts.value = previous
+    return ok
+  }
+
   return {
     hosts,
     busy,
@@ -87,9 +142,12 @@ export function useHosts(api: HostAPI) {
     groups,
     createGroup,
     removeEmptyGroup,
+    reorderGroups,
+    reorderHosts,
     restore(items: Host[]) {
       hosts.value = items
       emptyFolders.value = readEmptyFolders()
+      groupOrder.value = readGroupOrder()
       loadError.value = ''
     },
     load: () => change(api.List, loadError),

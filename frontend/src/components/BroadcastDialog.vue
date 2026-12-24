@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, shallowRef, watch } from 'vue'
-import { Radio } from 'lucide-vue-next'
+import { CircleOff, Columns2, ListChecks, Radio } from 'lucide-vue-next'
 import { useBroadcastContext, type BroadcastMode } from '../composables/useBroadcast'
 import AppCheckbox from './ui/AppCheckbox.vue'
 import AppDialog from './ui/AppDialog.vue'
@@ -13,9 +13,9 @@ const draftMode = shallowRef<BroadcastMode>('off')
 const picked = shallowRef<Set<string>>(new Set())
 
 const modeOptions = computed(() => [
-  { value: 'off', label: t('关闭') },
-  { value: 'tab', label: t('当前页签') },
-  { value: 'selected', label: t('多选会话') },
+  { value: 'off', label: t('关闭'), icon: CircleOff },
+  { value: 'tab', label: t('当前页签'), icon: Columns2 },
+  { value: 'selected', label: t('多选会话'), icon: ListChecks },
 ])
 
 const currentTabTargets = computed(() => {

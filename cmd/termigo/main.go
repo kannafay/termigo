@@ -68,6 +68,10 @@ func main() {
 		Name:        "Termigo",
 		Description: "Termigo SSH Client",
 		LogLevel:    slog.LevelWarn, // Debug RPC traces may contain form arguments.
+		Flags: map[string]any{
+			"system.resizeHandleWidth":  6,
+			"system.resizeHandleHeight": 6,
+		},
 		PanicHandler: func(details *application.PanicDetails) {
 			crash.Wails(logs, details.StackTrace)
 		},
@@ -102,7 +106,7 @@ func main() {
 		Title: "Termigo", URL: "/", Width: 1160, Height: 740, MinWidth: 780, MinHeight: 500,
 		Frameless:                  true,
 		Windows:                    application.WindowsWindow{NonClientRegionSupport: true},
-		BackgroundColour:           application.NewRGB(24, 26, 34),
+		BackgroundColour:           application.NewRGB(23, 23, 25),
 		DefaultContextMenuDisabled: true,
 		EnableFileDrop:             true,
 	})

@@ -1,18 +1,17 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, nextTick, ref, shallowRef, useId, useTemplateRef } from 'vue'
-import { ArrowRight, Plus, Trash2 } from 'lucide-vue-next'
+import { ArrowLeftToLine, ArrowRight, ArrowRightFromLine, Plus, Shuffle, Trash2 } from 'lucide-vue-next'
 import { validHostAddress } from '../composables/useHosts'
 import type { Forward } from '../desktop'
 import AppSwitch from './ui/AppSwitch.vue'
-import AppTooltip from './ui/AppTooltip.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
 const props = defineProps<{ initial?: Forward[] | null }>()
 const directions = [
-  { value: 'local', get label() { return t('本地转发') } },
-  { value: 'remote', get label() { return t('远程转发') } },
-  { value: 'dynamic', get label() { return t('动态转发') } },
+  { value: 'local', get label() { return t('本地转发') }, icon: ArrowRightFromLine },
+  { value: 'remote', get label() { return t('远程转发') }, icon: ArrowLeftToLine },
+  { value: 'dynamic', get label() { return t('动态转发') }, icon: Shuffle },
 ]
 const form = useTemplateRef('form')
 const errorId = useId()
@@ -99,14 +98,10 @@ defineExpose({ prepare })
           :items="directions"
           @update:model-value="issue = undefined"
         />
-        <AppTooltip :text="rule.enabled ? t('停用规则') : t('启用规则')">
-          <AppSwitch v-model="rule.enabled" :aria-label="t('启用规则')" @update:model-value="issue = undefined" />
-        </AppTooltip>
-        <AppTooltip :text="t('删除规则')">
-          <button type="button" class="icon-btn remove" :aria-label="t('删除规则')" @click="remove(index)">
-            <Trash2 />
-          </button>
-        </AppTooltip>
+        <AppSwitch v-model="rule.enabled" :aria-label="t('启用规则')" @update:model-value="issue = undefined" />
+        <button type="button" class="icon-btn remove" :aria-label="t('删除规则')" @click="remove(index)">
+          <Trash2 />
+        </button>
       </div>
       <div class="endpoints" :class="{ dynamic: rule.direction === 'dynamic' }">
         <label>

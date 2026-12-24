@@ -246,7 +246,8 @@ function cancel() {
 
 <template>
   <div class="transfer">
-    <div class="card">
+    <section class="pref-section">
+      <h2>{{ t('备份与恢复') }}</h2>
       <div class="row">
         <div>
           <h3>{{ t('导出配置') }}</h3>
@@ -275,6 +276,10 @@ function cancel() {
           <Upload :size="15" />{{ t('导入') }}
         </button>
       </div>
+    </section>
+
+    <section class="pref-section">
+      <h2>{{ t('外部配置') }}</h2>
       <div class="row">
         <div>
           <h3>{{ t('导入 ~/.ssh/config') }}</h3>
@@ -284,7 +289,8 @@ function cancel() {
           <FileDown :size="15" />{{ t('导入') }}
         </button>
       </div>
-    </div>
+    </section>
+
     <p class="note">{{ t('明文配置不含密码和私钥；跨设备迁移凭据与命令片段请使用加密导出。') }}</p>
     <p v-if="!hosts" class="warning" role="alert">{{ t('请先加载主机库') }}</p>
     <p v-else-if="error && !pending && !encryptedPending" class="warning" role="alert">{{ error }}</p>
@@ -422,27 +428,45 @@ function cancel() {
 </template>
 
 <style scoped>
-.transfer,
+.transfer {
+  display: grid;
+  align-content: start;
+  gap: 24px;
+}
 .summary {
   display: grid;
   align-content: start;
   gap: 14px;
+  justify-items: start;
 }
-.card {
-  border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
-  overflow: hidden;
+.pref-section {
+  display: grid;
+  gap: 2px;
+}
+.pref-section h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--strong);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-bottom: 6px;
+}
+.pref-section h2::before {
+  content: '';
+  width: 3px;
+  height: 12px;
+  border-radius: 99px;
+  background: var(--accent);
+  flex: none;
 }
 .row {
   display: flex;
   gap: var(--field-gap);
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
-}
-.row + .row {
-  border-top: 1px solid var(--separator);
+  padding-block: 8px;
 }
 .row h3 {
   font-size: 13.5px;
@@ -461,11 +485,9 @@ function cancel() {
 .compact-btn {
   height: 32px;
   padding-inline: 12px;
+  gap: 6px;
   font-size: 13px;
   flex-shrink: 0;
-}
-.summary {
-  justify-items: start;
 }
 .success {
   color: var(--accent);

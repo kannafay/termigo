@@ -12,7 +12,7 @@ import {
 
 function storage() {
   const data = new Map([
-    ['hostFolders', '["Existing"]'], ['theme', 'light'], ['language', 'en'], ['fontSize', '18'], ['shortcuts', '{"local":"Alt+T"}'],
+    ['hostFolders', '["Existing"]'], ['hostGroupOrder', '["Production","Empty"]'], ['theme', 'light'], ['language', 'en'], ['fontSize', '18'], ['shortcuts', '{"local":"Alt+T"}'],
     ['rememberConnections', 'false'], ['localShell', 'gitbash'], ['terminalSnippets', 'SECRET'], ['recentConnections', 'SECRET'],
   ])
   return {
@@ -43,6 +43,7 @@ test('versioned backups carry public host fields and normalized preferences only
   assert.equal(preferences.rememberConnections, false)
   assert.equal(preferences.localShell, 'gitbash')
   assert.equal(preferences.terminalAppearance.size, 18)
+  assert.deepEqual(preferences.hostGroupOrder, ['Production', 'Empty'])
   assert.equal(preferences.shortcuts.local, 'Alt+T')
 })
 

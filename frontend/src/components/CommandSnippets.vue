@@ -275,16 +275,15 @@ function onSearchKeydown(event: KeyboardEvent) {
             @keydown="onSearchKeydown"
           />
         </label>
-        <AppTooltip v-if="query" :text="t('清除搜索')">
-          <button
-            type="button"
-            class="icon-btn"
-            :aria-label="t('清除搜索')"
-            @click="(query = ''), searchField?.focus()"
-          >
-            <X :size="14" />
-          </button>
-        </AppTooltip>
+        <button
+          v-if="query"
+          type="button"
+          class="icon-btn"
+          :aria-label="t('清除搜索')"
+          @click="(query = ''), searchField?.focus()"
+        >
+          <X :size="14" />
+        </button>
       </div>
       <div v-if="groups.length" class="group-bar" role="tablist" :aria-label="t('分组')">
         <button
@@ -354,16 +353,12 @@ function onSearchKeydown(event: KeyboardEvent) {
                 <Play v-else :size="14" />
               </button>
             </AppTooltip>
-            <AppTooltip :text="t('编辑')">
-              <button type="button" class="icon-btn" :aria-label="t('编辑 {0}', item.name)" @click="edit(item)">
-                <Pencil />
-              </button>
-            </AppTooltip>
-            <AppTooltip :text="t('删除')">
-              <button type="button" class="icon-btn remove" :aria-label="t('删除 {0}', item.name)" @click="confirm(item)">
-                <Trash2 />
-              </button>
-            </AppTooltip>
+            <button type="button" class="icon-btn" :aria-label="t('编辑 {0}', item.name)" @click="edit(item)">
+              <Pencil />
+            </button>
+            <button type="button" class="icon-btn remove" :aria-label="t('删除 {0}', item.name)" @click="confirm(item)">
+              <Trash2 />
+            </button>
           </div>
         </div>
       </ScrollArea>

@@ -411,9 +411,7 @@ watch([() => props.directory.path, column, reverse], () => {
           <X />
         </button>
       </AppTooltip>
-      <AppTooltip v-if="notice?.error" :text="t('收起提示')">
-        <button class="icon-btn" :aria-label="t('收起传输提示')" @click="dismiss"><X /></button>
-      </AppTooltip>
+      <button v-if="notice?.error" class="icon-btn" :aria-label="t('收起传输提示')" @click="dismiss"><X /></button>
       <button
         v-if="choosing"
         class="button primary choose"
@@ -434,7 +432,6 @@ watch([() => props.directory.path, column, reverse], () => {
         v-if="!choosing && directory.path !== '此电脑'"
         v-model:open="optionsOpen"
         :label="t('{0}文件操作', label)"
-        :tooltip="t('文件操作')"
         :items="actions"
       />
     </footer>

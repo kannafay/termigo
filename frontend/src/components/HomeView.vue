@@ -106,11 +106,9 @@ defineExpose({ focus: () => quick.value?.focus(), create })
             <History />
           </button>
         </AppTooltip>
-        <AppTooltip :text="t('连接')">
-          <button class="connect" :aria-label="t('连接')" type="submit">
-            <ArrowRight :size="20" />
-          </button>
-        </AppTooltip>
+        <button class="connect" :aria-label="t('连接')" type="submit">
+          <ArrowRight :size="20" />
+        </button>
       </form>
       <div>
         <p :id="errorId" class="warning" role="alert">{{ message(error) }}</p>
@@ -161,7 +159,6 @@ defineExpose({ focus: () => quick.value?.focus(), create })
   grid-template-rows: 11fr auto 9fr;
   justify-content: center;
   text-align: center;
-  background: radial-gradient(ellipse 48% 40% at 50% 36%, #7350de0e, transparent 90%);
 }
 .intro {
   isolation: isolate;
@@ -171,7 +168,6 @@ defineExpose({ focus: () => quick.value?.focus(), create })
   flex-direction: column;
   justify-content: flex-end;
   min-height: 0;
-  /* Leave room for the glow when the illustration shrinks in a short window. */
   padding-top: 8vh;
 }
 .art {
@@ -179,14 +175,6 @@ defineExpose({ focus: () => quick.value?.focus(), create })
   position: relative;
   display: grid;
   place-items: center;
-}
-.art::before {
-  content: '';
-  position: absolute;
-  inset: -20% 0;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(ellipse 38% 50%, #8562ff26, transparent);
 }
 .art svg,
 .art img {
@@ -197,7 +185,6 @@ defineExpose({ focus: () => quick.value?.focus(), create })
 }
 .art img {
   height: 84%;
-  filter: drop-shadow(0 8px 18px var(--art-shadow));
 }
 h1 {
   font-size: 22px;
@@ -214,20 +201,14 @@ h1 {
   border-radius: 13px;
   border: 1px solid var(--input-border);
   background: var(--quick);
-  box-shadow: var(--quick-shadow);
 }
 .quick:focus-within {
   border-color: var(--accent);
-  box-shadow:
-    var(--quick-shadow),
-    var(--focus-ring),
-    0 0 0 4px var(--accent-soft);
+  box-shadow: var(--focus-ring);
 }
 .quick.invalid {
   border-color: var(--error);
-  box-shadow:
-    var(--quick-shadow),
-    0 0 0 1px var(--error);
+  box-shadow: 0 0 0 1px var(--error);
 }
 .warning {
   line-height: 22px;

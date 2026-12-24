@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
-import { LockKeyhole } from 'lucide-vue-next'
+import { KeyRound, LockKeyhole, Sparkles } from 'lucide-vue-next'
 import type { CredentialEdit, Host } from '../desktop'
 import HostKey from './HostKey.vue'
 import AppSwitch from './ui/AppSwitch.vue'
@@ -23,9 +23,9 @@ const storing = computed(() =>
     : auth.value === 'password' && (filled.value || editing.value === 'replace'),
 )
 const modes = [
-  { get label() { return t('自动') }, value: 'auto' },
-  { get label() { return t('密码') }, value: 'password' },
-  { get label() { return t('私钥') }, value: 'key' },
+  { get label() { return t('自动') }, value: 'auto', icon: Sparkles },
+  { get label() { return t('密码') }, value: 'password', icon: LockKeyhole },
+  { get label() { return t('私钥') }, value: 'key', icon: KeyRound },
 ]
 
 watch(auth, () => {
@@ -134,13 +134,10 @@ defineExpose({ prepare })
 <style scoped>
 .auth-stack {
   display: grid;
-  gap: 14px;
+  gap: 18px;
 }
 .section-card {
-  padding: 16px;
-  border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  padding: 0;
 }
 .options,
 .option {
@@ -196,10 +193,8 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--separator);
 }
 .agent-label {
   font-size: 13.5px;

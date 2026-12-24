@@ -131,15 +131,14 @@ function description(job: TransferJob) {
               <X />
             </button>
           </AppTooltip>
-          <AppTooltip
+          <button
             v-else-if="['failed', 'cancelled'].includes(job.state) && connected(job)"
-            :text="t('重试')"
-            side="top"
+            class="icon-btn"
+            :aria-label="t('重试 {0}', job.request.name)"
+            @click="retry(job)"
           >
-            <button class="icon-btn" :aria-label="t('重试 {0}', job.request.name)" @click="retry(job)">
-              <RotateCw :size="14" />
-            </button>
-          </AppTooltip>
+            <RotateCw :size="14" />
+          </button>
           <span v-else class="result"><Check v-if="job.state === 'done'" :size="14" /></span>
         </div>
         <button v-if="rows.length < count + history.length" class="link" @click="limit += 50">

@@ -8,6 +8,34 @@ const defaultSize = 15
 export const minSize = 11
 export const maxSize = 24
 
+export type FontSizeCheck =
+  | { state: 'empty' }
+  | { state: 'invalid' }
+  | { state: 'valid'; value: number }
+  | { state: 'range'; value: number; partial: boolean }
+
+export function inspectFontSize(raw: string): FontSizeCheck {
+  const trimmed = raw.trim()
+  if (!trimmed) return { state: 'empty' }
+  if (!/^\d+$/.test(trimmed)) return { state: 'invalid' }
+  const value = Number(trimmed)
+  if (!Number.isSafeInteger(value)) return { state: 'range', value: maxSize + 1, partial: false }
+  if (value >= minSize && value <= maxSize) return { state: 'valid', value }
+  return {
+    state: 'range',
+    value,
+    partial: value < minSize && trimmed.length === 1 && (trimmed === '1' || trimmed === '2'),
+  }
+}
+
+export function commitFontSize(raw: string, fallback: number): number {
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) return fallback
+  const value = Number(trimmed)
+  if (!Number.isFinite(value)) return fallback
+  return Math.min(maxSize, Math.max(minSize, value))
+}
+
 function parseColors(raw: unknown) {
   const colors: ColorOverrides = {}
   if (!raw || typeof raw !== 'object') return colors

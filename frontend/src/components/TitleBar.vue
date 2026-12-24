@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { ariaShortcuts, matchShortcut, shortcutHint } from '../shortcuts'
+import { ariaShortcuts, matchShortcut, shortcutHint, shortcutLabel } from '../shortcuts'
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { Events, System, Window } from '@wailsio/runtime'
 import {
@@ -20,7 +20,7 @@ import {
 } from 'lucide-vue-next'
 import type { Host } from '../desktop'
 import type { Tab } from '../composables/useTabs'
-import { defaultLocalShell, localShells } from '../terminal/shells'
+import { defaultLocalShell, localShellName, localShells } from '../terminal/shells'
 import { shellIcon } from './shellIcon'
 import { useTabActions } from '../composables/useTabActions'
 import { useTabDrag } from '../composables/useTabDrag'
@@ -38,12 +38,17 @@ const emit = defineEmits<{
   close: [keys: number | number[]]
   move: [key: number, index: number]
   duplicate: [key: number]
+  rename: [key: number, title: string]
   files: [host: Host]
   project: [host: Host]
   local: [shell?: string]
   presets: []
   toggle: []
 }>()
+const homeTooltip = computed(() => {
+  const key = shortcutLabel('quick')
+  return key ? `${t('工作台')} (${key})` : t('工作台')
+})
 const shellActions = computed(() =>
   localShells.value.map((shell) => ({
     label: shell.name,
@@ -52,6 +57,11 @@ const shellActions = computed(() =>
     run: () => emit('local', shell.id),
   })),
 )
+const editingKey = shallowRef<number | null>(null)
+const editingName = shallowRef('')
+let pendingRename: number | null = null
+const homeButton = useTemplateRef('homeButton')
+const renameInput = useTemplateRef<HTMLInputElement[]>('renameInput')
 const { actions, confirming, request, impact, description, closeOne, confirmClose } = useTabActions(
   () => props.tabs,
   closeFromMenu,
@@ -59,6 +69,7 @@ const { actions, confirming, request, impact, description, closeOne, confirmClos
   (key) => emit('duplicate', key),
   (host) => emit('files', host),
   (host) => emit('project', host),
+  queueRename,
 )
 const dialogOpen = useCoveredByDialog()
 const broadcast = useBroadcastContext()
@@ -98,16 +109,31 @@ const labels = computed(() => {
   }
   return props.tabs.map((tab) => {
     const { key, host, title, kind } = tab
+    const defaultTitle = !host && kind === 'terminal' ? localShellName(tab.shell) : title
     const icon =
       kind === 'sftp'
         ? FolderOpen
         : host
           ? SquareTerminal
-          : shellIcon(tab.kind === 'terminal' ? tab.shell : undefined, title)
+          : shellIcon(kind === 'terminal' ? tab.shell : undefined, defaultTitle)
     const duplicate = duplicates.has(title)
     const broadcasting = broadcast.isTabBroadcasting(key)
     if (!host) {
-      return { key, host, icon, label: title, duplicate, broadcasting, detail: duplicate ? `${title} ${key}` : title }
+      const canRename = kind === 'terminal'
+      const custom = canRename && !!tab.customTitle && title !== defaultTitle
+      const detail = duplicate ? `${title} ${key}` : title
+      return {
+        key,
+        host,
+        icon,
+        label: title,
+        defaultTitle,
+        canRename,
+        duplicate,
+        broadcasting,
+        detail,
+        tooltip: custom ? `${detail}\n${defaultTitle}` : detail,
+      }
     }
     const target = formatTarget(host)
     if (tab.kind === 'project') {
@@ -119,6 +145,8 @@ const labels = computed(() => {
         host,
         icon: FolderCode,
         label,
+        defaultTitle: title,
+        canRename: false,
         duplicate,
         broadcasting,
         detail,
@@ -131,22 +159,67 @@ const labels = computed(() => {
       host,
       icon,
       label,
+      defaultTitle: title,
+      canRename: false,
+      duplicate,
       broadcasting,
       detail: `${title} · ${target}`,
       tooltip: `${title}\n${target}`,
     }
   })
 })
+function startRename(key: number) {
+  const tab = props.tabs.find((item) => item.key === key)
+  if (!tab || tab.kind !== 'terminal' || tab.host) return
+  editingKey.value = key
+  editingName.value = tab.title
+  void nextTick(() => {
+    const input = renameInput.value?.[0]
+    input?.focus({ preventScroll: true })
+    input?.select()
+  })
+}
+function queueRename(key: number) {
+  pendingRename = key
+}
+function flushPendingRename() {
+  if (pendingRename === null) return
+  const key = pendingRename
+  pendingRename = null
+  void nextTick(() => startRename(key))
+}
+function commitRename() {
+  const key = editingKey.value
+  if (key === null) return
+  const value = editingName.value
+  editingKey.value = null
+  emit('rename', key, value)
+}
+function cancelRename() {
+  if (editingKey.value === null) return
+  editingKey.value = null
+}
+function onRenameKeydown(event: KeyboardEvent) {
+  if (event.isComposing) return
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    commitRename()
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    cancelRename()
+  }
+}
 // Wails serves these URLs directly from the Windows icon group.
 const iconURL = (size: number) => `/icons/${size}/termigo.png`
 function closeTab(key: number) {
+  if (editingKey.value === key) editingKey.value = null
   closeOne(key, (key) => emit('close', key))
 }
 async function closeFromMenu(keys: number | number[]) {
   emit('close', keys)
   await nextTick()
   if (props.active) emit('select', props.active)
-  else track.value?.querySelector<HTMLButtonElement>('.home')?.focus({ preventScroll: true })
+  else homeButton.value?.focus({ preventScroll: true })
 }
 function retireTab(tab: Element) {
   // The session is gone. Only the header stays until its space has collapsed.
@@ -195,7 +268,15 @@ onBeforeUnmount(() => {
   stopRestore()
   window.removeEventListener('blur', clearWindowHover)
 })
-watch(labels, measureSessions, { flush: 'post' })
+watch(
+  () => props.tabs,
+  (tabs) => {
+    if (editingKey.value !== null && !tabs.some((tab) => tab.key === editingKey.value)) {
+      editingKey.value = null
+    }
+  },
+)
+watch([labels, editingKey], measureSessions, { flush: 'post' })
 </script>
 
 <template>
@@ -235,6 +316,19 @@ watch(labels, measureSessions, { flush: 'post' })
       </AppTooltip>
       <span v-if="folding" class="toggle-guard" aria-hidden="true" />
     </div>
+    <AppTooltip :text="homeTooltip">
+      <button
+        ref="homeButton"
+        type="button"
+        class="tab home"
+        :aria-label="t('工作台')"
+        :aria-current="active === 0 ? 'page' : undefined"
+        @click="$emit('select', 0)"
+      >
+        <span class="tab-surface" aria-hidden="true" />
+        <House />
+      </button>
+    </AppTooltip>
     <nav
       ref="list"
       class="tab-scroll"
@@ -249,15 +343,6 @@ watch(labels, measureSessions, { flush: 'post' })
       @lostpointercapture="release"
     >
       <div ref="track" class="tab-track" :class="{ sorting: dragging }">
-        <button
-          class="tab home"
-          :aria-current="active === 0 ? 'page' : undefined"
-          @click="$emit('select', 0)"
-        >
-          <span class="tab-surface" aria-hidden="true" />
-          <House />
-          {{ t('工作台') }}
-        </button>
         <TransitionGroup name="session" @before-leave="retireTab">
           <div
             v-for="(tab, index) in labels"
@@ -276,14 +361,32 @@ watch(labels, measureSessions, { flush: 'post' })
               context
               :label="t('{0} 会话操作', tab.detail)"
               :items="() => actions(tab.key, tab.detail, index)"
+              @closed="flushPendingRename"
             >
               <div class="tab-clip">
                 <div class="tab-body">
-                  <AppTooltip :text="tab.tooltip ?? tab.detail" :disabled="open || dragging">
+                  <div v-if="editingKey === tab.key" class="tab-name editing">
+                    <component :is="tab.icon" />
+                    <input
+                      ref="renameInput"
+                      v-model="editingName"
+                      type="text"
+                      class="tab-rename"
+                      maxlength="60"
+                      :placeholder="tab.defaultTitle"
+                      :aria-label="t('重命名页签')"
+                      @keydown.stop="onRenameKeydown"
+                      @blur="commitRename"
+                      @mousedown.stop
+                      @click.stop
+                    />
+                  </div>
+                  <AppTooltip v-else :text="tab.tooltip ?? tab.detail" :disabled="open || dragging">
                     <button
                       class="tab-name"
                       :aria-label="tab.detail"
                       @click="$emit('select', tab.key)"
+                      @dblclick.left.stop="tab.canRename && startRename(tab.key)"
                       :aria-keyshortcuts="ariaShortcuts('tabLeft', 'tabRight')"
                       @keydown="moveByKey($event, tab.key, index)"
                     >
@@ -302,16 +405,14 @@ watch(labels, measureSessions, { flush: 'post' })
                       />
                     </button>
                   </AppTooltip>
-                  <AppTooltip :text="t('关闭会话')" :disabled="open || dragging">
-                    <button
-                      class="icon-btn"
-                      :aria-label="t('关闭 {0}', tab.detail)"
-                      @mousedown.left.prevent
-                      @click="closeTab(tab.key)"
-                    >
-                      <X :size="14" />
-                    </button>
-                  </AppTooltip>
+                  <button
+                    class="icon-btn"
+                    :aria-label="t('关闭 {0}', tab.detail)"
+                    @mousedown.left.prevent
+                    @click="closeTab(tab.key)"
+                  >
+                    <X :size="14" />
+                  </button>
                 </div>
               </div>
             </ActionMenu>
@@ -320,24 +421,27 @@ watch(labels, measureSessions, { flush: 'post' })
       </div>
     </nav>
     <div class="new-tab-group">
-      <AppTooltip :text="shortcutHint('local')">
-        <button class="icon-btn" :aria-label="t('打开本地终端')" @click="$emit('local')">
-          <Plus :size="18" />
-        </button>
-      </AppTooltip>
-      <ActionMenu
-        v-if="localShells.length > 1"
-        :label="t('选择本地终端')"
-        align="start"
-        tooltip-side="bottom"
-        :items="shellActions"
-      >
-        <template #trigger>
-          <button type="button" class="icon-btn shell-picker" :aria-label="t('选择本地终端')">
-            <ChevronDown :size="14" />
+      <div class="split-new-tab" :class="{ single: localShells.length <= 1 }">
+        <AppTooltip :text="shortcutHint('local')">
+          <button type="button" class="icon-btn new-tab-btn" :aria-label="t('打开本地终端')" @click="$emit('local')">
+            <Plus :size="17" />
           </button>
-        </template>
-      </ActionMenu>
+        </AppTooltip>
+        <ActionMenu
+          v-if="localShells.length > 1"
+          :label="t('选择本地终端')"
+          :tooltip="t('选择本地终端')"
+          align="start"
+          tooltip-side="bottom"
+          :items="shellActions"
+        >
+          <template #trigger>
+            <button type="button" class="icon-btn shell-picker" :aria-label="t('选择本地终端')">
+              <ChevronDown :size="13" />
+            </button>
+          </template>
+        </ActionMenu>
+      </div>
       <AppTooltip :text="t('会话预设')">
         <button type="button" class="icon-btn" :aria-label="t('会话预设')" @click="$emit('presets')">
           <LayoutGrid :size="15" />
@@ -353,16 +457,12 @@ watch(labels, measureSessions, { flush: 'post' })
       @mousedown.left.prevent
       @click.capture="clearWindowHover"
     >
-      <AppTooltip :text="t('最小化')">
-        <button :aria-label="t('最小化')" @click="Window.Minimise()"><Minus :size="16" /></button>
-      </AppTooltip>
-      <AppTooltip :text="maximiseLabel">
-        <button :aria-label="maximiseLabel" @click="Window.ToggleMaximise()">
-          <Copy v-if="maximised" class="restore" :size="14" />
-          <Square v-else :size="13" />
-        </button>
-      </AppTooltip>
-      <AppTooltip :text="t('隐藏到系统托盘')">
+      <button :aria-label="t('最小化')" @click="Window.Minimise()"><Minus :size="16" /></button>
+      <button :aria-label="maximiseLabel" @click="Window.ToggleMaximise()">
+        <Copy v-if="maximised" class="restore" :size="14" />
+        <Square v-else :size="13" />
+      </button>
+      <AppTooltip :text="t('隐藏到系统托盘')" topmost>
         <button :aria-label="t('隐藏到系统托盘')" @click="Window.Close()"><X :size="17" /></button>
       </AppTooltip>
     </div>
@@ -401,18 +501,19 @@ nav,
   background: var(--bar);
   --wails-draggable: drag;
 }
-/* Keep window operations outside the modal, without activating background tabs. */
+/* Let full-screen dialog veils cover the header while keeping window controls clickable above them. */
 .titlebar.dialog-open {
-  pointer-events: auto;
-  app-region: drag;
-}
-.titlebar.dialog-open > :not(.window-buttons) {
   pointer-events: none;
 }
 .titlebar.dialog-open > .window-buttons {
+  position: relative;
+  z-index: 200;
+  pointer-events: auto;
   app-region: no-drag;
+  --wails-draggable: no-drag;
+  color: var(--ink);
 }
-.titlebar:not(.folding) :is(.brand-caption, .drag-space) {
+.titlebar:not(.folding, .dialog-open) :is(.brand-caption, .drag-space) {
   /* Register two solid caption rectangles. Cutting moving buttons out of one large
      drag region makes WebView2 rebuild native windows on every animation frame. */
   app-region: drag;
@@ -430,16 +531,18 @@ nav,
   align-self: stretch;
   padding-inline-end: 14px;
 }
-/* At 125% the Windows frame covers the first physical row of the title bar. */
+/* At 125% the Windows frame covers the first physical row of the title bar.
+   Use layout margin instead of transform so background transitions never snap by 1px. */
 @media (resolution: 1.25dppx) {
-  .brand .icon-btn {
-    translate: 0 0.4px;
+  .brand .icon-btn,
+  .new-tab-group {
+    margin-top: 0.8px;
   }
 }
 .brand-caption {
   flex: 1;
   align-self: stretch;
-  gap: 10px;
+  gap: 9px;
   padding-inline: 19px 10px;
 }
 /* Catch repeat clicks at the old button position while the tabs slide underneath. */
@@ -461,23 +564,38 @@ nav,
   opacity: 0;
 }
 .brand strong {
-  font-size: 17px;
-  letter-spacing: -0.45px;
+  font-size: 15px;
+  font-weight: 560;
+  letter-spacing: -0.25px;
   line-height: 1;
   flex: 1;
 }
 .logo {
   flex: none;
 }
+.tab.home {
+  width: 44px;
+  height: var(--tab-height);
+  align-self: flex-end;
+  justify-content: center;
+  padding-bottom: var(--tab-content-bottom);
+  z-index: 1;
+}
+.tab.home[aria-current] {
+  z-index: 3;
+}
+.brand:not(.compact) + .tab.home > .tab-surface::before {
+  opacity: 0;
+}
 nav {
+  position: relative;
+  z-index: 2;
   height: 100%;
   align-items: end;
-  padding-inline-end: var(--tab-radius);
-  --wails-draggable: no-drag;
-}
-.brand.compact + nav {
+  padding-inline: var(--tab-radius);
   margin-inline-start: calc(-1 * var(--tab-radius));
-  padding-inline-start: var(--tab-radius);
+  pointer-events: none;
+  --wails-draggable: no-drag;
 }
 .tab-track {
   --tab-fade: 140ms cubic-bezier(0.3, 0, 0.28, 1);
@@ -486,19 +604,53 @@ nav {
   position: relative;
   isolation: isolate;
   height: var(--tab-height);
+  pointer-events: auto;
 }
 .new-tab-group {
-  --gap: calc((var(--tab-height) + var(--tab-content-bottom) - var(--icon-button-size)) / 2);
   display: flex;
   align-items: center;
-  gap: 2px;
-  align-self: flex-end;
-  margin-bottom: var(--gap);
+  gap: 6px;
   /* The scroll area already includes the space for the tab's outer corner. */
-  margin-inline-start: calc(var(--gap) - var(--tab-radius));
+  margin-inline-start: calc(7px - var(--tab-radius));
 }
-.shell-picker {
-  width: 22px;
+.split-new-tab {
+  display: inline-flex;
+  align-items: center;
+  height: var(--icon-button-size);
+  border-radius: 6px;
+}
+.split-new-tab:not(.single):is(:hover, :has([data-state='open'])) {
+  background: var(--hover);
+}
+.split-new-tab .icon-btn {
+  position: relative;
+  height: 100%;
+}
+.split-new-tab .icon-btn:focus-visible {
+  z-index: 1;
+}
+.split-new-tab:not(.single) .new-tab-btn {
+  width: 26px;
+  border-radius: 6px 0 0 6px;
+}
+.split-new-tab .shell-picker {
+  width: 18px;
+  border-radius: 0 6px 6px 0;
+}
+.split-new-tab:not(.single) .icon-btn:enabled:hover,
+.split-new-tab:not(.single) .icon-btn[data-state='open'] {
+  background: var(--control-hover);
+}
+.shell-picker[data-state='open'] svg {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .split-new-tab {
+    transition: background-color 130ms var(--ease);
+  }
+  .shell-picker svg {
+    transition: transform 140ms var(--ease);
+  }
 }
 .tab,
 .tab-surface {
@@ -602,6 +754,25 @@ nav {
   flex: 1;
   line-height: 1.2;
 }
+.tab-name.editing {
+  cursor: default;
+}
+.tab-rename {
+  width: 118px;
+  min-width: 0;
+  flex: 1;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--accent);
+  background: var(--input);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  outline: none;
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
 .tab-broadcast {
   flex: none;
   color: var(--broadcast);
@@ -616,13 +787,6 @@ nav {
 .tab .icon-btn {
   width: 24px;
   height: 24px;
-}
-.home {
-  padding: 0 36px var(--tab-content-bottom) 30px;
-  gap: 10px;
-  font-weight: 500;
-  justify-content: center;
-  min-width: 130px;
 }
 .window-buttons {
   margin-left: clamp(4px, var(--available) - 380px, 14px);
@@ -663,9 +827,11 @@ nav {
   .tab-number {
     transition-duration: 120ms;
   }
-  /* Prepare the permanent home tab's curved edges before the first session opens. */
   .home > .tab-surface {
     will-change: opacity;
+  }
+  .home > .tab-surface::before {
+    transition: opacity 160ms var(--ease);
   }
   /* TransitionGroup counts transitionend on this element, including its pseudo-elements.
      Keep color and hover transitions on children so only width can finish a removal. */
@@ -702,9 +868,9 @@ nav {
     transition: background-color var(--tab-fade);
   }
   .home,
+  .home > svg,
   .tab-name,
-  .tab-name > svg,
-  .home > svg {
+  .tab-name > svg {
     transition: color var(--tab-fade);
   }
   @starting-style {

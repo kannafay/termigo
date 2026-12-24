@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { colorKeys, terminalTheme } from '../src/terminal/palette.ts'
-import { parseAppearance, parseFont, useTerminalPreferences } from '../src/terminal/preferences.ts'
+import {
+  commitFontSize,
+  inspectFontSize,
+  maxSize,
+  minSize,
+  parseAppearance,
+  parseFont,
+  useTerminalPreferences,
+} from '../src/terminal/preferences.ts'
 
 test('legacy font size survives first use, corrupt or out-of-range settings use defaults', () => {
   assert.equal(parseAppearance(null, '17').size, 17)
@@ -57,4 +65,25 @@ test('terminal preferences share the active font and reset only the selected the
   prefs.size.value = 14
   assert.equal(prefs.size.value, 14)
   assert.match(prefs.error.value, /本次生效/)
+})
+
+test('font size input inspection and commit clamp range and reject invalid formats', () => {
+  assert.deepEqual(inspectFontSize(''), { state: 'empty' })
+  assert.deepEqual(inspectFontSize('   '), { state: 'empty' })
+  assert.deepEqual(inspectFontSize('1'), { state: 'range', value: 1, partial: true })
+  assert.deepEqual(inspectFontSize('2'), { state: 'range', value: 2, partial: true })
+  assert.deepEqual(inspectFontSize('8'), { state: 'range', value: 8, partial: false })
+  assert.deepEqual(inspectFontSize('10'), { state: 'range', value: 10, partial: false })
+  assert.deepEqual(inspectFontSize('11'), { state: 'valid', value: 11 })
+  assert.deepEqual(inspectFontSize(' 18 '), { state: 'valid', value: 18 })
+  assert.deepEqual(inspectFontSize('24'), { state: 'valid', value: 24 })
+  assert.deepEqual(inspectFontSize('25'), { state: 'range', value: 25, partial: false })
+  for (const bad of ['abc', '14.5', '-12', '1e2', '15px', '+16']) {
+    assert.deepEqual(inspectFontSize(bad), { state: 'invalid' }, bad)
+    assert.equal(commitFontSize(bad, 15), 15, bad)
+  }
+  assert.equal(commitFontSize('', 15), 15)
+  assert.equal(commitFontSize('5', 15), minSize)
+  assert.equal(commitFontSize('99', 15), maxSize)
+  assert.equal(commitFontSize('016', 15), 16)
 })

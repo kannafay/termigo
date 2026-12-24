@@ -67,11 +67,9 @@ function clearAll() {
             </AppTooltip>
           </template>
           <span v-else class="reopen">{{ t('主机不可用') }}</span>
-          <AppTooltip :text="t('移除记录')">
-            <button class="icon-btn" :aria-label="t('移除记录 {0}', host?.name ?? '')" @click="forget(key, index)">
-              <X :size="14" />
-            </button>
-          </AppTooltip>
+          <button class="icon-btn" :aria-label="t('移除记录 {0}', host?.name ?? '')" @click="forget(key, index)">
+            <X :size="14" />
+          </button>
         </div>
       </div>
       <div v-else-if="!error" class="empty">

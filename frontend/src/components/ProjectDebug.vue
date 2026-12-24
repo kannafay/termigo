@@ -44,9 +44,9 @@ watch(
         <AppTooltip :text="[target?.program, status, reason].filter(Boolean).join('\n')" side="top">
           <span class="status truncate" role="status" :class="phase">{{ status }}</span>
         </AppTooltip>
-        <AppTooltip v-if="phase === 'ended'" :text="t('关闭调试面板')" side="top">
-          <button class="icon-btn" :aria-label="t('关闭调试面板')" @click="debug.reset"><X :size="14" /></button>
-        </AppTooltip>
+        <button v-if="phase === 'ended'" class="icon-btn" :aria-label="t('关闭调试面板')" @click="debug.reset">
+          <X :size="14" />
+        </button>
       </template>
       <template #default="{ value }">
         <div class="content">
