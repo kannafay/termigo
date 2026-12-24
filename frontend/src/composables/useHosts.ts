@@ -3,6 +3,7 @@ import { computed, shallowRef } from 'vue'
 import type { Hosts, Host, HostOrder, CredentialEdit } from '../desktop'
 import { fail, useErrorMessage } from '../errors.ts'
 import { parseGroupOrder, sortGroups } from '../hosts/order.ts'
+import { clearPasswordPromptDismissal } from '../hosts/passwordPrompt.ts'
 
 type HostAPI = Pick<typeof Hosts, 'List' | 'Save' | 'SaveCredential' | 'Delete' | 'Reorder'>
 
@@ -197,7 +198,11 @@ export function useHosts(api: HostAPI) {
     load: () => change(api.List, loadError),
     save: (host: Host, edit?: CredentialEdit) =>
       change(() => (edit?.action ? api.SaveCredential(host, edit) : api.Save(host))),
-    remove: (id: string) => change(() => api.Delete(id)),
+    remove: async (id: string) => {
+      const ok = await change(() => api.Delete(id))
+      if (ok) clearPasswordPromptDismissal(id)
+      return ok
+    },
   }
 }
 

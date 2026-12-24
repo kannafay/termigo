@@ -260,6 +260,7 @@ onMounted(async () => {
             :active="active === tab.key"
             @connected="recent.record"
             @open-sftp="(h, p) => openSftpAt(h, p, tab.key)"
+            @hosts-updated="restore"
             @close="close(tab.key)"
           />
         </template>

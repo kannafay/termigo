@@ -1240,4 +1240,8 @@ export const english = {
   '正在通过跳板机连接 {0}…': 'Connecting to {0} via jump host…',
   '等待验证 · {0}': 'Awaiting verification · {0}',
   '正在打开终端…': 'Opening terminal…',
+  '保存密码': 'Save password',
+  '已成功登录 {0}，是否将本次输入的密码加密保存到凭据库，以便下次自动登录？': 'Signed in to {0}. Save this password encrypted in the vault for automatic sign-in next time?',
+  '不再提示': 'Never ask for this host',
+  '已保存密码到凭据库': 'Password saved to vault',
 } as const

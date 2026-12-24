@@ -35,7 +35,9 @@ import { beginSession } from '../composables/sessionAttempt'
 import { useBroadcastContext } from '../composables/useBroadcast'
 import { formatTarget } from '../composables/useHosts'
 import { mergeLogin } from '../hosts/jumpChain'
+import { dismissPasswordPrompt, isPasswordPromptDismissed } from '../hosts/passwordPrompt'
 import { bindTerminalInput, selectText } from '../terminal/input'
+import { createPasswordCapture } from '../terminal/passwordCapture'
 import { createStartupRunner } from '../terminal/startup'
 import { combineStartupCommands, parseOsc7Path, parseTitlePath } from '../terminal/cwd'
 import { serverMonitorEnabled, setServerMonitor, toggleServerMonitor } from '../terminal/monitor'
@@ -45,6 +47,7 @@ import AppTooltip from './ui/AppTooltip.vue'
 import TerminalSearch from './TerminalSearch.vue'
 import CommandSnippets from './CommandSnippets.vue'
 import HighlightRules from './HighlightRules.vue'
+import SavePasswordDialog from './SavePasswordDialog.vue'
 import ServerMonitorBar from './ServerMonitorBar.vue'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
@@ -63,7 +66,12 @@ const props = defineProps<{
   paneActions: () => (Action & { command?: ShortcutId })[]
   autoReconnect: boolean
 }>()
-const emit = defineEmits<{ close: []; connected: [host: Host]; openSftp: [host: Host, path: string] }>()
+const emit = defineEmits<{
+  close: []
+  connected: [host: Host]
+  openSftp: [host: Host, path: string]
+  hostsUpdated: [hosts: Host[]]
+}>()
 const broadcast = useBroadcastContext()
 const paneId = `${props.tabKey}:${props.paneKey}`
 const targetDetail = computed(() => (props.host ? formatTarget(props.host) : ''))
@@ -92,6 +100,8 @@ const ended = shallowRef('')
 const opening = shallowRef(false)
 const awaitingOutput = shallowRef(false)
 const prompt = shallowRef<OpenResult>()
+const pendingSavePassword = shallowRef('')
+let passwordSavedThisPane = false
 let login: Login = {}
 let connecting: ReturnType<typeof beginSession> | undefined
 let lastJump: Login['jump']
@@ -118,6 +128,7 @@ const snippetSession = shallowRef('')
 let input: ReturnType<typeof bindTerminalInput>
 let highlighter: ReturnType<typeof attachTerminalHighlights> | undefined
 let startupRunner: ReturnType<typeof createStartupRunner> | undefined
+let passwordCapture: ReturnType<typeof createPasswordCapture> | undefined
 let running = false
 let disposed = false
 let inputQueue = Promise.resolve()
@@ -185,7 +196,15 @@ async function resize() {
   }
 }
 function focusActivePane() {
-  if (disposed || !props.active || !props.focused || prompt.value || !surface.value?.clientWidth) return
+  if (
+    disposed ||
+    !props.active ||
+    !props.focused ||
+    prompt.value ||
+    pendingSavePassword.value ||
+    !surface.value?.clientWidth
+  )
+    return
   if (searching.value) searchBox.value?.focus()
   else terminal.focus()
 }
@@ -318,6 +337,8 @@ function finish() {
   const old = id.value
   startupRunner?.cancel()
   startupRunner = undefined
+  passwordCapture?.cancel()
+  passwordCapture = undefined
   input?.cancelPaste()
   snippetSession.value = ''
   logPath.value = ''
@@ -360,7 +381,27 @@ function writeSession(key: string, text: string) {
 
 function send(key: string, text: string) {
   startupRunner?.onUserInput()
+  passwordCapture?.onInput(text)
   broadcast.dispatch(paneId, text, () => writeSession(key, text))
+}
+
+function dismissSavePassword() {
+  pendingSavePassword.value = ''
+  void nextTick(focusActivePane)
+}
+
+function neverSavePassword() {
+  if (props.host?.id) dismissPasswordPrompt(props.host.id)
+  pendingSavePassword.value = ''
+  void nextTick(focusActivePane)
+}
+
+function onPasswordSaved(updated: Host[]) {
+  passwordSavedThisPane = true
+  pendingSavePassword.value = ''
+  emit('hostsUpdated', updated)
+  notify(t('已保存密码到凭据库'))
+  void nextTick(focusActivePane)
 }
 
 const isConnecting = computed(() => !!props.host && !ended.value && !prompt.value && (opening.value || awaitingOutput.value))
@@ -411,6 +452,7 @@ async function start(automatic = false) {
   running = true
   opening.value = true
   awaitingOutput.value = false
+  pendingSavePassword.value = ''
   prompt.value = undefined
   ended.value = ''
   window.clearTimeout(resizeTimer)
@@ -460,7 +502,13 @@ async function start(automatic = false) {
     expectRepaint()
     scheduleResize()
     const startupCommand = combineStartupCommands(props.initialPath, props.host?.startupCommand)
-    const startupDecoder = startupCommand ? new TextDecoder('utf-8') : undefined
+    const shouldCapturePassword =
+      !!props.host?.id &&
+      !props.host.hasSecret &&
+      props.host.auth !== 'key' &&
+      !passwordSavedThisPane &&
+      !isPasswordPromptDismissed(props.host.id)
+    const outputDecoder = startupCommand || shouldCapturePassword ? new TextDecoder('utf-8') : undefined
     startupRunner?.cancel()
     startupRunner = startupCommand
       ? createStartupRunner({
@@ -471,12 +519,30 @@ async function start(automatic = false) {
           },
         })
       : undefined
+    passwordCapture?.cancel()
+    passwordCapture = shouldCapturePassword
+      ? createPasswordCapture({
+          onSuccess: (secret) => {
+            if (
+              disposed ||
+              key !== id.value ||
+              !props.host?.id ||
+              passwordSavedThisPane ||
+              isPasswordPromptDismissed(props.host.id)
+            )
+              return
+            pendingSavePassword.value = secret
+          },
+        })
+      : undefined
     if (document.activeElement === origin || document.activeElement === document.body) focusActivePane()
     while (!disposed) {
       const { data, disconnected } = await Sessions.Read(key)
       if (disposed || key !== id.value) return
       if (!data) {
         awaitingOutput.value = false
+        passwordCapture?.cancel()
+        passwordCapture = undefined
         ended.value = disconnected ? '连接已中断' : '会话已结束'
         if (disconnected) {
           if (performance.now() - connectedAt >= 30000) reset()
@@ -488,8 +554,10 @@ async function start(automatic = false) {
       const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
       await new Promise<void>((resolve) => terminal.write(bytes, resolve))
       repaintUntil = 0
-      if (startupRunner && startupDecoder) {
-        startupRunner.onOutput(startupDecoder.decode(bytes, { stream: true }))
+      if (outputDecoder && (startupRunner || passwordCapture)) {
+        const text = outputDecoder.decode(bytes, { stream: true })
+        startupRunner?.onOutput(text)
+        passwordCapture?.onOutput(text)
       }
     }
   } catch (e) {
@@ -607,6 +675,7 @@ onBeforeUnmount(() => {
   highlighter?.dispose()
   input?.dispose()
   window.removeEventListener('mouseup', finishSelection)
+  pendingSavePassword.value = ''
   login = {}
   connecting?.cancel()
   window.clearTimeout(resizeTimer)
@@ -688,6 +757,15 @@ onUnmounted(() => terminal?.dispose())
       :prompt="prompt"
       @submit="resume"
       @close="cancelLogin"
+    />
+    <SavePasswordDialog
+      v-if="host"
+      :open="active && focused && !!pendingSavePassword && !prompt"
+      :host="host"
+      :secret="pendingSavePassword"
+      @saved="onPasswordSaved"
+      @dismiss="dismissSavePassword"
+      @never="neverSavePassword"
     />
   </div>
 </template>

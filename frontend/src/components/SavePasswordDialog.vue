@@ -1,0 +1,122 @@
+<script setup lang="ts">
+import { t } from '../i18n.ts'
+import { computed, shallowRef, watch } from 'vue'
+import { LockKeyhole } from 'lucide-vue-next'
+import { Hosts, type Host } from '../desktop'
+import { useErrorMessage } from '../errors'
+import { formatTarget } from '../composables/useHosts'
+import AppDialog from './ui/AppDialog.vue'
+import VaultDialog from './VaultDialog.vue'
+
+const props = defineProps<{
+  open: boolean
+  host: Host
+  secret: string
+}>()
+const emit = defineEmits<{
+  saved: [hosts: Host[]]
+  dismiss: []
+  never: []
+}>()
+
+const saving = shallowRef(false)
+const vault = shallowRef<{ create: boolean }>()
+const error = useErrorMessage()
+const target = computed(() => formatTarget(props.host))
+
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) {
+      vault.value = undefined
+      error.value = ''
+    }
+  },
+)
+
+async function persist() {
+  if (saving.value || !props.secret || !props.host.id) return
+  saving.value = true
+  error.value = ''
+  try {
+    const state = await Hosts.VaultState()
+    if (state !== 'open') {
+      vault.value = { create: state === 'new' }
+      return
+    }
+    const list = (await Hosts.List()) ?? []
+    const fresh = list.find((item) => item.id === props.host.id)
+    if (!fresh) {
+      error.value = '主机已不存在，请刷新列表'
+      return
+    }
+    if (fresh.hasSecret) {
+      emit('saved', list)
+      return
+    }
+    const updated =
+      (await Hosts.SaveCredential(
+        { ...fresh, auth: 'password', identityFile: '' },
+        { action: 'store', secret: props.secret },
+      )) ?? []
+    emit('saved', updated)
+  } catch (e) {
+    error.value = e
+  } finally {
+    saving.value = false
+  }
+}
+
+function onVaultUnlocked() {
+  vault.value = undefined
+  void persist()
+}
+</script>
+
+<template>
+  <AppDialog
+    :open="open && !vault"
+    :width="440"
+    :icon="LockKeyhole"
+    :title="t('保存密码')"
+    :busy="saving"
+    :error="error"
+    @close="emit('dismiss')"
+  >
+    <p class="prompt-copy">
+      {{ t('已成功登录 {0}，是否将本次输入的密码加密保存到凭据库，以便下次自动登录？', target) }}
+    </p>
+    <template #actions>
+      <button type="button" class="text-action never-btn" :disabled="saving" @click="emit('never')">
+        {{ t('不再提示') }}
+      </button>
+      <button type="button" class="button" :disabled="saving" @click="emit('dismiss')">{{ t('取消') }}</button>
+      <button type="button" class="button primary" data-autofocus :disabled="saving" @click="persist">
+        {{ saving ? t('保存中…') : t('保存') }}
+      </button>
+    </template>
+  </AppDialog>
+  <VaultDialog :open="!!vault" :create="vault?.create" @unlocked="onVaultUnlocked" @close="vault = undefined" />
+</template>
+
+<style scoped>
+.prompt-copy {
+  margin: 0;
+  color: var(--label);
+  font-size: 13.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.never-btn {
+  margin-right: auto;
+  height: var(--control-height);
+  padding: 0 10px;
+  border-radius: var(--control-radius);
+  font-size: 13px;
+  color: var(--muted);
+}
+.never-btn:enabled:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+</style>
