@@ -24,6 +24,7 @@ import BroadcastDialog from './components/BroadcastDialog.vue'
 import AppDialog from './components/ui/AppDialog.vue'
 import ConfirmDialog from './components/ui/ConfirmDialog.vue'
 import ResizeHandle from './components/ui/ResizeHandle.vue'
+import TextContextMenu from './components/ui/TextContextMenu.vue'
 import { useHosts } from './composables/useHosts'
 import { useSidebar } from './composables/useSidebar'
 import { useRecentConnections } from './composables/useRecentConnections'
@@ -371,4 +372,5 @@ onMounted(async () => {
   />
   <BroadcastDialog />
   <ExitDialog :exit="exit" :version="updates.offered.value" />
+  <TextContextMenu />
 </template>

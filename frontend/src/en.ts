@@ -1202,4 +1202,6 @@ export const english = {
   '无法定位本地桌面目录': 'Cannot locate local desktop folder.',
   '显示密码': 'Show password',
   '隐藏密码': 'Hide password',
+  '剪切': 'Cut',
+  '文本编辑': 'Edit text',
 } as const

@@ -68,10 +68,11 @@ watch(
   { flush: 'post' },
 )
 
-// Dragging the dimmed title bar or clicking window controls (- / □ / ×) must not dismiss the dialog.
+// Dragging the dimmed title bar or clicking window controls (- / □ / ×) or the text edit menu must not dismiss the dialog.
 function preserveOnWindowChrome(event: PointerDownOutsideEvent) {
   const target = event.detail.originalEvent.target
-  if (target instanceof Element && target.closest('.window-buttons, .veil-caption')) event.preventDefault()
+  if (target instanceof Element && target.closest('.window-buttons, .veil-caption, .text-context-menu'))
+    event.preventDefault()
 }
 
 function toggleWindowMaximise() {

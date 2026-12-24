@@ -2,7 +2,13 @@
 import { t } from '../../i18n.ts'
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { Pipette } from 'lucide-vue-next'
-import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
+import {
+  PopoverContent,
+  PopoverPortal,
+  PopoverRoot,
+  PopoverTrigger,
+  type PointerDownOutsideEvent,
+} from 'reka-ui'
 import { clamp01, hexToHsv, hsvToHex, normalizeHexInput } from '../../color'
 import AppTooltip from './AppTooltip.vue'
 import { useOverlayZIndex } from './dialogLayer'
@@ -224,6 +230,11 @@ function onHexKeydown(event: KeyboardEvent) {
   }
 }
 
+function preserveOnTextMenu(event: PointerDownOutsideEvent) {
+  const target = event.detail.originalEvent.target
+  if (target instanceof Element && target.closest('.text-context-menu')) event.preventDefault()
+}
+
 async function pickFromScreen() {
   const EyeDropperCtor = (window as EyeDropperWindow).EyeDropper
   if (!EyeDropperCtor) return
@@ -269,6 +280,7 @@ async function pickFromScreen() {
         align="end"
         :side-offset="8"
         :collision-padding="12"
+        @pointer-down-outside="preserveOnTextMenu"
       >
         <div class="picker-head">
           <span class="picker-title truncate">{{ label }}</span>
