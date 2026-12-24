@@ -8,8 +8,13 @@ const host = { ...emptyHost(), id: 'dev', name: 'Dev', group: 'Work' }
 
 function setup(t, api) {
   const body = {}
+  const storage = new Map()
   globalThis.document = { body, activeElement: body }
-  globalThis.localStorage = { getItem: () => null, setItem() {} }
+  globalThis.localStorage = {
+    getItem: (k) => storage.get(k) ?? null,
+    setItem: (k, v) => storage.set(k, String(v)),
+    removeItem: (k) => storage.delete(k),
+  }
   t.after(() => {
     delete globalThis.document
     delete globalThis.localStorage
@@ -77,4 +82,49 @@ test('new groups, host moves, favorites and deletion preserve the library focus 
   assert.deepEqual(store.hosts.value, [])
   assert.equal(dialogs.modal.value, undefined)
   assert.equal(calls.at(-1), 'focus')
+})
+
+test('renaming and deleting groups update hosts, preserve order, and never leave ghost empty folders', async (t) => {
+  let current = [
+    { ...emptyHost(), id: 'a', name: 'A', group: 'Prod' },
+    { ...emptyHost(), id: 'b', name: 'B', group: 'Staging' },
+  ]
+  const { store, dialogs } = setup(t, {
+    Reorder: async (order) => {
+      const byId = new Map(current.map((item) => [item.id, item]))
+      current = order.map((entry) => ({ ...byId.get(entry.id), group: entry.group }))
+      return current
+    },
+  })
+  store.restore(current)
+  store.createGroup('Empty')
+  store.reorderGroups(['Prod', 'Empty', 'Staging'])
+  assert.deepEqual(store.groups.value, ['Prod', 'Empty', 'Staging'])
+
+  // Rename non-empty group in place without leaving 'Prod' behind.
+  dialogs.openRenameGroup('Prod')
+  assert.equal(dialogs.modal.value, 'renameGroup')
+  assert.equal(dialogs.groupTarget.value, 'Prod')
+  await dialogs.saveGroup('Production')
+  assert.equal(dialogs.modal.value, undefined)
+  assert.deepEqual(store.groups.value, ['Production', 'Empty', 'Staging'])
+  assert.equal(store.hosts.value.find((h) => h.id === 'a')?.group, 'Production')
+
+  // Rename empty group in place.
+  dialogs.openRenameGroup('Empty')
+  await dialogs.saveGroup('Sandbox')
+  assert.deepEqual(store.groups.value, ['Production', 'Sandbox', 'Staging'])
+
+  // Deleting an empty group removes it immediately without opening a confirmation modal.
+  dialogs.openDeleteGroup('Sandbox')
+  assert.equal(dialogs.modal.value, undefined)
+  assert.deepEqual(store.groups.value, ['Production', 'Staging'])
+
+  // Deleting a non-empty group requires confirmation and moves its hosts to Ungrouped.
+  dialogs.openDeleteGroup('Production')
+  assert.equal(dialogs.modal.value, 'deleteGroup')
+  await dialogs.confirmDeleteGroup()
+  assert.equal(dialogs.modal.value, undefined)
+  assert.deepEqual(store.groups.value, ['Staging'])
+  assert.equal(store.hosts.value.find((h) => h.id === 'a')?.group, '')
 })

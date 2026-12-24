@@ -1188,4 +1188,11 @@ export const english = {
   '色相': 'Hue',
   '十六进制色值': 'Hex color',
   '屏幕取色': 'Pick color from screen',
+  '{0} 分组操作': '{0} group actions',
+  '重命名分组': 'Rename group',
+  '删除分组': 'Delete group',
+  '展开分组': 'Expand group',
+  '折叠分组': 'Collapse group',
+  '删除分组「{0}」？该分组下的 {1} 台主机将移至「未分组」，不会被删除。':
+    'Delete group “{0}”? Its {1} host(s) will move to Ungrouped and will not be deleted.',
 } as const

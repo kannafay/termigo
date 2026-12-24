@@ -406,7 +406,7 @@ export function useHostDrag(options: HostDragOptions) {
     if (!event.isPrimary || event.button !== 0 || pending || !options.enabled()) return
     if (!group || options.view() !== 'hosts' || options.groups().length < 2) return
     const target = event.target as Element | null
-    if (!target || target.closest('.icon-btn, [role="menu"]')) return
+    if (!target || target.closest('.icon-btn, .group-end, [role="menu"]')) return
     const header = event.currentTarget as HTMLElement
     const library = header.closest<HTMLElement>('.library')
     if (!library) return

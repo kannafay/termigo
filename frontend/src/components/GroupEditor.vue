@@ -5,10 +5,11 @@ import { Check, Folder, Layers } from 'lucide-vue-next'
 import type { Host } from '../desktop'
 import ScrollArea from './ui/ScrollArea.vue'
 
-const props = defineProps<{ host: Host; groups: string[]; busy: boolean }>()
+const props = defineProps<{ host: Host; renaming?: string; groups: string[]; busy: boolean }>()
 const emit = defineEmits<{ save: [name: string]; cancel: [] }>()
-const name = shallowRef(props.host.group)
+const name = shallowRef(props.renaming || props.host.group)
 const moving = computed(() => !!props.host.id)
+const renaming = computed(() => !!props.renaming)
 const input = useTemplateRef('input')
 const issue = shallowRef('')
 const errorId = useId()
@@ -18,15 +19,16 @@ function selectGroup(group: string) {
   issue.value = ''
 }
 watch(
-  () => props.host,
-  (host) => selectGroup(host.group),
+  [() => props.host, () => props.renaming],
+  ([host, target]) => selectGroup(target || host.group),
 )
 
 function submit() {
   if (props.busy) return
   const group = name.value.trim()
   if (!moving.value && !group) issue.value = t('请输入分组名称')
-  else if (!moving.value && props.groups.includes(group)) issue.value = t('分组名称已存在')
+  else if (!moving.value && (!renaming.value || group !== props.renaming) && props.groups.includes(group))
+    issue.value = t('分组名称已存在')
   else if (group === t('未分组') && !props.groups.includes(group)) issue.value = t('请换一个分组名称')
   else {
     emit('save', group)
@@ -72,7 +74,11 @@ function submit() {
     </ScrollArea>
     <div class="actions">
       <button type="button" class="button" :disabled="busy" @click="emit('cancel')">{{ t('取消') }}</button>
-      <button class="button primary" type="submit" :disabled="busy || (moving && name.trim() === host.group)">
+      <button
+        class="button primary"
+        type="submit"
+        :disabled="busy || (moving && name.trim() === host.group) || (renaming && name.trim() === props.renaming)"
+      >
         {{ busy ? t('保存中…') : t('保存') }}
       </button>
     </div>

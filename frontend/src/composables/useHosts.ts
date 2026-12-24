@@ -80,13 +80,55 @@ export function useHosts(api: HostAPI) {
     return true
   }
 
+  async function renameGroup(from: string, to: string) {
+    const oldName = from.trim()
+    const nextName = to.trim()
+    if (busy.value || !hosts.value || !oldName || !nextName || oldName === nextName) return false
+    if (groups.value.includes(nextName)) return false
+    const hasHosts = hosts.value.some((host) => host.group === oldName)
+    if (!hasHosts) {
+      if (!emptyFolders.value.includes(oldName)) return false
+      const nextEmpty = emptyFolders.value.map((group) => (group === oldName ? nextName : group))
+      if (!setEmptyFolders(nextEmpty)) return false
+      if (groupOrder.value.includes(oldName)) {
+        setGroupOrder(groupOrder.value.map((group) => (group === oldName ? nextName : group)))
+      }
+      return true
+    }
+    const order: HostOrder[] = hosts.value.map((host) => ({
+      id: host.id,
+      group: host.group === oldName ? nextName : host.group,
+    }))
+    const ok = await change(() => api.Reorder(order), error, oldName)
+    if (ok && groupOrder.value.includes(oldName)) {
+      setGroupOrder(groupOrder.value.map((group) => (group === oldName ? nextName : group)))
+    }
+    return ok
+  }
+
+  async function deleteGroup(name: string) {
+    const target = name.trim()
+    if (busy.value || !hosts.value || !target) return false
+    const hasHosts = hosts.value.some((host) => host.group === target)
+    if (!hasHosts) return removeEmptyGroup(target)
+    const order: HostOrder[] = hosts.value.map((host) => ({
+      id: host.id,
+      group: host.group === target ? '' : host.group,
+    }))
+    const ok = await change(() => api.Reorder(order), error, target)
+    if (ok && groupOrder.value.includes(target)) {
+      setGroupOrder(groupOrder.value.filter((group) => group !== target))
+    }
+    return ok
+  }
+
   function reorderGroups(ordered: string[]) {
     if (!ordered.length) return false
     const next = sortGroups(groups.value, ordered, language.value)
     return setGroupOrder(next, loadError)
   }
 
-  async function change(request: () => Promise<Host[] | null>, failure = error) {
+  async function change(request: () => Promise<Host[] | null>, failure = error, dropGroup?: string) {
     if (busy.value) return false
     busy.value = true
     error.value = ''
@@ -95,7 +137,7 @@ export function useHosts(api: HostAPI) {
       const next = (await request()) ?? []
       // Moving or deleting the last host leaves an empty group the user can reuse.
       const occupied = new Set(next.map((host) => host.group))
-      const empty = groups.value.filter((group) => !occupied.has(group))
+      const empty = groups.value.filter((group) => group !== dropGroup && !occupied.has(group))
       hosts.value = next
       loadError.value = ''
       if (
@@ -141,6 +183,8 @@ export function useHosts(api: HostAPI) {
     loadError,
     groups,
     createGroup,
+    renameGroup,
+    deleteGroup,
     removeEmptyGroup,
     reorderGroups,
     reorderHosts,

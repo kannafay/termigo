@@ -65,8 +65,23 @@ const selected = computed(() => tabs.value.find((t) => t.key === active.value)?.
 const broadcast = provideBroadcast()
 const sshImportOpen = shallowRef(false)
 const presetsOpen = shallowRef(false)
-const { modal, draft, show, dismiss, saveHost, saveGroup, forgetGroup, toggleFavorite, deleteHost } =
-  useAppDialogs(hostStore, library, sidebar)
+const {
+  modal,
+  draft,
+  groupTarget,
+  show,
+  openRenameGroup,
+  openDeleteGroup,
+  dismiss,
+  saveHost,
+  saveGroup,
+  confirmDeleteGroup,
+  toggleFavorite,
+  deleteHost,
+} = useAppDialogs(hostStore, library, sidebar)
+const deleteGroupCount = computed(
+  () => hosts.value?.filter((host) => host.group === groupTarget.value).length ?? 0,
+)
 const { profile, mode, initError, loadProfile, updates, exit } = useAppLifecycle(
   tabs,
   busy,
@@ -181,7 +196,8 @@ onMounted(async () => {
         @project="chooseProject"
         @create="show('editor', $event)"
         @create-group="show('group')"
-        @remove-empty-group="forgetGroup"
+        @rename-group="openRenameGroup"
+        @delete-group="openDeleteGroup"
         @reorder-groups="reorderGroups"
         @reorder-hosts="reorderHosts"
         @move="show('group', $event)"
@@ -268,14 +284,21 @@ onMounted(async () => {
     />
   </AppDialog>
   <AppDialog
-    :open="modal === 'group'"
-    :title="draft.id ? t('移动到分组') : t('新建分组')"
-    :icon="draft.id ? FolderInput : FolderPlus"
+    :open="modal === 'group' || modal === 'renameGroup'"
+    :title="modal === 'renameGroup' ? t('重命名分组') : draft.id ? t('移动到分组') : t('新建分组')"
+    :icon="modal === 'renameGroup' ? Pencil : draft.id ? FolderInput : FolderPlus"
     :busy="busy"
     :error="error"
     @close="dismiss"
   >
-    <GroupEditor :host="draft" :groups="groups" :busy="busy" @save="saveGroup" @cancel="dismiss" />
+    <GroupEditor
+      :host="draft"
+      :renaming="modal === 'renameGroup' ? groupTarget : undefined"
+      :groups="groups"
+      :busy="busy"
+      @save="saveGroup"
+      @cancel="dismiss"
+    />
   </AppDialog>
   <ConfirmDialog
     :open="modal === 'delete'"
@@ -286,6 +309,17 @@ onMounted(async () => {
     :busy="busy"
     :error="error"
     @confirm="deleteHost"
+    @close="dismiss"
+  />
+  <ConfirmDialog
+    :open="modal === 'deleteGroup'"
+    :title="t('删除分组')"
+    :icon="Trash2"
+    :description="t('删除分组「{0}」？该分组下的 {1} 台主机将移至「未分组」，不会被删除。', groupTarget, deleteGroupCount)"
+    :confirm-label="t('删除')"
+    :busy="busy"
+    :error="error"
+    @confirm="confirmDeleteGroup"
     @close="dismiss"
   />
   <RecentConnections

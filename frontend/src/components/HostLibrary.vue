@@ -4,19 +4,24 @@ import { ariaShortcuts, shortcutHint, shortcutLabel } from '../shortcuts'
 import { computed, nextTick, reactive, shallowRef, useTemplateRef, watch } from 'vue'
 import {
   ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Folder,
   FolderPlus,
   Layers,
+  Pencil,
   Plus,
   Search,
   Server,
   Settings2,
   Star,
+  Trash2,
   X,
 } from 'lucide-vue-next'
 import { emptyHost, formatTarget } from '../composables/useHosts'
 import { useHostDrag } from '../composables/useHostDrag'
 import type { Host, HostOrder } from '../desktop'
+import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTabs from './ui/AppTabs.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import HostRow from './HostRow.vue'
@@ -33,7 +38,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   create: [host: Host]
   createGroup: []
-  removeEmptyGroup: [name: string]
+  renameGroup: [name: string]
+  deleteGroup: [name: string]
   reorderGroups: [groups: string[]]
   reorderHosts: [order: HostOrder[]]
   edit: [host: Host]
@@ -139,6 +145,24 @@ function create(group = '') {
 function toggleGroup(group: string) {
   if (!collapsed.value.delete(group)) collapsed.value.add(group)
 }
+function groupActions(name: string, folded: boolean): Action[] {
+  if (!name) {
+    return [
+      { label: t('新建主机'), icon: Plus, run: () => create('') },
+      {
+        label: folded ? t('展开分组') : t('折叠分组'),
+        icon: folded ? ChevronsUpDown : ChevronsDownUp,
+        separatorBefore: true,
+        run: () => toggleGroup(''),
+      },
+    ]
+  }
+  return [
+    { label: t('新建主机'), icon: Plus, run: () => create(name) },
+    { label: t('重命名分组'), icon: Pencil, separatorBefore: true, run: () => emit('renameGroup', name) },
+    { label: t('删除分组'), icon: Trash2, danger: true, separatorBefore: true, run: () => emit('deleteGroup', name) },
+  ]
+}
 function clearSearch() {
   query.value = ''
   void nextTick(() => input.value?.focus())
@@ -226,42 +250,50 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
             :data-group-section="value === 'hosts' ? name : undefined"
             :class="{ 'drag-source': value === 'hosts' && drag.draggedGroup.value === name && name !== '' }"
           >
-            <div
+            <ActionMenu
               v-if="value === 'hosts'"
-              ref="groupHeaders"
-              class="group-header"
-              :class="{ 'drop-into': drag.dropIntoGroup.value === name }"
-              :data-group="name"
-              @pointerdown="drag.startGroupDrag($event, name, items.length)"
+              v-slot="{ open }"
+              context
+              :label="t('{0} 分组操作', name || t('未分组'))"
+              :items="() => groupActions(name, folded)"
             >
-              <button class="group-title" :aria-expanded="!folded" @click="toggleGroup(name)">
-                <ChevronDown :size="14" :class="{ '-rotate-90': folded }" />
-                <Folder v-if="name" />
-                <Layers v-else />
-                <span class="truncate">{{ name || t('未分组') }}</span>
-                <span class="count">{{ items.length }}</span>
-              </button>
-              <div class="group-end">
-                <AppTooltip v-if="!items.length" :text="t('移除空分组')" side="right" :disabled="drag.dragging.value">
-                  <button
-                    class="icon-btn remove-group"
-                    :aria-label="t('移除空分组 {0}', name)"
-                    @click="emit('removeEmptyGroup', name)"
+              <div
+                ref="groupHeaders"
+                class="group-header"
+                :class="{ 'drop-into': drag.dropIntoGroup.value === name, 'menu-open': open }"
+                :data-group="name"
+                @pointerdown="drag.startGroupDrag($event, name, items.length)"
+              >
+                <button class="group-title" :aria-expanded="!folded" @click="toggleGroup(name)">
+                  <ChevronDown :size="14" :class="{ '-rotate-90': folded }" />
+                  <Folder v-if="name" />
+                  <Layers v-else />
+                  <span class="truncate">{{ name || t('未分组') }}</span>
+                  <span class="count">{{ items.length }}</span>
+                </button>
+                <div class="group-end">
+                  <AppTooltip
+                    :text="t('在此分组新建主机')"
+                    side="right"
+                    :disabled="drag.dragging.value || open"
                   >
-                    <X :size="14" />
-                  </button>
-                </AppTooltip>
-                <AppTooltip v-else :text="t('在此分组新建主机')" side="right" :disabled="drag.dragging.value">
-                  <button
-                    class="icon-btn"
-                    :aria-label="t('在{0}中新建主机', name || t('未分组'))"
-                    @click="create(name)"
-                  >
-                    <Plus />
-                  </button>
-                </AppTooltip>
+                    <button
+                      class="icon-btn"
+                      :aria-label="t('在{0}中新建主机', name || t('未分组'))"
+                      @click="create(name)"
+                    >
+                      <Plus />
+                    </button>
+                  </AppTooltip>
+                  <ActionMenu
+                    v-if="name"
+                    align="start"
+                    :label="t('{0} 更多操作', name)"
+                    :items="() => groupActions(name, folded)"
+                  />
+                </div>
               </div>
-            </div>
+            </ActionMenu>
             <div class="group-body" :inert="folded">
               <div class="rows">
                 <button
@@ -536,10 +568,13 @@ aside[inert] {
   overflow: clip;
 }
 .group-header:hover,
-.group-header:has(.group-end :focus-visible) {
+.group-header.menu-open,
+.group-header:has(.group-end :is(:focus-visible, [aria-expanded='true'])) {
   background: var(--group-hover-bg);
 }
-.group-header:hover .group-title {
+.group-header:hover .group-title,
+.group-header.menu-open .group-title,
+.group-header:has(.group-end :is(:focus-visible, [aria-expanded='true'])) .group-title {
   color: var(--ink);
 }
 .group-end {
@@ -547,6 +582,7 @@ aside[inert] {
   inset: 0 0 0 auto;
   display: flex;
   align-items: center;
+  gap: 2px;
   padding: 0 4px 0 24px;
   border-radius: 0 var(--control-radius) var(--control-radius) 0;
   background: linear-gradient(to right, transparent, var(--group-hover-bg) 20px);
@@ -554,7 +590,8 @@ aside[inert] {
   pointer-events: none;
 }
 .library:not(.dragging) .group-header:not(.drop-into):hover .group-end,
-.library:not(.dragging) .group-header:not(.drop-into):has(:focus-visible) .group-end {
+.library:not(.dragging) .group-header:not(.drop-into).menu-open .group-end,
+.library:not(.dragging) .group-header:not(.drop-into):has(.group-end :is(:focus-visible, [aria-expanded='true'])) .group-end {
   opacity: 1;
   pointer-events: auto;
 }
@@ -563,10 +600,6 @@ aside[inert] {
     opacity: 1;
     pointer-events: auto;
   }
-}
-.remove-group:enabled:hover {
-  background: var(--danger-soft);
-  color: var(--error);
 }
 .group-title {
   flex: 1;
