@@ -6,6 +6,12 @@
   src: url('./assets/fonts/source-han-sans/SourceHanSansCN-VF.woff2') format('woff2');
   font-weight: 250 900;
   font-display: swap;
+  /* Source Han Sans CN uses hhea/usWin 1160/-288 (midpoint +436) instead of
+     sTypo 880/-120, pushing text ~1.5px below flex-centered icons. Align the
+     line-box midpoint to +365 (between Latin cap center +366.5 and CJK +380). */
+  ascent-override: 90%;
+  descent-override: 17%;
+  line-gap-override: 0%;
 }
 /* Only the open/closed fraction animates. A resized window uses its new width immediately. */
 @property --rail-fold {
