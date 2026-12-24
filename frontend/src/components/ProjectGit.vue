@@ -675,13 +675,17 @@ header span,
   padding: 0 8px;
 }
 .commit-list {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 .commit-row {
-  display: grid;
-  gap: 2px;
-  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  flex: none;
+  padding: 8px 10px;
   border-radius: 6px;
   text-align: left;
   color: var(--label);
