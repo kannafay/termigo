@@ -156,13 +156,13 @@ function openSnippets() {
   searching.value = false
   snippetSession.value = id.value
 }
-async function insertSnippet(text: string) {
+async function insertSnippet(text: string, execute = false) {
   const target = snippetSession.value
   snippetSession.value = ''
   await nextTick()
   if (disposed || !target || target !== id.value || !props.active || !props.focused) return
   terminal.focus()
-  input.paste(text)
+  input.paste(text, execute)
 }
 
 function actions(): Action[] {

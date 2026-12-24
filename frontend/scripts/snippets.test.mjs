@@ -1,11 +1,41 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { validCommand, validSnippet } from '../src/terminal/snippets.ts'
+import {
+  commandPreview,
+  filterSnippets,
+  maxSnippetLength,
+  normalizeCommand,
+  snippetGroups,
+  ungroupedFilter,
+  validCommand,
+  validGroup,
+  validSnippet,
+} from '../src/terminal/snippets.ts'
 
-test('only nonempty single-line commands may be inserted', () => {
+test('snippets allow single-line and multi-line scripts while blocking control characters', () => {
   assert.ok(validSnippet({ name: '查看状态', command: 'git status --short' }))
+  assert.ok(validSnippet({ name: '部署脚本', group: '运维', command: 'cd /srv/app\r\ngit pull\n\tsystemctl restart app', autoRun: true }))
+  assert.equal(normalizeCommand('a\r\nb\rc'), 'a\nb\nc')
   assert.equal(validSnippet({ name: ' ', command: 'ls' }), false)
-  for (const text of [null, 0, '', '  ', 'a\rb', 'a\nb', 'x\x03', 'a\u2028b', 'a\x1b[A', 'x\t']) {
+  assert.equal(validSnippet({ name: 'ok', command: 'ls', autoRun: 'yes' }), false)
+  assert.equal(validGroup('生产环境'), true)
+  assert.equal(validGroup(' 首尾空格 '), false)
+  assert.equal(validGroup('a'.repeat(41)), false)
+  assert.equal(validCommand('a'.repeat(maxSnippetLength + 1)), false)
+  for (const text of [null, 0, '', '  ', 'x\x03', 'a\u2028b', 'a\x1b[A', 'a\x00b']) {
     assert.equal(validCommand(text), false)
   }
+})
+
+test('groups, multi-term filtering and multiline previews work together', () => {
+  const items = [
+    { name: '重启 Nginx', group: '运维', command: 'sudo nginx -t\nsudo systemctl reload nginx', autoRun: true },
+    { name: '磁盘占用', group: '监控', command: 'df -h' },
+    { name: '快速查看', command: 'ls -la' },
+  ]
+  assert.deepEqual(snippetGroups(items), ['监控', '运维'])
+  assert.deepEqual(filterSnippets(items, 'nginx reload').map((i) => i.name), ['重启 Nginx'])
+  assert.deepEqual(filterSnippets(items, '', '监控').map((i) => i.name), ['磁盘占用'])
+  assert.deepEqual(filterSnippets(items, '', ungroupedFilter).map((i) => i.name), ['快速查看'])
+  assert.deepEqual(commandPreview('\n  echo hi\necho bye\n'), { firstLine: 'echo hi', extraLines: 3 })
 })

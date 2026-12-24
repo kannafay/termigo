@@ -148,11 +148,16 @@ test('a pending menu paste precedes the next keystroke', async () => {
   ])
 })
 
-test('inserting a snippet uses the paste queue without reading the clipboard or adding Enter', async () => {
+test('inserting a snippet uses the paste queue without reading the clipboard and optionally runs Enter', async () => {
   const { actions, state } = pane()
   actions.paste('git status')
+  actions.paste('uptime', true)
   await setImmediate()
-  assert.deepEqual(state.writes, [['first', 'git status']])
+  assert.deepEqual(state.writes, [
+    ['first', 'git status'],
+    ['first', 'uptime'],
+    ['first', '\r'],
+  ])
 })
 
 test('a clipboard read cannot follow focus or a reconnect into a different session', async () => {

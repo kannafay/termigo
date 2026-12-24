@@ -91,7 +91,7 @@ export function bindTerminalInput(
     selectText(terminal)
   }
 
-  function paste(value?: string) {
+  function paste(value?: string, execute = false) {
     const key = session()
     if (!key || !area) return
     const generation = pasteGeneration
@@ -105,6 +105,7 @@ export function bindTerminalInput(
         pasting = true
         try {
           terminal.paste(text)
+          if (execute) send(key, '\r')
         } finally {
           pasting = false
         }

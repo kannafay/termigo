@@ -20,7 +20,7 @@ export const commands = {
   paste: action('终端', '粘贴', 'Ctrl+V'),
   selectOutput: action('终端', '全选终端文本', 'Ctrl+Shift+A'),
   findOutput: action('终端', '搜索终端', 'Ctrl+Shift+F'),
-  snippets: action('终端', '命令片段'),
+  snippets: action('终端', '命令片段', 'Ctrl+Shift+P'),
   splitRight: action('终端', '向右分屏'),
   splitDown: action('终端', '向下分屏'),
   back: action('文件管理', '后退', 'Alt+ArrowLeft'),

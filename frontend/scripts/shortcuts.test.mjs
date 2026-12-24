@@ -26,8 +26,8 @@ test('defaults work in the matching area and expose readable and accessible labe
   assert.equal(matchShortcut({ code: 'F5' }, 'debug'), 'debug')
   assert.equal(matchShortcut({ code: 'F5' }, 'refresh'), 'refresh')
   assert.equal(shortcutLabel('tabLeft'), 'Ctrl+Shift+←')
-  assert.equal(ariaShortcuts('tabLeft', 'snippets'), 'Control+Shift+ArrowLeft')
-  assert.equal(shortcutHint('snippets'), '命令片段')
+  assert.equal(ariaShortcuts('tabLeft', 'snippets'), 'Control+Shift+ArrowLeft Control+Shift+P')
+  assert.equal(shortcutHint('snippets'), '命令片段 (Ctrl+Shift+P)')
 })
 
 test('physical modifiers use a stable order and ignore composition or consumed events', () => {
