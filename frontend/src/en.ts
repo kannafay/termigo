@@ -1244,4 +1244,7 @@ export const english = {
   '已成功登录 {0}，是否将本次输入的密码加密保存到凭据库，以便下次自动登录？': 'Signed in to {0}. Save this password encrypted in the vault for automatic sign-in next time?',
   '不再提示': 'Never ask for this host',
   '已保存密码到凭据库': 'Password saved to vault',
+  '已连接': 'Connected',
+  '已连接 · {0} 个会话': 'Connected · {0} sessions',
+  '连接中…': 'Connecting…',
 } as const

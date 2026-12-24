@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { language, t } from '../i18n.ts'
-import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, shallowRef, useTemplateRef, watch, watchEffect } from 'vue'
 import {
   Activity,
   CircleDot,
@@ -33,6 +33,7 @@ import { attachTerminalHighlights, highlightRules, highlightsEnabled } from '../
 import { useReconnect } from '../composables/useReconnect'
 import { beginSession } from '../composables/sessionAttempt'
 import { useBroadcastContext } from '../composables/useBroadcast'
+import { useHostStatus } from '../composables/useHostStatus'
 import { formatTarget } from '../composables/useHosts'
 import { mergeLogin } from '../hosts/jumpChain'
 import { dismissPasswordPrompt, isPasswordPromptDismissed } from '../hosts/passwordPrompt'
@@ -73,7 +74,9 @@ const emit = defineEmits<{
   hostsUpdated: [hosts: Host[]]
 }>()
 const broadcast = useBroadcastContext()
+const hostStatus = useHostStatus()
 const paneId = `${props.tabKey}:${props.paneKey}`
+const statusKey = `terminal:${paneId}`
 const targetDetail = computed(() => (props.host ? formatTarget(props.host) : ''))
 const broadcasting = computed(() => broadcast.isTargetActive(paneId))
 let unregisterBroadcast: (() => void) | undefined
@@ -407,6 +410,21 @@ function onPasswordSaved(updated: Host[]) {
 const isConnecting = computed(() => !!props.host && !ended.value && !prompt.value && (opening.value || awaitingOutput.value))
 const waitingAuth = computed(() => !!props.host && !ended.value && !!prompt.value)
 const statusVisible = computed(() => !!(ended.value || pending.value || isConnecting.value || waitingAuth.value))
+
+watchEffect(() => {
+  const hostId = props.host?.id
+  if (!hostId) {
+    hostStatus?.clear(statusKey)
+    return
+  }
+  if (isConnecting.value || pending.value || waitingAuth.value) {
+    hostStatus?.report(statusKey, hostId, 'connecting')
+  } else if (id.value && !ended.value) {
+    hostStatus?.report(statusKey, hostId, 'connected')
+  } else {
+    hostStatus?.clear(statusKey)
+  }
+})
 const connectingText = computed(() => {
   const host = props.host
   if (!host) return ''
@@ -671,6 +689,7 @@ watch(terminalFont, (font) => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  hostStatus?.clear(statusKey)
   unregisterBroadcast?.()
   highlighter?.dispose()
   input?.dispose()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { inject, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { inject, onBeforeUnmount, onMounted, shallowRef, useId, useTemplateRef, watch, watchEffect } from 'vue'
 import { LoaderCircle, RefreshCw, ServerOff } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import { Hosts, Sessions, type Directory, type Host } from '../desktop'
@@ -8,6 +8,7 @@ import { createProject, createSftpConnection, type Project } from '../composable
 import DirectoryPane from './DirectoryPane.vue'
 import RemoteTextEditor from './RemoteTextEditor.vue'
 import { useProjectFiles } from '../composables/useProjectFiles'
+import { useHostStatus } from '../composables/useHostStatus'
 import { watchEdits, type EditStatus } from '../composables/useExitProtection'
 import { transferKey } from '../composables/useTransfers'
 import type { TextTarget } from '../composables/useRemoteText'
@@ -32,6 +33,17 @@ const emit = defineEmits<{
 }>()
 const connection = project?.connection ?? createSftpConnection(Sessions, host)
 const { id, prompt, failure, cancel, connect } = connection
+const hostStatus = useHostStatus()
+const statusKey = `sftp:${useId()}`
+watchEffect(() => {
+  if (!host.id) {
+    hostStatus?.clear(statusKey)
+    return
+  }
+  if (id.value) hostStatus?.report(statusKey, host.id, 'connected')
+  else if (!failure.value) hostStatus?.report(statusKey, host.id, 'connecting')
+  else hostStatus?.clear(statusKey)
+})
 const editor = shallowRef<TextTarget>()
 const pane = useTemplateRef('pane')
 const status = useTemplateRef('status')
@@ -82,7 +94,10 @@ function openProject(directory: Directory) {
 }
 
 onMounted(connection.attach)
-onBeforeUnmount(connection.detach)
+onBeforeUnmount(() => {
+  hostStatus?.clear(statusKey)
+  connection.detach()
+})
 </script>
 
 <template>

@@ -33,6 +33,7 @@ import { useAppDialogs } from './composables/useAppDialogs'
 import { useAppLifecycle } from './composables/useAppLifecycle'
 import { useAppShortcuts } from './composables/useAppShortcuts'
 import { provideBroadcast } from './composables/useBroadcast'
+import { provideHostStatus } from './composables/useHostStatus'
 import { Hosts, Sessions, type Host } from './desktop'
 
 const TerminalWorkspace = defineAsyncComponent(() => import('./components/TerminalWorkspace.vue'))
@@ -64,6 +65,7 @@ const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
 const autoReconnect = shallowRef(localStorage.getItem('autoReconnect') === 'true')
 const selected = computed(() => tabs.value.find((t) => t.key === active.value)?.host?.id)
 const broadcast = provideBroadcast()
+const hostStatus = provideHostStatus()
 const sshImportOpen = shallowRef(false)
 const presetsOpen = shallowRef(false)
 const {
@@ -189,6 +191,7 @@ onMounted(async () => {
         :hosts="hosts"
         :groups="groups"
         :selected="selected"
+        :statuses="hostStatus.statuses.value"
         :mode="mode"
         :busy="busy"
         :update-available="!!updates.offered.value"

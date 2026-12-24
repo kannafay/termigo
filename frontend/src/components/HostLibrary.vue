@@ -23,6 +23,7 @@ import { emptyHost, formatTarget } from '../composables/useHosts'
 import { useHostDrag } from '../composables/useHostDrag'
 import { hostBadgeStyle } from '../hosts/appearance'
 import { parseCollapsedGroups } from '../hosts/order'
+import type { HostStatusSummary } from '../hosts/status'
 import { hostIconComponent } from './hostAppearance'
 import type { Host, HostOrder } from '../desktop'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
@@ -34,6 +35,7 @@ const props = defineProps<{
   hosts: Host[] | undefined
   groups: string[]
   selected?: string
+  statuses?: Record<string, HostStatusSummary>
   mode: string
   updateAvailable: boolean
   busy?: boolean
@@ -409,6 +411,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal 
                   <HostRow
                     :host="host"
                     :selected="selected === host.id"
+                    :status="statuses?.[host.id]"
                     :in-favorites="value === 'favorites'"
                     :dragging="drag.dragging.value"
                     @connect="emit('connect', host)"

@@ -4,12 +4,24 @@ import { computed } from 'vue'
 import { FolderCode, FolderInput, FolderOpen, Pencil, Star, Trash2 } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import { hostBadgeStyle } from '../hosts/appearance'
+import type { HostStatusSummary } from '../hosts/status'
 import { hostIconComponent } from './hostAppearance'
 import type { Host } from '../desktop'
 import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
-const { host, dragging } = defineProps<{ host: Host; selected: boolean; inFavorites: boolean; dragging?: boolean }>()
+const { host, dragging, status } = defineProps<{
+  host: Host
+  selected: boolean
+  inFavorites: boolean
+  dragging?: boolean
+  status?: HostStatusSummary
+}>()
+const statusLabel = computed(() => {
+  if (!status) return ''
+  if (status.state === 'connected') return status.count > 1 ? t('已连接 · {0} 个会话', status.count) : t('已连接')
+  return t('连接中…')
+})
 const emit = defineEmits<{
   connect: []
   files: []
@@ -33,7 +45,7 @@ const actions = computed(() => [
   <ActionMenu v-slot="{ open }" context :label="t('{0} 主机操作', host.name)" :items="actions">
     <div class="host" :class="{ 'menu-open': open }">
       <AppTooltip
-        :text="[host.name, host.group, formatTarget(host)].filter(Boolean).join('\n')"
+        :text="[host.name, statusLabel, host.group, formatTarget(host)].filter(Boolean).join('\n')"
         side="right"
         :side-offset="20"
         :disabled="open || dragging"
@@ -41,11 +53,16 @@ const actions = computed(() => [
         <button
           class="open-host"
           :aria-current="selected || undefined"
-          :aria-label="t('连接 {0} {1}', host.name, formatTarget(host))"
+          :aria-label="
+            statusLabel
+              ? t('连接 {0} {1}', host.name, `${statusLabel} ${formatTarget(host)}`)
+              : t('连接 {0} {1}', host.name, formatTarget(host))
+          "
           @click="emit('connect')"
         >
           <span class="server" :style="hostBadgeStyle(host.color, host.icon)">
             <component :is="hostIconComponent(host.icon)" :size="16" />
+            <span v-if="status" class="status-dot" :data-state="status.state" aria-hidden="true" />
           </span>
           <span class="name">
             <Star v-if="host.favorite && !inFavorites" :size="12" class="gold" fill="currentColor" />
@@ -74,6 +91,8 @@ const actions = computed(() => [
 }
 .host {
   --row-end: 4px;
+  --row-hover-bg: color-mix(in srgb, var(--ink) 5%, var(--sidebar));
+  --row-bg: var(--sidebar);
   position: relative;
   border-radius: var(--control-radius);
   padding: 0 var(--row-end) 0 8px;
@@ -82,7 +101,8 @@ const actions = computed(() => [
 .host:hover,
 .host.menu-open,
 .host:has([aria-expanded='true']) {
-  background: var(--hover);
+  --row-bg: var(--row-hover-bg);
+  background: var(--row-hover-bg);
 }
 .host:hover,
 .host:has(:focus-visible, [aria-expanded='true']) {
@@ -121,12 +141,27 @@ const actions = computed(() => [
   padding: 10px 0;
 }
 .server {
+  position: relative;
   grid-row: span 2;
   display: grid;
   place-items: center;
   background: var(--accent-soft);
   color: var(--accent);
   border-radius: var(--control-radius);
+}
+.status-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--status-connected);
+  box-shadow: 0 0 0 2px var(--row-bg);
+  pointer-events: none;
+}
+.status-dot[data-state='connecting'] {
+  background: var(--broadcast);
 }
 .name {
   font-size: 13px;
@@ -151,10 +186,33 @@ const actions = computed(() => [
       scale 220ms var(--settle),
       opacity 140ms var(--ease);
   }
+  .status-dot {
+    transition:
+      background-color 150ms var(--ease),
+      box-shadow 130ms var(--ease),
+      scale 180ms var(--settle),
+      opacity 140ms var(--ease);
+  }
+  .status-dot[data-state='connecting'] {
+    animation: status-pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes status-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.4;
+    }
+  }
   @starting-style {
     .gold {
       opacity: 0;
       scale: 0.5;
+    }
+    .status-dot {
+      opacity: 0;
+      scale: 0.4;
     }
   }
 }
