@@ -6,6 +6,7 @@ import EndpointFields from './EndpointFields.vue'
 import JumpPicker from './JumpPicker.vue'
 import type { Host } from '../desktop'
 import { hostJumpChain, validateJumpSelection, wouldCreateJumpCycle } from '../hosts/jumpChain'
+import ScrollArea from './ui/ScrollArea.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
 const props = defineProps<{ initial: Host; hosts: Host[] }>()
@@ -101,21 +102,23 @@ defineExpose({ prepare })
         <span v-else-if="issue === 'missing'" class="warning" role="alert">{{ t('跳板机已不存在，请重新选择') }}</span>
       </template>
     </template>
-    <div v-else-if="kind !== 'direct'" class="fields">
-      <EndpointFields ref="endpoint" :label="t('代理地址')" v-model:address="address" v-model:port="port" />
-      <label>
-        {{ t('代理用户名') }}
-        <input
-          v-model.trim="user"
-          maxlength="255"
-          spellcheck="false"
-          :placeholder="t('无需认证时留空')"
-          :aria-invalid="issue === 'user'"
-          @input="issue = ''"
-        />
-        <span v-if="issue === 'user'" class="warning" role="alert">{{ t('请输入有效的代理用户名') }}</span>
-      </label>
-    </div>
+    <ScrollArea v-else-if="kind !== 'direct'" class="fields-scroll" padding="2px 24px 12px" fade>
+      <div class="fields">
+        <EndpointFields ref="endpoint" :label="t('代理地址')" v-model:address="address" v-model:port="port" />
+        <label>
+          {{ t('代理用户名') }}
+          <input
+            v-model.trim="user"
+            maxlength="255"
+            spellcheck="false"
+            :placeholder="t('无需认证时留空')"
+            :aria-invalid="issue === 'user'"
+            @input="issue = ''"
+          />
+          <span v-if="issue === 'user'" class="warning" role="alert">{{ t('请输入有效的代理用户名') }}</span>
+        </label>
+      </div>
+    </ScrollArea>
   </div>
 </template>
 
@@ -137,11 +140,14 @@ defineExpose({ prepare })
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.fields-scroll {
+  flex: 1;
+  min-height: 0;
+  margin: -2px -24px -12px;
+}
 .fields {
   display: grid;
   gap: var(--field-gap);
   align-content: start;
-  min-height: 0;
-  overflow-y: auto;
 }
 </style>

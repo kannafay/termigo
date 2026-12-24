@@ -351,10 +351,6 @@ async function submit() {
 }
 .favorite[aria-pressed='true'] {
   color: var(--strong);
-  background: color-mix(in srgb, var(--favorite) 12%, transparent);
-}
-.favorite[aria-pressed='true']:enabled:hover {
-  background: color-mix(in srgb, var(--favorite) 18%, transparent);
 }
 .favorite[aria-pressed='true'] > svg {
   color: var(--favorite);
