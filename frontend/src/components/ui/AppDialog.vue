@@ -210,7 +210,6 @@ function requestClose(open: boolean) {
   margin: 0;
   padding: 14px var(--dialog-inset);
   background: var(--sidebar);
-  border-top: 0;
 }
 .heading {
   display: flex;

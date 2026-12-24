@@ -392,8 +392,7 @@ kbd {
   justify-content: flex-end;
   gap: 8px;
   margin-top: var(--field-gap);
-  border-top: 1px solid var(--separator);
-  padding-top: var(--field-gap);
+  padding-top: 4px;
 }
 .form > .actions {
   margin-top: 0;

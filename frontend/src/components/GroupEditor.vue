@@ -55,7 +55,7 @@ function submit() {
       />
     </label>
     <p v-if="issue" :id="errorId" class="warning" role="alert">{{ issue }}</p>
-    <ScrollArea v-if="moving" class="group-scroll">
+    <ScrollArea v-if="moving" class="group-scroll" padding="4px">
       <div class="choices" role="group" :aria-label="t('选择分组')">
         <button
           v-for="group in [...groups, '']"
@@ -96,7 +96,6 @@ function submit() {
   display: grid;
   align-content: start;
   grid-template-columns: minmax(0, 1fr);
-  padding: 4px;
   gap: 2px;
 }
 .choices button {
