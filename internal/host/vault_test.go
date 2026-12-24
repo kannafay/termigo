@@ -64,8 +64,8 @@ func TestVaultPortable(t *testing.T) {
 	}
 	target := h
 	target.Address = "other.example.test"
-	if _, err := s.Save(target); err == nil {
-		t.Fatal("changed target without re-entering password")
+	if _, err := s.Save(target); !errors.Is(err, ErrLocked) {
+		t.Fatalf("changed target while locked: got %v, want ErrLocked", err)
 	}
 	listed, err := s.List()
 	if err != nil || !reflect.DeepEqual(listed[0], h) {
@@ -107,6 +107,25 @@ func TestVaultPortable(t *testing.T) {
 	if _, err := other.credential(target); err == nil {
 		t.Fatal("read with forged endpoint")
 	}
+	// While unlocked, changing port/address/user with the same auth method re-seals the credential cleanly.
+	rebound := h
+	rebound.Port = 56103
+	if hosts, err = other.Save(rebound); err != nil || !hosts[0].HasSecret || hosts[0].Port != 56103 {
+		t.Fatalf("rebind port while unlocked: %v", err)
+	}
+	rebound = hosts[0]
+	if secret, err := other.credential(rebound); err != nil || string(secret) != store.Secret {
+		t.Fatalf("could not decrypt after port rebind: %v", err)
+	}
+	if _, err := other.credential(h); err == nil {
+		t.Fatal("old port still decrypted after rebind")
+	}
+	wrongAuth := rebound
+	wrongAuth.Auth = AuthKey
+	if _, err := other.Save(wrongAuth); err == nil {
+		t.Fatal("changed auth method without replacing secret")
+	}
+	h = rebound
 	if hosts, err = other.SaveCredential(h, CredentialEdit{Action: "forget"}); err != nil || hosts[0].HasSecret || bytes.Contains(testFile(t, other.path), []byte("sealed")) {
 		t.Fatal("failed to remove credential")
 	}

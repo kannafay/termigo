@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { nextTick, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
-import { ArrowLeftRight, Folder, KeyRound, Network, Server, Star } from 'lucide-vue-next'
+import { ArrowLeftRight, CircleAlert, Folder, KeyRound, Network, Server, Star } from 'lucide-vue-next'
 import { Hosts, message, type CredentialEdit, type Host } from '../desktop'
 import { normalizeStartupCommand, validateStartupCommand } from '../terminal/startup'
 import EndpointFields from './EndpointFields.vue'
@@ -103,7 +103,14 @@ async function submit() {
   const rules = forwards.value?.prepare()
   if (!rules) return showIssue('forwards')
   const { edit, auth, identityFile, agentForward } = credentials
-  if (edit.action === 'store') {
+  const targetChanged =
+    !!props.initial.hasSecret &&
+    edit.action === '' &&
+    auth === props.initial.auth &&
+    (form.value.address.trim() !== props.initial.address ||
+      form.value.port !== props.initial.port ||
+      form.value.user.trim() !== props.initial.user)
+  if (edit.action === 'store' || targetChanged) {
     const current = props.initial
     // Disabling the fieldset blurs the submitting control before the nested dialog opens.
     const opener = document.activeElement
@@ -239,9 +246,12 @@ async function submit() {
           <HostForwards v-else ref="forwards" :initial="initial.forwards" />
         </template>
       </AppTabs>
-      <p ref="failure" v-if="vaultError || error" tabindex="-1" role="alert" class="warning editor-warning">
-        {{ vaultError || error }}
-      </p>
+      <div v-if="vaultError || error" class="editor-error-row">
+        <p ref="failure" tabindex="-1" role="alert" class="warning editor-warning">
+          <CircleAlert :size="15" aria-hidden="true" />
+          <span>{{ vaultError || error }}</span>
+        </p>
+      </div>
       <div class="editor-footer">
         <button
           type="button"
@@ -314,11 +324,28 @@ async function submit() {
 .startup-command[aria-invalid='true']:focus {
   box-shadow: 0 0 0 1px var(--error);
 }
+.editor-error-row {
+  flex: none;
+  padding: 0 24px 4px calc(var(--dialog-rail-width, 172px) + 24px);
+  background: linear-gradient(
+    to right,
+    var(--sidebar) var(--dialog-rail-width, 172px),
+    var(--panel) var(--dialog-rail-width, 172px)
+  );
+}
 .editor-warning {
   margin: 0;
-  padding: 10px var(--dialog-inset);
-  border-top: 1px solid var(--separator);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.4;
   background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.editor-warning > svg {
+  flex: none;
 }
 .editor-footer {
   flex: none;
@@ -356,6 +383,10 @@ async function submit() {
   color: var(--favorite);
 }
 @media (max-width: 560px) {
+  .editor-error-row {
+    padding: 0 var(--dialog-inset) 8px;
+    background: var(--panel);
+  }
   .editor-footer {
     padding-inline: var(--dialog-inset);
     background: var(--sidebar);

@@ -46,9 +46,25 @@ func (s *Service) updateCredential(old record, h Host, edit CredentialEdit) (rec
 			r.HasSecret = true
 			r.KeyFingerprint = old.KeyFingerprint
 			if !bytes.Equal(binding(old.Host), binding(r.Host)) || r.IdentityFile != "" {
-				return record{}, errors.New("登录目标或认证方式已更改，请重新提供凭据或移除原凭据")
+				if old.Auth != r.Auth || r.IdentityFile != "" {
+					return record{}, errors.New("登录目标或认证方式已更改，请重新提供凭据或移除原凭据")
+				}
+				if err := s.checkVault(); err != nil {
+					return record{}, err
+				}
+				box, err := aead(s.key)
+				if err != nil {
+					return record{}, err
+				}
+				data, err := box.Open(nil, nil, old.Box, binding(old.Host))
+				if err != nil {
+					return record{}, ErrInvalidCredential
+				}
+				defer clear(data)
+				r.Box = box.Seal(nil, nil, data, binding(r.Host))
+			} else {
+				r.Box = old.Box
 			}
-			r.Box = old.Box
 		}
 	case "forget":
 		// The original private key file is never modified.
