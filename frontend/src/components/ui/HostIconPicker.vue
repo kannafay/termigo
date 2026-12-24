@@ -3,7 +3,7 @@ import { t } from '../../i18n.ts'
 import { computed, shallowRef } from 'vue'
 import { RotateCcw } from 'lucide-vue-next'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
-import { hostBadgeStyle, hostColorTokens, normalizeHostColor, normalizeHostIcon } from '../../hosts/appearance'
+import { hostColorTokens, normalizeHostColor, normalizeHostIcon } from '../../hosts/appearance'
 import { hostColorPresets, hostIconComponent, hostIconPresets } from '../hostAppearance'
 import AppTooltip from './AppTooltip.vue'
 import { useOverlayZIndex } from './dialogLayer'
@@ -17,8 +17,8 @@ const overlayZ = useOverlayZIndex(5)
 const activeIconId = computed(() => normalizeHostIcon(icon.value))
 const activeColorId = computed(() => normalizeHostColor(color.value))
 const activeIcon = computed(() => hostIconComponent(activeIconId.value))
-const activeBadgeStyle = computed(() => hostBadgeStyle(activeColorId.value))
 const activeTokens = computed(() => hostColorTokens(activeColorId.value))
+const badgeVars = computed(() => ({ '--badge-fg': activeTokens.value.fg, '--badge-bg': activeTokens.value.bg }))
 const customized = computed(() => activeIconId.value !== '' || activeColorId.value !== '')
 
 function reset() {
@@ -29,18 +29,17 @@ function reset() {
 
 <template>
   <PopoverRoot v-model:open="open" modal>
-    <AppTooltip :text="t('主机图标与颜色')" :disabled="open" side="top">
-      <PopoverTrigger as-child>
-        <button
-          type="button"
-          class="badge-trigger"
-          :style="activeBadgeStyle"
-          :aria-label="t('主机图标与颜色')"
-        >
-          <component :is="activeIcon" :size="16" aria-hidden="true" />
-        </button>
-      </PopoverTrigger>
-    </AppTooltip>
+    <PopoverTrigger as-child>
+      <button
+        type="button"
+        class="badge-trigger"
+        :class="{ open }"
+        :style="badgeVars"
+        :aria-label="t('主机图标与颜色')"
+      >
+        <component :is="activeIcon" :size="16" aria-hidden="true" />
+      </button>
+    </PopoverTrigger>
     <PopoverPortal>
       <PopoverContent
         class="icon-popover popup popup-surface"
@@ -99,17 +98,16 @@ function reset() {
   width: var(--control-height);
   height: var(--control-height);
   border-radius: var(--control-radius);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
+  color: var(--badge-fg);
+  background: var(--badge-bg);
 }
 .badge-trigger:hover {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 38%, transparent);
+  background: color-mix(in srgb, var(--badge-fg) 20%, transparent);
 }
-.badge-trigger[data-state='open'],
+.badge-trigger.open,
 .badge-trigger:focus-visible {
   outline: none;
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, currentColor 34%, transparent),
-    var(--focus-ring);
+  box-shadow: var(--focus-ring);
 }
 :deep(.icon-popover) {
   width: 238px;
@@ -187,7 +185,11 @@ function reset() {
     0 0 0 3.5px var(--accent);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .badge-trigger,
+  .badge-trigger {
+    transition:
+      background-color 130ms var(--ease),
+      color 130ms var(--ease);
+  }
   .color-dot {
     transition: box-shadow 120ms var(--ease);
   }
