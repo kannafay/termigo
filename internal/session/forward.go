@@ -25,6 +25,11 @@ func appendForwards(args []string, rules []host.Forward) []string {
 		if rule.Disabled {
 			continue
 		}
+		if rule.Direction == host.ForwardDynamic {
+			listen := net.JoinHostPort("127.0.0.1", strconv.Itoa(rule.ListenPort))
+			args = append(args, "-D", listen)
+			continue
+		}
 		flag := "-L"
 		if rule.Direction == host.ForwardRemote {
 			flag = "-R"
@@ -75,6 +80,7 @@ func startForwards(client *ssh.Client, rules []host.Forward) (func(), error) {
 			return nil, fmt.Errorf("无法监听%s端口 %d，请检查端口占用和转发权限", side, rule.ListenPort)
 		}
 		listeners = append(listeners, l)
+		dynamic := rule.Direction == host.ForwardDynamic
 		workers.Go(func() {
 			for {
 				conn, err := l.Accept()
@@ -88,7 +94,11 @@ func startForwards(client *ssh.Client, rules []host.Forward) (func(), error) {
 				case slots <- struct{}{}:
 					workers.Go(func() {
 						defer func() { <-slots }()
-						forwardStream(ctx, conn, target, dial)
+						if dynamic {
+							serveSOCKS5(ctx, conn, dial)
+						} else {
+							forwardStream(ctx, conn, target, dial)
+						}
 					})
 				default:
 					_ = conn.Close()
@@ -108,6 +118,10 @@ func forwardStream(ctx context.Context, incoming net.Conn, target string, dial f
 		return
 	}
 	defer outgoing.Close()
+	pipeStreams(ctx, incoming, outgoing)
+}
+
+func pipeStreams(ctx context.Context, incoming, outgoing net.Conn) {
 	closeBoth := func() {
 		_ = incoming.Close()
 		_ = outgoing.Close()

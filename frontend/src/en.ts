@@ -995,4 +995,7 @@ export const english = {
   '无法创建日志文件: {0}': 'Cannot create log file: {0}',
   '无法写入日志文件: {0}': 'Cannot write log file: {0}',
   '导出内容超过 32 MiB 上限': 'Export exceeds the 32 MiB limit.',
+  '动态转发': 'Dynamic',
+  '本地 SOCKS5 代理': 'Local SOCKS5 proxy',
+  '动态转发在本地 127.0.0.1 监听 SOCKS5 代理，由 SSH 服务器转发连接。': 'Dynamic forwarding listens for SOCKS5 on 127.0.0.1 and routes traffic through the SSH server.',
 } as const

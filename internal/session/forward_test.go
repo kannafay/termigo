@@ -11,6 +11,7 @@ func TestAppendForwards(t *testing.T) {
 	t.Parallel()
 	local := host.Forward{Direction: host.ForwardLocal, ListenPort: 3000, Address: "::1", Port: 8000}
 	remote := host.Forward{Direction: host.ForwardRemote, ListenPort: 4000, Address: "dev.test", Port: 9000}
+	dynamic := host.Forward{Direction: host.ForwardDynamic, ListenPort: 1080}
 	off := local
 	off.Disabled = true
 	for _, tc := range []struct {
@@ -20,7 +21,11 @@ func TestAppendForwards(t *testing.T) {
 	}{
 		{"existing host", nil, []string{"-v"}},
 		{"disabled", []host.Forward{off}, []string{"-v"}},
-		{"mixed", []host.Forward{local, off, remote}, []string{"-v", "-L", "127.0.0.1:3000:[::1]:8000", "-R", "127.0.0.1:4000:dev.test:9000", "-o", "ExitOnForwardFailure=yes"}},
+		{
+			"mixed",
+			[]host.Forward{local, off, remote, dynamic},
+			[]string{"-v", "-L", "127.0.0.1:3000:[::1]:8000", "-R", "127.0.0.1:4000:dev.test:9000", "-D", "127.0.0.1:1080", "-o", "ExitOnForwardFailure=yes"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

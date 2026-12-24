@@ -67,3 +67,35 @@ func TestForwardStorage(t *testing.T) {
 		t.Fatal("did not clear forwards")
 	}
 }
+
+func TestDynamicForwards(t *testing.T) {
+	t.Parallel()
+	normalized, err := Normalize(Host{
+		User: "dev", Address: "example.test", Port: 22,
+		Forwards: []Forward{
+			{Direction: ForwardDynamic, ListenPort: 1080, Address: "ignored.test", Port: 9999},
+			{Direction: ForwardRemote, ListenPort: 1080, Address: "127.0.0.1", Port: 3000},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normalized.Forwards[0].Address != "" || normalized.Forwards[0].Port != 0 {
+		t.Fatalf("dynamic forward kept target fields: %+v", normalized.Forwards[0])
+	}
+	if _, err := Normalize(Host{
+		User: "dev", Address: "example.test", Port: 22,
+		Forwards: []Forward{
+			{Direction: ForwardLocal, ListenPort: 1080, Address: "127.0.0.1", Port: 80},
+			{Direction: ForwardDynamic, ListenPort: 1080},
+		},
+	}); err == nil {
+		t.Fatal("local and dynamic forward collision accepted")
+	}
+	if _, err := Normalize(Host{
+		User: "dev", Address: "example.test", Port: 22,
+		Forwards: []Forward{{Direction: ForwardDynamic, ListenPort: 0}},
+	}); err == nil {
+		t.Fatal("zero dynamic listen port accepted")
+	}
+}

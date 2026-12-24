@@ -12,6 +12,7 @@ const props = defineProps<{ initial?: Forward[] | null }>()
 const directions = [
   { value: 'local', get label() { return t('本地转发') } },
   { value: 'remote', get label() { return t('远程转发') } },
+  { value: 'dynamic', get label() { return t('动态转发') } },
 ]
 const form = useTemplateRef('form')
 const errorId = useId()
@@ -29,6 +30,7 @@ function draft(rule?: Forward) {
 }
 const rows = ref(props.initial?.map(draft) ?? [])
 const hasRemote = computed(() => rows.value.some((r) => r.enabled && r.direction === 'remote'))
+const hasDynamic = computed(() => rows.value.some((r) => r.enabled && r.direction === 'dynamic'))
 
 async function focusRow(index: number) {
   await nextTick()
@@ -65,9 +67,14 @@ function prepare() {
   const used = new Set<string>()
   for (const { key, direction, listenPort, address, port, enabled } of rows.value) {
     if (!validPort(listenPort)) return reject(key, 'listenPort', t('监听端口须在 1 到 65535 之间'))
-    const endpoint = direction + ':' + listenPort
+    const side = direction === 'remote' ? 'remote' : 'local'
+    const endpoint = side + ':' + listenPort
     if (enabled && used.has(endpoint)) return reject(key, 'listenPort', t('同一侧的监听端口不能重复'))
     if (enabled) used.add(endpoint)
+    if (direction === 'dynamic') {
+      next.push({ direction, listenPort, address: '', port: 0, disabled: !enabled })
+      continue
+    }
     if (!validHostAddress(address)) return reject(key, 'address', t('请输入有效的目标 IP 地址或域名'))
     if (!validPort(port)) return reject(key, 'port', t('目标端口须在 1 到 65535 之间'))
     next.push({ direction, listenPort, address, port, disabled: !enabled })
@@ -101,9 +108,9 @@ defineExpose({ prepare })
           </button>
         </AppTooltip>
       </div>
-      <div class="endpoints">
+      <div class="endpoints" :class="{ dynamic: rule.direction === 'dynamic' }">
         <label>
-          {{ rule.direction === 'local' ? t('本地端口') : t('远程端口') }}
+          {{ rule.direction === 'remote' ? t('远程端口') : t('本地端口') }}
           <input
             v-model.number="rule.listenPort"
             name="listenPort"
@@ -111,37 +118,46 @@ defineExpose({ prepare })
             min="1"
             max="65535"
             required
-            placeholder="8080"
+            :placeholder="rule.direction === 'dynamic' ? '1080' : '8080'"
             v-bind="errorAttrs(rule.key, 'listenPort')"
           />
         </label>
-        <ArrowRight :size="15" aria-hidden="true" />
-        <label>
-          {{ rule.direction === 'local' ? t('远程地址') : t('本地地址') }}
-          <input
-            v-model.trim="rule.address"
-            spellcheck="false"
-            maxlength="253"
-            required
-            :placeholder="t('IP 地址或域名')"
-            v-bind="errorAttrs(rule.key, 'address')"
-          />
-        </label>
-        <label>
-          {{ t('目标端口') }}
-          <input
-            v-model.number="rule.port"
-            type="number"
-            min="1"
-            max="65535"
-            required
-            placeholder="80"
-            v-bind="errorAttrs(rule.key, 'port')"
-          />
-        </label>
+        <template v-if="rule.direction === 'dynamic'">
+          <div class="dynamic-endpoint">
+            <span>{{ t('本地 SOCKS5 代理') }}</span>
+            <code>127.0.0.1:{{ rule.listenPort || 1080 }}</code>
+          </div>
+        </template>
+        <template v-else>
+          <ArrowRight :size="15" aria-hidden="true" />
+          <label>
+            {{ rule.direction === 'local' ? t('远程地址') : t('本地地址') }}
+            <input
+              v-model.trim="rule.address"
+              spellcheck="false"
+              maxlength="253"
+              required
+              :placeholder="t('IP 地址或域名')"
+              v-bind="errorAttrs(rule.key, 'address')"
+            />
+          </label>
+          <label>
+            {{ t('目标端口') }}
+            <input
+              v-model.number="rule.port"
+              type="number"
+              min="1"
+              max="65535"
+              required
+              placeholder="80"
+              v-bind="errorAttrs(rule.key, 'port')"
+            />
+          </label>
+        </template>
       </div>
       <p v-if="issue?.key === rule.key" :id="errorId" role="alert" class="warning">{{ issue.text }}</p>
     </fieldset>
+    <p v-if="hasDynamic" class="notice">{{ t('动态转发在本地 127.0.0.1 监听 SOCKS5 代理，由 SSH 服务器转发连接。') }}</p>
     <p v-if="hasRemote" class="notice">{{ t('远程转发允许服务器访问本地目标。实际监听范围由服务器决定。') }}</p>
     <div :class="{ empty: !rows.length }">
       <p v-if="!rows.length">{{ t('暂无转发规则') }}</p>
@@ -172,6 +188,26 @@ fieldset + fieldset {
 .endpoints {
   grid-template-columns: 86px auto minmax(0, 1fr) 86px;
   align-items: end;
+}
+.endpoints.dynamic {
+  grid-template-columns: 112px minmax(0, 1fr);
+}
+.dynamic-endpoint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: var(--control-height);
+  padding: 0 12px;
+  border-radius: var(--control-radius);
+  border: 1px solid var(--separator);
+  background: var(--surface-card);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.dynamic-endpoint code {
+  color: var(--ink);
+  font-family: var(--mono);
 }
 .endpoints svg {
   align-self: end;
