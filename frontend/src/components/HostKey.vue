@@ -188,6 +188,7 @@ textarea {
   overflow-wrap: anywhere;
 }
 textarea:not(:placeholder-shown) {
+  font-family: 'Segoe UI', system-ui, sans-serif;
   -webkit-text-security: disc;
 }
 </style>

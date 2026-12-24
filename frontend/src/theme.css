@@ -336,6 +336,11 @@ input::-ms-reveal,
 input::-ms-clear {
   display: none;
 }
+/* Source Han Sans CN draws U+2022 as a tiny full-width CJK middle dot.
+   Use Segoe UI for masked password bullets while keeping placeholders and revealed text in var(--font). */
+input[type='password']:not(:placeholder-shown) {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
 button:focus-visible,
 [role='menuitem']:focus-visible {
   outline: 2px solid var(--accent);
