@@ -163,6 +163,7 @@ func openShell(client *ssh.Client, transport *monitoredConn, cols, rows int, age
 		return nil, errors.New("服务器无法启动交互终端")
 	}
 	t := newTerminal(remoteConsole{in, shell}, client.Close)
+	t.sshClient = client
 	shell.Stdout, shell.Stderr = t, t
 	if err := shell.RequestPty("xterm-256color", clamp(rows), clamp(cols), ssh.TerminalModes{}); err != nil {
 		return nil, errors.New("服务器无法启动交互终端")

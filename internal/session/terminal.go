@@ -15,6 +15,7 @@ import (
 
 	pty "github.com/aymanbagabas/go-pty"
 	"github.com/kannafay/termigo/internal/host"
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
@@ -184,11 +185,14 @@ type console interface {
 
 type terminal struct {
 	console      console
+	sshClient    *ssh.Client
 	kill         func() error
 	out          chan string
 	cancel       chan struct{}
 	done         chan struct{}
 	inputMu      sync.Mutex
+	monitorMu    sync.Mutex
+	monitorState monitorState
 	mu           sync.Mutex
 	logMu        sync.Mutex
 	logger       *sessionLogger

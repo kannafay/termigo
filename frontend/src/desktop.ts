@@ -27,6 +27,7 @@ export {
   type LocalShell,
   type Login,
   type OpenResult,
+  type ServerMetrics,
 } from '../bindings/github.com/kannafay/termigo/internal/session'
 
 export { message } from './errors.ts'

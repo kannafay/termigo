@@ -2,6 +2,7 @@
 import { language, t } from '../i18n.ts'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
 import {
+  Activity,
   CircleDot,
   CircleStop,
   ClipboardPaste,
@@ -34,12 +35,14 @@ import { formatTarget } from '../composables/useHosts'
 import { mergeLogin } from '../hosts/jumpChain'
 import { bindTerminalInput, selectText } from '../terminal/input'
 import { createStartupRunner } from '../terminal/startup'
+import { serverMonitorEnabled, setServerMonitor, toggleServerMonitor } from '../terminal/monitor'
 import { ScrollbarAddon } from '../terminal/scrollbar'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import TerminalSearch from './TerminalSearch.vue'
 import CommandSnippets from './CommandSnippets.vue'
 import HighlightRules from './HighlightRules.vue'
+import ServerMonitorBar from './ServerMonitorBar.vue'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
@@ -103,6 +106,7 @@ let terminal: Terminal
 let fit: FitAddon
 let observer: ResizeObserver
 const id = shallowRef('')
+const canMonitor = shallowRef(false)
 const snippetSession = shallowRef('')
 let input: ReturnType<typeof bindTerminalInput>
 let highlighter: ReturnType<typeof attachTerminalHighlights> | undefined
@@ -277,6 +281,16 @@ function actions(): Action[] {
         highlightOpen.value = true
       },
     },
+    ...(canMonitor.value
+      ? [
+          {
+            label: t('资源监控栏'),
+            icon: Activity,
+            checked: serverMonitorEnabled.value,
+            run: toggleServerMonitor,
+          },
+        ]
+      : []),
     ...props.paneActions().map((action, index) => ({ ...action, separatorBefore: index === 0 })),
   ]
 }
@@ -291,6 +305,7 @@ function finish() {
   input?.cancelPaste()
   snippetSession.value = ''
   logPath.value = ''
+  canMonitor.value = false
   id.value = ''
   repaintUntil = 0
   if (old) void Sessions.Close(old).catch(fail)
@@ -384,6 +399,7 @@ async function start(automatic = false) {
     lastJump = result.jump
     lastJumps = result.jumps?.length ? result.jumps : undefined
     const key = result.id
+    canMonitor.value = !!result.canMonitor
     id.value = key
     if (key && props.host) emit('connected', props.host)
     const connectedAt = performance.now()
@@ -569,6 +585,12 @@ onUnmounted(() => terminal?.dispose())
     <div v-else-if="notice" class="pane-notice" role="status">{{ notice }}</div>
     <CommandSnippets :open="!!snippetSession" @close="snippetSession = ''" @insert="insertSnippet" />
     <HighlightRules :open="highlightOpen" @close="highlightOpen = false" />
+    <ServerMonitorBar
+      v-if="canMonitor && serverMonitorEnabled && id"
+      :session-id="id"
+      :active="active"
+      @close="setServerMonitor(false)"
+    />
     <div v-if="ended || pending" class="ended" role="status">
       <ScrollArea class="reason">
         <template v-if="pending">{{ t('正在重新连接…') }}</template>
@@ -602,6 +624,9 @@ onUnmounted(() => terminal?.dispose())
   overflow: clip;
   container-type: inline-size;
   padding-bottom: 10px;
+}
+.pane:has(> .monitor-bar) {
+  padding-bottom: 0;
 }
 .pane.broadcasting {
   box-shadow: inset 0 2px var(--broadcast);
