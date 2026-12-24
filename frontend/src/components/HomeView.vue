@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { shortcutLabel } from '../shortcuts'
-import { shallowRef, useId, useTemplateRef } from 'vue'
-import { ArrowRight, FolderOpen, History, Plus, SquareTerminal, Terminal } from 'lucide-vue-next'
+import { computed, shallowRef, useId, useTemplateRef } from 'vue'
+import { ArrowRight, ChevronDown, FolderOpen, History, Plus, SquareTerminal, Terminal } from 'lucide-vue-next'
 import type { Host } from '../desktop'
 import { message, rawMessage } from '../errors'
 import { parseTarget } from '../composables/useHosts'
+import { defaultLocalShell, localShells } from '../terminal/shells'
+import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
@@ -13,9 +15,17 @@ const emit = defineEmits<{
   connect: [target: Host]
   files: [target: Host | null]
   create: [prefill?: Host]
-  local: []
+  local: [shell?: string]
   recent: []
 }>()
+const shellActions = computed(() =>
+  localShells.value.map((shell) => ({
+    label: shell.name,
+    icon: Terminal,
+    checked: shell.id === defaultLocalShell.value.id,
+    run: () => emit('local', shell.id),
+  })),
+)
 const quick = useTemplateRef('quick')
 const target = shallowRef('')
 const error = shallowRef('')
@@ -109,11 +119,26 @@ defineExpose({ focus: () => quick.value?.focus(), create })
             {{ t('新建主机') }}
             <kbd v-if="shortcutLabel('newHost')">{{ shortcutLabel('newHost', ' ') }}</kbd>
           </button>
-          <button class="text-action" @click="$emit('local')">
-            <SquareTerminal />
-            {{ t('本地终端') }}
-            <kbd v-if="shortcutLabel('local')">{{ shortcutLabel('local', ' ') }}</kbd>
-          </button>
+          <div class="local-action">
+            <button class="text-action" @click="$emit('local')">
+              <SquareTerminal />
+              {{ t('本地终端') }}
+              <kbd v-if="shortcutLabel('local')">{{ shortcutLabel('local', ' ') }}</kbd>
+            </button>
+            <ActionMenu
+              v-if="localShells.length > 1"
+              :label="t('选择本地终端')"
+              align="start"
+              tooltip-side="bottom"
+              :items="shellActions"
+            >
+              <template #trigger>
+                <button type="button" class="icon-btn shell-more" :aria-label="t('选择本地终端')">
+                  <ChevronDown :size="15" />
+                </button>
+              </template>
+            </ActionMenu>
+          </div>
           <button class="text-action" @click="connect(true)">
             <FolderOpen />
             SFTP
@@ -241,20 +266,31 @@ h1 {
 .shortcuts {
   display: flex;
   justify-content: center;
+  align-items: center;
   gap: 18px;
 }
-.shortcuts button {
+.local-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.shortcuts .text-action {
   height: var(--control-height);
   border-radius: var(--control-radius);
   padding-inline: 10px;
   color: var(--action-ink);
 }
-.shortcuts button svg {
+.shortcuts .text-action svg {
   color: var(--action-icon);
 }
-.shortcuts button:hover {
+.shortcuts .text-action:hover {
   background: var(--hover);
   color: var(--strong);
+}
+.shell-more {
+  width: 26px;
+  height: var(--control-height);
+  border-radius: var(--control-radius);
 }
 .shortcuts kbd {
   max-width: 120px;
@@ -275,10 +311,10 @@ h1 {
     gap: 7px;
   }
   .shortcuts,
-  .shortcuts button {
+  .shortcuts .text-action {
     gap: 6px;
   }
-  .shortcuts button {
+  .shortcuts .text-action {
     padding-inline: 5px;
     white-space: nowrap;
   }

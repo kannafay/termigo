@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef, type Component } from 'vue'
-import { Ellipsis } from 'lucide-vue-next'
+import { Check, Ellipsis } from 'lucide-vue-next'
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -22,6 +22,7 @@ export type Action = {
   label: string
   icon: Component
   shortcut?: string
+  checked?: boolean
   disabled?: boolean
   danger?: boolean
   separatorBefore?: boolean
@@ -31,6 +32,8 @@ export type Action = {
 const props = defineProps<{
   label: string
   tooltip?: string
+  tooltipSide?: 'top' | 'right' | 'bottom' | 'left'
+  align?: 'start' | 'center' | 'end'
   items: Action[] | (() => Action[])
   standalone?: boolean
   nativeBackdrop?: boolean
@@ -44,10 +47,10 @@ const placement = computed(() => {
   if (props.context) return { sideOffset: 0, prioritizePosition: true }
   if (props.standalone)
     return { reference: anchor.value ?? undefined, align: 'center', sideOffset: 12 } as const
-  return { align: 'end', sideOffset: 4 } as const
+  return { align: props.align ?? 'end', sideOffset: 4 } as const
 })
 
-function rememberTrigger(event: MouseEvent) {
+function rememberTrigger(event: Event) {
   const root = event.currentTarget as HTMLElement
   const target = event.target as Element
   trigger.value =
@@ -69,11 +72,13 @@ function select(item: Action) {
       <slot :open="open" />
     </ContextMenuTrigger>
     <div v-else-if="standalone" ref="anchor" class="menu-anchor" aria-hidden="true" />
-    <AppTooltip v-else :text="tooltip ?? label" :disabled="open" side="right">
-      <DropdownMenuTrigger as-child>
-        <button ref="trigger" type="button" class="icon-btn" :aria-label="label">
-          <Ellipsis />
-        </button>
+    <AppTooltip v-else :text="tooltip ?? label" :disabled="open" :side="tooltipSide ?? 'right'">
+      <DropdownMenuTrigger as-child @pointerdown="rememberTrigger" @keydown="rememberTrigger">
+        <slot name="trigger" :open="open">
+          <button ref="trigger" type="button" class="icon-btn" :aria-label="label">
+            <Ellipsis />
+          </button>
+        </slot>
       </DropdownMenuTrigger>
     </AppTooltip>
     <component :is="context ? ContextMenuPortal : DropdownMenuPortal">
@@ -99,13 +104,14 @@ function select(item: Action) {
             <component
               :is="context ? ContextMenuItem : DropdownMenuItem"
               class="menu-item"
-              :class="{ danger: item.danger }"
+              :class="{ danger: item.danger, checked: item.checked }"
               :disabled="item.disabled"
               @select="select(item)"
             >
               <component :is="item.icon" />
-              {{ item.label }}
-              <span v-if="item.shortcut" class="shortcut" aria-hidden="true">{{ item.shortcut }}</span>
+              <span class="item-label">{{ item.label }}</span>
+              <Check v-if="item.checked" class="item-check" :size="14" aria-hidden="true" />
+              <span v-else-if="item.shortcut" class="shortcut" aria-hidden="true">{{ item.shortcut }}</span>
             </component>
           </template>
         </ScrollArea>
@@ -147,6 +153,20 @@ function select(item: Action) {
 }
 .menu-item:not(.danger, [data-disabled]) :deep(svg) {
   color: var(--label);
+}
+.item-label {
+  flex: 1;
+  min-width: 0;
+}
+.item-check {
+  margin-inline-start: 10px;
+  color: var(--accent);
+}
+.menu-item.checked {
+  color: var(--accent);
+}
+.menu-item.checked :deep(svg) {
+  color: var(--accent);
 }
 .shortcut {
   margin-inline-start: auto;

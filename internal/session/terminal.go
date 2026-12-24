@@ -30,7 +30,10 @@ func (s *terminalService) Open(ctx context.Context, target *host.Host, cols, row
 }
 
 func (s *terminalService) connect(ctx context.Context, h, jump *host.Host, cols, rows int, login Login) (*terminal, error) {
-	if h == nil || (!h.HasSecret && h.Proxy.Type == "" && jump == nil) {
+	if h == nil {
+		return s.openLocal(login.Shell, cols, rows)
+	}
+	if !h.HasSecret && h.Proxy.Type == "" && jump == nil {
 		return s.openNative(h, cols, rows, 0)
 	}
 	conn, err := s.sessions.dialRoute(ctx, *h, jump, login)
@@ -41,6 +44,18 @@ func (s *terminalService) connect(ctx context.Context, h, jump *host.Host, cols,
 		return s.openSecure(ctx, conn, *h, cols, rows, login.Confirmed)
 	}
 	return s.openRelay(conn, h, cols, rows)
+}
+
+func (s *terminalService) openLocal(shell string, cols, rows int) (*terminal, error) {
+	program, args, err := resolveLocalShell(defaultShellEnv(), shell)
+	if err != nil {
+		return nil, err
+	}
+	term, err := start(program, args, cols, rows)
+	if err != nil {
+		return nil, fmt.Errorf("启动终端失败: %w", err)
+	}
+	return term, nil
 }
 
 func (s *terminalService) openNative(h *host.Host, cols, rows, localPort int) (*terminal, error) {

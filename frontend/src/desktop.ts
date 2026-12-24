@@ -22,6 +22,7 @@ export {
   type GitFile,
   type GitStatus,
   type GitRequest,
+  type LocalShell,
   type Login,
   type OpenResult,
 } from '../bindings/github.com/kannafay/termigo/internal/session'

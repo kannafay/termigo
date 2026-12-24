@@ -23,6 +23,7 @@ import ScrollArea from './ui/ScrollArea.vue'
 
 const props = defineProps<{
   host: Host | null
+  shell?: string
   active: boolean
   focused: boolean
   skipForwards: boolean
@@ -234,6 +235,7 @@ async function start(automatic = false) {
   try {
     // Confirmations and temporary passwords are never carried into a new login.
     const request: Login = automatic ? {} : { ...login }
+    if (!props.host && props.shell) request.shell = props.shell
     if (props.skipForwards && props.host) request.skipForwards = true
     if (lastJump) request.jump = lastJump
     connecting = beginSession(Sessions, request, (input) =>

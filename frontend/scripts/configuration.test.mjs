@@ -5,7 +5,7 @@ import { applyConfig, exportConfig, readConfig } from '../src/configuration.ts'
 function storage() {
   const data = new Map([
     ['hostFolders', '["Existing"]'], ['theme', 'light'], ['language', 'en'], ['fontSize', '18'], ['shortcuts', '{"local":"Alt+T"}'],
-    ['rememberConnections', 'false'], ['terminalSnippets', 'SECRET'], ['recentConnections', 'SECRET'],
+    ['rememberConnections', 'false'], ['localShell', 'gitbash'], ['terminalSnippets', 'SECRET'], ['recentConnections', 'SECRET'],
   ])
   return {
     data,
@@ -31,6 +31,7 @@ test('versioned backups carry public host fields and normalized preferences only
   assert.equal(hosts[1].proxy.type, 'http')
   assert.equal(preferences.language, 'en')
   assert.equal(preferences.rememberConnections, false)
+  assert.equal(preferences.localShell, 'gitbash')
   assert.equal(preferences.terminalAppearance.size, 18)
   assert.equal(preferences.shortcuts.local, 'Alt+T')
 })
@@ -42,6 +43,7 @@ test('invalid backup data fails before any writes and unknown keys do not reach 
   for (const mutate of [
     d => d.version++, d => d.preferences.language = 'fr', d => d.groups.push(' '), d => d.preferences.shortcuts.local = 'Ctrl+K',
     d => d.preferences.sidebarWidth = 2000, d => d.preferences.terminalAppearance.size = '12px',
+    d => d.preferences.localShell = 'C:\\bad.exe',
   ]) {
     const d = JSON.parse(raw)
     mutate(d)

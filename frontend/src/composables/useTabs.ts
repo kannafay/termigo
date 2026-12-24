@@ -5,6 +5,7 @@ import type { Host } from '../desktop'
 import type { EditStatus } from './useExitProtection'
 import type { Project } from './sftpConnection'
 import { createPaneLayout, type PaneLayout } from '../terminal/layout.ts'
+import { defaultLocalShell, localShellName } from '../terminal/shells.ts'
 
 type Activity = { edits?: EditStatus; transfers: number }
 
@@ -18,7 +19,7 @@ export type Tab = {
   host: Host | null
   title: string
 } & (
-  | { kind: 'terminal'; layout: PaneLayout; skipForwards: boolean }
+  | { kind: 'terminal'; layout: PaneLayout; skipForwards: boolean; shell?: string }
   | { kind: 'sftp'; activity: Activity }
   | { kind: 'project'; host: Host; project: Project; activity: Activity }
 )
@@ -55,15 +56,17 @@ export function useTabs() {
     if (select) active.value = tab.key
   }
 
-  function open(host: Host | null, index = tabs.value.length, skipForwards = false) {
+  function open(host: Host | null, index = tabs.value.length, skipForwards = false, shell?: string) {
+    const localShell = host ? undefined : shell || defaultLocalShell.value.id
     insert(
       {
         key: next++,
         kind: 'terminal',
         host,
-        title: host?.name || 'PowerShell',
+        title: host?.name || localShellName(localShell),
         layout: createPaneLayout(),
         skipForwards,
+        shell: localShell,
       },
       index,
     )
@@ -123,7 +126,7 @@ export function useTabs() {
     const tab = tabs.value[index]
     if (tab?.kind === 'sftp') files(tab.host, index + 1)
     else if (tab?.kind === 'project') insert({ ...tab, key: next++, activity: createActivity() }, index + 1)
-    else if (tab) open(tab.host, index + 1, true)
+    else if (tab) open(tab.host, index + 1, true, tab.shell)
   }
 
   function move(key: number, index: number) {

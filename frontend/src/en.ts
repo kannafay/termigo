@@ -914,4 +914,8 @@ export const english = {
   '无法启动所选程序，请选择其他程序': 'Cannot launch the selected application. Choose another app.',
   '无法打开 Windows 应用选择窗口，请选择其他程序': 'Cannot open the Windows app picker. Choose another app.',
   '将下载整个目录，修改需手动上传。': 'Downloads the entire folder. Upload changes manually.',
+  '未找到指定的本地 Shell': 'Specified local shell was not found.',
+  '选择本地终端': 'Choose local shell',
+  '默认本地终端': 'Default local shell',
+  '无法保存本地终端设置，请检查本地存储空间': 'Cannot save local shell setting. Check local storage.',
 } as const

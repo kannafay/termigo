@@ -1,15 +1,26 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, shallowRef, watch } from 'vue'
-import { Minus, Plus, RotateCcw, Type } from 'lucide-vue-next'
+import { Minus, Plus, RotateCcw, Terminal, Type } from 'lucide-vue-next'
 import { activeTheme } from '../appearance'
 import { ansiKeys } from '../terminal/palette'
 import { maxSize, minSize, parseFont, terminalColors, terminalFont, useTerminalPreferences } from '../terminal/preferences'
+import { defaultLocalShell, localShellError, localShells, setDefaultLocalShell } from '../terminal/shells'
 import AppCombobox from './ui/AppCombobox.vue'
+import AppSelect from './ui/AppSelect.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ColorSwatch from './ui/ColorSwatch.vue'
 
 const { family, size, setColor, resetColors, customized, error } = useTerminalPreferences()
+const shellOptions = computed(() =>
+  localShells.value.map((shell) => ({ value: shell.id, label: shell.name, detail: shell.path || undefined })),
+)
+const selectedShell = computed({
+  get: () => defaultLocalShell.value.id,
+  set: (value: string) => {
+    setDefaultLocalShell(value)
+  },
+})
 const base = computed(() => [
   ['foreground', t('文字')], ['background', t('背景')], ['cursor', t('光标')], ['selectionBackground', t('选区')],
 ] as const)
@@ -82,6 +93,14 @@ const preview = computed(() => ({
       </div>
     </div>
     <p v-if="missing" class="warning" role="status">{{ t('字体不可用，已回退到默认等宽字体') }}</p>
+    <div v-if="shellOptions.length > 1" class="form">
+      <AppSelect
+        v-model="selectedShell"
+        :label="t('默认本地终端')"
+        :items="shellOptions"
+        :icon="Terminal"
+      />
+    </div>
     <div class="colors">
       <div class="heading">
         {{ activeTheme === 'dark' ? t('深色方案') : t('浅色方案') }}
@@ -105,7 +124,7 @@ const preview = computed(() => ({
         />
       </div>
     </div>
-    <p v-if="error" class="warning" role="alert">{{ error }}</p>
+    <p v-if="error || localShellError" class="warning" role="alert">{{ error || localShellError }}</p>
   </div>
 </template>
 

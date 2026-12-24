@@ -4,6 +4,7 @@ import type { Host } from './desktop.ts'
 import { themeOptions } from './appearance.ts'
 import { parseBindings } from './shortcuts.ts'
 import { parseAppearance } from './terminal/preferences.ts'
+import { parseLocalShell } from './terminal/shells.ts'
 import { minWidth, maxWidth, defaultWidth } from './composables/useSidebar.ts'
 
 export const maxBackupSize = 8 * 1024 * 1024
@@ -20,6 +21,7 @@ function preferences(storage: Storage) {
     sidebarWidth: width >= minWidth && width <= maxWidth ? width : defaultWidth,
     autoReconnect: storage.getItem('autoReconnect') === 'true',
     rememberConnections: storage.getItem('rememberConnections') !== 'false',
+    localShell: parseLocalShell(storage.getItem('localShell')),
     terminalAppearance: parseAppearance(storage.getItem('terminalAppearance'), storage.getItem('fontSize')),
     shortcuts: parseBindings(storage.getItem('shortcuts')),
   }
@@ -75,13 +77,29 @@ export function readConfig(text: string): Backup {
       !['hidden', 'visible'].includes(prefs.sidebar) || typeof prefs.sidebarWidth !== 'number' ||
       prefs.sidebarWidth < minWidth || prefs.sidebarWidth > maxWidth ||
       typeof prefs.rememberConnections !== 'boolean' || typeof prefs.autoReconnect !== 'boolean' ||
+      (prefs.localShell !== undefined &&
+        (typeof prefs.localShell !== 'string' || parseLocalShell(prefs.localShell) !== prefs.localShell)) ||
       !sameRecord(prefs.terminalAppearance, parseAppearance(JSON.stringify(prefs.terminalAppearance), null)) ||
       !sameRecord(prefs.shortcuts, parseBindings(JSON.stringify(prefs.shortcuts)))) {
     fail('配置中的偏好设置无效')
   }
   // Never spread file-supplied keys into localStorage.
   const { theme, sidebar, sidebarWidth, autoReconnect, rememberConnections, terminalAppearance, shortcuts } = prefs
-  return { groups, hosts, preferences: { language: parseLanguage(prefs.language), theme, sidebar, sidebarWidth, autoReconnect, rememberConnections, terminalAppearance, shortcuts } }
+  return {
+    groups,
+    hosts,
+    preferences: {
+      language: parseLanguage(prefs.language),
+      theme,
+      sidebar,
+      sidebarWidth,
+      autoReconnect,
+      rememberConnections,
+      localShell: parseLocalShell(prefs.localShell),
+      terminalAppearance,
+      shortcuts,
+    },
+  }
 }
 
 // Stage the small preference writes first. If a quota check or the atomic

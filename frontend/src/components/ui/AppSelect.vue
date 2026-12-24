@@ -1,0 +1,157 @@
+<script setup lang="ts">
+import { useId, type Component } from 'vue'
+import { Check, ChevronDown } from 'lucide-vue-next'
+import {
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectPortal,
+  SelectRoot,
+  SelectTrigger,
+  SelectValue,
+  SelectViewport,
+} from 'reka-ui'
+import ScrollArea from './ScrollArea.vue'
+
+export type SelectOption = {
+  value: string
+  label: string
+  detail?: string
+}
+
+defineProps<{
+  label: string
+  items: readonly SelectOption[]
+  icon?: Component
+  disabled?: boolean
+}>()
+const value = defineModel<string>({ required: true })
+const id = useId()
+</script>
+
+<template>
+  <div class="field">
+    <label :for="id">{{ label }}</label>
+    <SelectRoot v-model="value" :disabled="disabled">
+      <SelectTrigger :id="id" class="select-trigger" :aria-label="label">
+        <component :is="icon" v-if="icon" class="select-icon" :size="15" aria-hidden="true" />
+        <SelectValue class="select-value" />
+        <ChevronDown class="select-arrow" :size="16" aria-hidden="true" />
+      </SelectTrigger>
+      <SelectPortal>
+        <SelectContent
+          position="popper"
+          :side-offset="6"
+          :collision-padding="10"
+          class="popup popup-surface select-menu"
+        >
+          <ScrollArea class="menu-scroll" padding="var(--menu-padding)">
+            <SelectViewport>
+              <SelectItem
+                v-for="item in items"
+                :key="item.value"
+                class="menu-item select-item"
+                :value="item.value"
+              >
+                <component :is="icon" v-if="icon" :size="15" aria-hidden="true" />
+                <span class="select-text">
+                  <SelectItemText>{{ item.label }}</SelectItemText>
+                  <small v-if="item.detail" class="select-detail truncate">{{ item.detail }}</small>
+                </span>
+                <SelectItemIndicator class="select-check">
+                  <Check :size="15" aria-hidden="true" />
+                </SelectItemIndicator>
+              </SelectItem>
+            </SelectViewport>
+          </ScrollArea>
+        </SelectContent>
+      </SelectPortal>
+    </SelectRoot>
+  </div>
+</template>
+
+<style scoped>
+.select-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height);
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--input-border);
+  border-radius: var(--control-radius);
+  background: var(--field-surface);
+  color: var(--ink);
+  font: 14px/1.5 var(--font);
+  text-align: left;
+}
+.select-trigger:enabled:hover:not(:focus) {
+  border-color: color-mix(in srgb, var(--input-border) 70%, var(--muted));
+}
+.select-trigger:focus-visible,
+.select-trigger[data-state='open'] {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+.select-icon,
+.select-arrow {
+  color: var(--muted);
+}
+.select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select-trigger[data-state='open'] .select-arrow {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+:deep(.select-menu) {
+  z-index: 12;
+  min-width: var(--reka-select-trigger-width);
+  max-width: min(360px, 90vw);
+  max-height: min(240px, var(--reka-select-content-available-height));
+  overflow: clip;
+  transform-origin: var(--reka-select-content-transform-origin);
+  --popup-scale: 0.97;
+}
+.select-item {
+  color: var(--label);
+  padding-block: 6px;
+}
+.select-item[data-state='checked'] {
+  color: var(--accent);
+}
+.select-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.select-detail {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+  font-family: var(--mono);
+}
+.select-check {
+  display: inline-flex;
+  margin-inline-start: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .select-trigger {
+    transition:
+      border-color 90ms var(--focus-ease),
+      box-shadow 120ms var(--focus-ease);
+  }
+  .select-arrow {
+    transition:
+      transform 150ms var(--ease),
+      color 130ms var(--ease);
+  }
+}
+</style>

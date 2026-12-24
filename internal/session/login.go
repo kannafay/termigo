@@ -17,6 +17,7 @@ type sshConnector struct {
 
 type Login struct {
 	Attempt       string     `json:"attempt,omitempty"`
+	Shell         string     `json:"shell,omitempty"`
 	Secret        string     `json:"secret,omitempty"`
 	SkipForwards  bool       `json:"skipForwards,omitempty"`
 	Confirmed     string     `json:"confirmed,omitempty"`

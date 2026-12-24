@@ -4,6 +4,7 @@ import { ariaShortcuts, matchShortcut, shortcutHint } from '../shortcuts'
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { Events, System, Window } from '@wailsio/runtime'
 import {
+  ChevronDown,
   Copy,
   FolderCode,
   FolderOpen,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-vue-next'
 import type { Host } from '../desktop'
 import type { Tab } from '../composables/useTabs'
+import { defaultLocalShell, localShells } from '../terminal/shells'
 import { useTabActions } from '../composables/useTabActions'
 import { useTabDrag } from '../composables/useTabDrag'
 import { useTabScroll } from '../composables/useTabScroll'
@@ -35,9 +37,17 @@ const emit = defineEmits<{
   duplicate: [key: number]
   files: [host: Host]
   project: [host: Host]
-  local: []
+  local: [shell?: string]
   toggle: []
 }>()
+const shellActions = computed(() =>
+  localShells.value.map((shell) => ({
+    label: shell.name,
+    icon: Terminal,
+    checked: shell.id === defaultLocalShell.value.id,
+    run: () => emit('local', shell.id),
+  })),
+)
 const { actions, confirming, request, impact, description, closeOne, confirmClose } = useTabActions(
   () => props.tabs,
   closeFromMenu,
@@ -275,11 +285,26 @@ watch(labels, measureSessions, { flush: 'post' })
         </TransitionGroup>
       </div>
     </nav>
-    <AppTooltip :text="shortcutHint('local')">
-      <button class="icon-btn new-tab" :aria-label="t('打开本地终端')" @click="$emit('local')">
-        <Plus :size="18" />
-      </button>
-    </AppTooltip>
+    <div class="new-tab-group">
+      <AppTooltip :text="shortcutHint('local')">
+        <button class="icon-btn" :aria-label="t('打开本地终端')" @click="$emit('local')">
+          <Plus :size="18" />
+        </button>
+      </AppTooltip>
+      <ActionMenu
+        v-if="localShells.length > 1"
+        :label="t('选择本地终端')"
+        align="start"
+        tooltip-side="bottom"
+        :items="shellActions"
+      >
+        <template #trigger>
+          <button type="button" class="icon-btn shell-picker" :aria-label="t('选择本地终端')">
+            <ChevronDown :size="14" />
+          </button>
+        </template>
+      </ActionMenu>
+    </div>
     <div class="drag-space" />
     <div
       class="window-buttons"
@@ -423,12 +448,18 @@ nav {
   isolation: isolate;
   height: var(--tab-height);
 }
-.new-tab {
+.new-tab-group {
   --gap: calc((var(--tab-height) + var(--tab-content-bottom) - var(--icon-button-size)) / 2);
+  display: flex;
+  align-items: center;
+  gap: 2px;
   align-self: flex-end;
   margin-bottom: var(--gap);
   /* The scroll area already includes the space for the tab's outer corner. */
   margin-inline-start: calc(var(--gap) - var(--tab-radius));
+}
+.shell-picker {
+  width: 22px;
 }
 .tab,
 .tab-surface {

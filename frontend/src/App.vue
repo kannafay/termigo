@@ -2,6 +2,7 @@
 import { refreshLanguage, t } from './i18n.ts'
 import { refreshBindings } from './shortcuts'
 import { refreshTerminalPreferences } from './terminal/preferences'
+import { loadLocalShells, refreshLocalShell } from './terminal/shells'
 import type { Backup } from './configuration'
 import { computed, defineAsyncComponent, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { FolderInput, FolderPlus, Pencil, Server, Settings2, Trash2 } from 'lucide-vue-next'
@@ -25,7 +26,7 @@ import { useTabs } from './composables/useTabs'
 import { useAppDialogs } from './composables/useAppDialogs'
 import { useAppLifecycle } from './composables/useAppLifecycle'
 import { useAppShortcuts } from './composables/useAppShortcuts'
-import { Hosts, type Host } from './desktop'
+import { Hosts, Sessions, type Host } from './desktop'
 
 const TerminalWorkspace = defineAsyncComponent(() => import('./components/TerminalWorkspace.vue'))
 const SftpWorkspace = defineAsyncComponent(() => import('./components/SftpWorkspace.vue'))
@@ -62,6 +63,7 @@ function imported(items: Host[], prefs?: Backup['preferences']) {
   refreshLanguage()
   refreshBindings()
   refreshTerminalPreferences()
+  refreshLocalShell()
   sidebar.value = prefs.sidebar !== 'hidden'
   setWidth(prefs.sidebarWidth)
   autoReconnect.value = prefs.autoReconnect
@@ -83,8 +85,12 @@ function focusQuick() {
   void nextTick(() => home.value?.focus())
 }
 
+function openLocal(shell?: string) {
+  open(null, undefined, false, shell)
+}
+
 useAppShortcuts(() => !!modal.value || !!exit.pending.value, {
-  local: () => open(null),
+  local: () => openLocal(),
   newHost() {
     if (active.value) show('editor')
     else home.value?.create()
@@ -105,6 +111,7 @@ useAppShortcuts(() => !!modal.value || !!exit.pending.value, {
 
 watch(autoReconnect, (value) => localStorage.setItem('autoReconnect', String(value)))
 onMounted(async () => {
+  void loadLocalShells(() => Sessions.LocalShells())
   await loadProfile()
   await load()
 })
@@ -117,7 +124,7 @@ onMounted(async () => {
       :active="active"
       :sidebar="sidebar"
       @select="selectTab"
-      @local="open(null)"
+      @local="openLocal"
       @duplicate="duplicate"
       @files="files"
       @project="chooseProject"
@@ -165,7 +172,7 @@ onMounted(async () => {
           ref="home"
           @connect="open"
           @files="files"
-          @local="open(null)"
+          @local="openLocal"
           @recent="show('recent')"
           @create="show('editor', $event)"
         />
@@ -187,6 +194,7 @@ onMounted(async () => {
             ref="panes"
             :layout="tab.layout"
             :host="tab.host"
+            :shell="tab.shell"
             :skip-forwards="tab.skipForwards"
             :auto-reconnect="autoReconnect"
             :active="active === tab.key"
