@@ -78,7 +78,7 @@ defineExpose({ prepare })
 </script>
 
 <template>
-  <div class="section-card form">
+  <div class="proxy-panel form">
     <div class="field">
       <span>{{ t('代理类型') }}</span>
       <SegmentedControl :model-value="kind" :label="t('代理类型')" :items="modes" @update:model-value="select" />
@@ -120,8 +120,17 @@ defineExpose({ prepare })
 </template>
 
 <style scoped>
-.section-card {
-  padding: 0;
+.proxy-panel {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 24px 12px;
+}
+.proxy-panel > .field,
+.proxy-panel > .warning,
+.notice {
+  flex: none;
 }
 .notice {
   font-size: 13px;
@@ -131,5 +140,8 @@ defineExpose({ prepare })
 .fields {
   display: grid;
   gap: var(--field-gap);
+  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
 }
 </style>

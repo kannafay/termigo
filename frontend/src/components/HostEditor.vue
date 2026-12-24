@@ -17,7 +17,7 @@ const emit = defineEmits<{ save: [host: Host, edit: CredentialEdit]; cancel: [] 
 const tabs = [
   { get label() { return t('基本信息') }, value: 'basic', icon: Server },
   { get label() { return t('身份验证') }, value: 'auth', icon: KeyRound },
-  { get label() { return t('代理设置') }, value: 'proxy', icon: Network },
+  { get label() { return t('代理设置') }, value: 'proxy', icon: Network, scroll: false },
   { get label() { return t('端口转发') }, value: 'forwards', icon: ArrowLeftRight },
 ] as const
 type Tab = (typeof tabs)[number]['value']

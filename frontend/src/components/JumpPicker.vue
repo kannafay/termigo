@@ -57,40 +57,42 @@ function remove(id: string) {
 
 <template>
   <div class="picker">
-    <ol v-if="chain.length" class="chain" :aria-label="t('跳板链顺序')">
-      <li v-for="(hop, index) in chain" :key="hop.id" class="hop">
-        <span class="step">{{ index + 1 }}</span>
-        <span class="hop-info">
-          <span class="truncate">{{ hop.name }}</span>
-          <small class="truncate">{{ formatTarget(hop, false) }}</small>
-        </span>
-        <span class="hop-actions">
-          <template v-if="chain.length > 1">
-            <button
-              type="button"
-              class="hop-btn"
-              :aria-label="t('上移')"
-              :disabled="index === 0"
-              @click="move(index, -1)"
-            >
-              <ChevronUp :size="14" aria-hidden="true" />
+    <ScrollArea v-if="chain.length" class="chain-scroll" padding="5px" fade>
+      <ol class="chain" :aria-label="t('跳板链顺序')">
+        <li v-for="(hop, index) in chain" :key="hop.id" class="hop">
+          <span class="step">{{ index + 1 }}</span>
+          <span class="hop-info">
+            <span class="truncate">{{ hop.name }}</span>
+            <small class="truncate">{{ formatTarget(hop, false) }}</small>
+          </span>
+          <span class="hop-actions">
+            <template v-if="chain.length > 1">
+              <button
+                type="button"
+                class="hop-btn"
+                :aria-label="t('上移')"
+                :disabled="index === 0"
+                @click="move(index, -1)"
+              >
+                <ChevronUp :size="14" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                class="hop-btn"
+                :aria-label="t('下移')"
+                :disabled="index === chain.length - 1"
+                @click="move(index, 1)"
+              >
+                <ChevronDown :size="14" aria-hidden="true" />
+              </button>
+            </template>
+            <button type="button" class="hop-btn" :aria-label="t('移除')" @click="remove(hop.id)">
+              <X :size="14" aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              class="hop-btn"
-              :aria-label="t('下移')"
-              :disabled="index === chain.length - 1"
-              @click="move(index, 1)"
-            >
-              <ChevronDown :size="14" aria-hidden="true" />
-            </button>
-          </template>
-          <button type="button" class="hop-btn" :aria-label="t('移除')" @click="remove(hop.id)">
-            <X :size="14" aria-hidden="true" />
-          </button>
-        </span>
-      </li>
-    </ol>
+          </span>
+        </li>
+      </ol>
+    </ScrollArea>
     <label class="filter">
       <Search :size="15" aria-hidden="true" />
       <input
@@ -126,25 +128,30 @@ function remove(id: string) {
         </AppTooltip>
       </div>
     </ScrollArea>
-    <p v-else role="status">{{ t('未找到匹配的主机') }}</p>
+    <p v-else class="empty" role="status">{{ t('未找到匹配的主机') }}</p>
   </div>
 </template>
 
 <style scoped>
 .picker {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+}
+.chain-scroll {
+  flex: none;
+  max-height: min(116px, 38%);
+  border-radius: var(--control-radius);
+  background: var(--group-surface);
 }
 .chain {
   display: grid;
   gap: 3px;
-  padding: 5px;
+  padding: 0;
   margin: 0;
   list-style: none;
-  border: 1px solid var(--border);
-  border-radius: var(--control-radius);
-  background: var(--surface);
 }
 .hop {
   display: flex;
@@ -205,6 +212,7 @@ function remove(id: string) {
   flex-shrink: 0;
 }
 .filter {
+  flex: none;
   position: relative;
 }
 .filter svg {
@@ -219,7 +227,8 @@ function remove(id: string) {
   padding-left: 36px;
 }
 .choices {
-  max-height: min(176px, 28vh);
+  flex: 1;
+  min-height: 0;
   margin-inline-end: calc(-1 * var(--scrollbar-space));
 }
 .rows,
@@ -258,11 +267,15 @@ function remove(id: string) {
   flex-shrink: 0;
 }
 .row small,
-p {
+.empty {
   color: var(--muted);
   font-size: 12px;
 }
-p {
+.empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  margin: 0;
   padding: 14px;
   text-align: center;
 }
