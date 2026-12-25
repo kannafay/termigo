@@ -352,7 +352,7 @@ function cancel() {
             <h3>{{ t('重置配置') }}</h3>
             <p>{{ t('将应用偏好恢复为默认值，并可按需清理主机、凭据、命令片段与连接记录。') }}</p>
           </div>
-          <button class="button compact-btn" :disabled="busy" @click="openResetDialog">
+          <button class="button compact-btn danger-btn" :disabled="busy" @click="openResetDialog">
             <RotateCcw :size="15" />{{ t('重置配置') }}
           </button>
         </div>
@@ -534,8 +534,7 @@ function cancel() {
     <template #actions>
       <button class="button" data-autofocus :disabled="busy" @click="cancel">{{ t('取消') }}</button>
       <button
-        class="button"
-        :class="resetHasDestructiveData ? 'danger' : 'primary'"
+        class="button delete"
         :disabled="busy || !hasResetSelection"
         @click="confirmReset"
       >
@@ -615,6 +614,13 @@ function cancel() {
   gap: 6px;
   font-size: 13px;
   flex-shrink: 0;
+}
+.danger-btn {
+  color: var(--error);
+  background: var(--danger-soft);
+}
+.danger-btn:enabled:hover {
+  background: color-mix(in srgb, var(--danger-soft) 100%, var(--danger) 12%);
 }
 .reset-body {
   display: grid;
