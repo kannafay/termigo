@@ -9,7 +9,6 @@ import {
   Download,
   Folder,
   FolderPlus,
-  Layers,
   Pencil,
   Plus,
   Search,
@@ -73,7 +72,7 @@ const view = shallowRef<'hosts' | 'favorites'>('hosts')
 const favorites = computed(() => view.value === 'favorites')
 const input = useTemplateRef('input')
 const tabs = useTemplateRef('tabs')
-const groupHeaders = useTemplateRef('groupHeaders')
+const groupSections = useTemplateRef('groupSections')
 const collapsedStorageKey = 'hostCollapsedGroups'
 function readCollapsedGroups(): string[] {
   try {
@@ -102,10 +101,9 @@ function persistCollapsed() {
 watch([() => props.hosts, () => props.groups], ([hosts, groups]) => {
   if (!hosts || !hiddenGroups.size) return
   const valid = new Set(groups)
-  if (hosts.some((host) => !host.group)) valid.add('')
   let changed = false
   for (const name of [...hiddenGroups]) {
-    if (!valid.has(name)) {
+    if (!name || !valid.has(name)) {
       hiddenGroups.delete(name)
       changed = true
     }
@@ -140,8 +138,8 @@ const sections = computed(() => {
     buckets.get(host.group)!.push(host)
   }
   const hosts = [...buckets]
-    .filter(([name, items]) => items.length || matches(name))
-    .map(([name, items]) => ({ name, items, folded: collapsed.value.has(name) }))
+    .filter(([name, items]) => items.length || (name && matches(name)))
+    .map(([name, items]) => ({ name, items, folded: name ? collapsed.value.has(name) : false }))
   return { hosts, favorites: starred.length ? [{ name: '', items: starred, folded: false }] : [] }
 })
 
@@ -190,7 +188,7 @@ function expandAllGroups() {
   if (!needle.value) persistCollapsed()
 }
 function collapseAllGroups() {
-  const names = sections.value.hosts.map((section) => section.name)
+  const names = sections.value.hosts.map((section) => section.name).filter(Boolean)
   if (!names.length) return
   let changed = false
   for (const name of names) {
@@ -213,10 +211,10 @@ function libraryActions(tab: 'hosts' | 'favorites'): Action[] {
     { label: t('新建分组'), icon: FolderPlus, disabled: !props.hosts, run: () => emit('createGroup') },
     { label: t('从 ~/.ssh/config 导入'), icon: Download, separatorBefore: true, run: () => emit('importSsh') },
   ]
-  const hostSections = sections.value.hosts
-  if (hostSections.length) {
-    const anyFolded = hostSections.some((section) => section.folded)
-    const anyExpanded = hostSections.some((section) => !section.folded)
+  const namedSections = sections.value.hosts.filter((section) => section.name !== '')
+  if (namedSections.length) {
+    const anyFolded = namedSections.some((section) => section.folded)
+    const anyExpanded = namedSections.some((section) => !section.folded)
     items.push(
       {
         label: t('展开全部分组'),
@@ -240,18 +238,7 @@ function onLibraryContextMenu(event: MouseEvent) {
   event.preventDefault()
   event.stopImmediatePropagation()
 }
-function groupActions(name: string, folded: boolean): Action[] {
-  if (!name) {
-    return [
-      { label: t('新建主机'), icon: Plus, run: () => create('') },
-      {
-        label: folded ? t('展开分组') : t('折叠分组'),
-        icon: folded ? ChevronsUpDown : ChevronsDownUp,
-        separatorBefore: true,
-        run: () => toggleGroup(''),
-      },
-    ]
-  }
+function groupActions(name: string): Action[] {
   return [
     { label: t('新建主机'), icon: Plus, run: () => create(name) },
     { label: t('重命名分组'), icon: Pencil, separatorBefore: true, run: () => emit('renameGroup', name) },
@@ -269,10 +256,10 @@ function showAll() {
 function reveal(group: string, favorite = false) {
   query.value = ''
   if (!favorite) view.value = 'hosts'
-  if (hiddenGroups.delete(group)) persistCollapsed()
+  if (group && hiddenGroups.delete(group)) persistCollapsed()
   void nextTick(() => {
-    const header = groupHeaders.value?.find((el) => el.dataset.group === group)
-    header?.scrollIntoView({ block: 'nearest' })
+    const target = groupSections.value?.find((el) => el.dataset.groupSection === group)
+    target?.scrollIntoView({ block: 'nearest' })
   })
 }
 function resetCollapsed() {
@@ -347,18 +334,21 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal,
           <section
             v-for="{ name, items, folded } in sections[value]"
             :key="name"
+            ref="groupSections"
             :data-group-section="value === 'hosts' ? name : undefined"
-            :class="{ 'drag-source': value === 'hosts' && drag.draggedGroup.value === name && name !== '' }"
+            :class="{
+              'drag-source': value === 'hosts' && drag.draggedGroup.value === name && name !== '',
+              'ungrouped-section': value === 'hosts' && !name && sections[value].length > 1,
+            }"
           >
             <ActionMenu
-              v-if="value === 'hosts'"
+              v-if="value === 'hosts' && name"
               v-slot="{ open }"
               context
-              :label="t('{0} 分组操作', name || t('未分组'))"
-              :items="() => groupActions(name, folded)"
+              :label="t('{0} 分组操作', name)"
+              :items="() => groupActions(name)"
             >
               <div
-                ref="groupHeaders"
                 class="group-header"
                 :class="{ 'drop-into': drag.dropIntoGroup.value === name, 'menu-open': open }"
                 :data-group="name"
@@ -366,9 +356,8 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal,
               >
                 <button class="group-title" :aria-expanded="!folded" @click="toggleGroup(name)">
                   <ChevronDown :size="14" :class="{ '-rotate-90': folded }" />
-                  <Folder v-if="name" />
-                  <Layers v-else />
-                  <span class="truncate">{{ name || t('未分组') }}</span>
+                  <Folder />
+                  <span class="truncate">{{ name }}</span>
                   <span class="count">{{ items.length }}</span>
                 </button>
                 <div class="group-end">
@@ -379,23 +368,22 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal,
                   >
                     <button
                       class="icon-btn"
-                      :aria-label="t('在{0}中新建主机', name || t('未分组'))"
+                      :aria-label="t('在{0}中新建主机', name)"
                       @click="create(name)"
                     >
                       <Plus />
                     </button>
                   </AppTooltip>
                   <ActionMenu
-                    v-if="name"
                     align="start"
                     :label="t('{0} 更多操作', name)"
-                    :items="() => groupActions(name, folded)"
+                    :items="() => groupActions(name)"
                   />
                 </div>
               </div>
             </ActionMenu>
             <div class="group-body" :inert="folded">
-              <div class="rows">
+              <div class="rows" :class="{ grouped: value === 'hosts' && !!name }">
                 <button
                   v-if="!items.length"
                   class="link text-action add-to-group"
@@ -733,11 +721,16 @@ aside[inert] {
   grid-template-rows: 0fr;
   opacity: 0;
 }
+.ungrouped-section {
+  margin-top: 6px;
+}
 .rows {
-  padding-inline-start: 12px;
   min-width: 0;
   min-height: 0;
   overflow: clip;
+}
+.rows.grouped {
+  padding-inline-start: 12px;
 }
 .add-to-group {
   margin-left: 8px;

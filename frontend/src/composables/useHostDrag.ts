@@ -192,7 +192,26 @@ export function useHostDrag(options: HostDragOptions) {
         break
       }
     }
+
+    // Dragging a grouped host into the open space below all folders moves it out to root (ungrouped).
+    const hasUngrouped = sections.some((section) => section.dataset.groupSection === '')
     if (!hoveredSection && sections.length) {
+      const lastRect = sections[sections.length - 1]!.getBoundingClientRect()
+      if (!hasUngrouped && state.host.group !== '' && state.y > lastRect.bottom + 6) {
+        clearExpandTimer()
+        const target: HostDropTarget = { kind: 'into-group', group: '', position: 'end' }
+        const candidate = computeHostReorder(options.hosts(), state.host.id, target, false)
+        nextHosts = candidate
+        dropIntoGroup.value = null
+        dropLine.value = candidate
+          ? {
+              top: lastRect.bottom - libRect.top + 4,
+              left: 6,
+              width: Math.max(24, libRect.width - 12),
+            }
+          : null
+        return
+      }
       hoveredSection =
         state.y < sections[0]!.getBoundingClientRect().top ? sections[0] : sections[sections.length - 1]
     }
@@ -201,7 +220,7 @@ export function useHostDrag(options: HostDragOptions) {
       const group = hoveredSection.dataset.groupSection ?? ''
       const header = hoveredSection.querySelector<HTMLElement>('.group-header')
       const headerRect = header?.getBoundingClientRect()
-      const folded = options.isGroupFolded(group)
+      const folded = !!group && options.isGroupFolded(group)
       const visibleRows = folded
         ? []
         : Array.from(hoveredSection.querySelectorAll<HTMLElement>('.host-item[data-host-id]'))
@@ -235,8 +254,8 @@ export function useHostDrag(options: HostDragOptions) {
         dropLine.value = candidate
           ? {
               top: headerRect.bottom - libRect.top,
-              left: 8,
-              width: Math.max(24, libRect.width - 14),
+              left: 16,
+              width: Math.max(24, libRect.width - 22),
             }
           : null
         return
@@ -255,8 +274,8 @@ export function useHostDrag(options: HostDragOptions) {
         dropLine.value = candidate
           ? {
               top: (hit.before ? hit.rect.top - 1 : hit.rect.bottom + 1) - libRect.top,
-              left: 8,
-              width: Math.max(24, libRect.width - 14),
+              left: Math.max(6, hit.rect.left - libRect.left + 4),
+              width: Math.max(24, hit.rect.width - 8),
             }
           : null
         return
