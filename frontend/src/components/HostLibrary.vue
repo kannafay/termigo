@@ -734,13 +734,13 @@ aside[inert] {
   opacity: 0;
 }
 .rows {
-  --host-indent: 12px;
+  padding-inline-start: 12px;
   min-width: 0;
   min-height: 0;
   overflow: clip;
 }
 .add-to-group {
-  margin-left: 20px;
+  margin-left: 8px;
 }
 .settings {
   padding-inline: 11px;

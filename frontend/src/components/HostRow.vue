@@ -95,7 +95,7 @@ const actions = computed(() => [
   --row-bg: var(--sidebar);
   position: relative;
   border-radius: var(--control-radius);
-  padding: 0 var(--row-end) 0 calc(8px + var(--host-indent, 0px));
+  padding: 0 var(--row-end) 0 8px;
   margin-bottom: 2px;
 }
 .host:hover,
