@@ -3,8 +3,9 @@ import { t } from '../i18n.ts'
 import { fail, message, useErrorMessage } from '../errors'
 import { toast } from '../toast'
 import { computed, shallowRef, useTemplateRef } from 'vue'
-import { Download, FileDown, FileJson, LockKeyhole, ShieldCheck, Upload } from 'lucide-vue-next'
+import { Download, FileDown, FileJson, LockKeyhole, RotateCcw, ShieldCheck, Upload } from 'lucide-vue-next'
 import { Config, Hosts, type Host } from '../desktop'
+import { resetGlobalProxy } from '../proxy'
 import {
   applyConfig,
   exportClientBundle,
@@ -13,8 +14,10 @@ import {
   maxBackupSize,
   readClientBundle,
   readConfig,
+  resetConfigStorage,
   type Backup,
   type ClientBundle,
+  type ResetScope,
 } from '../configuration'
 import AppDialog from './ui/AppDialog.vue'
 import AppCheckbox from './ui/AppCheckbox.vue'
@@ -22,7 +25,11 @@ import PasswordInput from './ui/PasswordInput.vue'
 import VaultDialog from './VaultDialog.vue'
 
 const props = defineProps<{ groups: string[]; hosts?: Host[] }>()
-const emit = defineEmits<{ imported: [items: Host[], preferences?: Backup['preferences']]; importSsh: [] }>()
+const emit = defineEmits<{
+  imported: [items: Host[], preferences?: Backup['preferences']]
+  importSsh: []
+  reset: [scope: ResetScope]
+}>()
 const busy = defineModel<boolean>('busy', { required: true })
 const picker = useTemplateRef('picker')
 const error = useErrorMessage()
@@ -57,6 +64,18 @@ const encryptedPending = shallowRef<{
   result: Awaited<ReturnType<typeof Hosts.PreviewEncryptedBackup>>
 }>()
 const encryptedPendingView = computed<typeof encryptedPending.value>((prev) => encryptedPending.value ?? prev)
+
+// Selective reset dialog state
+const resetDialog = shallowRef(false)
+const resetPreferences = shallowRef(true)
+const resetHosts = shallowRef(false)
+const resetSnippets = shallowRef(false)
+const resetHistory = shallowRef(false)
+const resetError = useErrorMessage()
+const hasResetSelection = computed(
+  () => resetPreferences.value || resetHosts.value || resetSnippets.value || resetHistory.value,
+)
+const resetHasDestructiveData = computed(() => resetHosts.value || resetSnippets.value || resetHistory.value)
 
 async function run(work: () => Promise<void>, targetError?: typeof error) {
   if (busy.value) return
@@ -229,17 +248,48 @@ function onVaultUnlocked() {
   }
 }
 
+function openResetDialog() {
+  if (busy.value) return
+  resetPreferences.value = true
+  resetHosts.value = false
+  resetSnippets.value = false
+  resetHistory.value = false
+  resetError.value = ''
+  resetDialog.value = true
+}
+
+function confirmReset() {
+  if (!hasResetSelection.value) return
+  const scope: ResetScope = {
+    preferences: resetPreferences.value,
+    hosts: resetHosts.value,
+    snippets: resetSnippets.value,
+    history: resetHistory.value,
+  }
+  const prefsOnly = scope.preferences && !scope.hosts && !scope.snippets && !scope.history
+  void run(async () => {
+    if (scope.preferences) await resetGlobalProxy()
+    if (scope.hosts) await Hosts.ResetAll()
+    resetConfigStorage(localStorage, scope)
+    emit('reset', scope)
+    resetDialog.value = false
+    toast.success(prefsOnly ? t('已恢复默认应用设置') : t('已重置所选配置'))
+  }, resetError)
+}
+
 function cancel() {
   pending.value = undefined
   encryptedPending.value = undefined
   decryptPrompt.value = undefined
   exportDialog.value = false
+  resetDialog.value = false
   exportPass.value = ''
   exportConfirm.value = ''
   decryptPass.value = ''
   error.value = ''
   exportError.value = ''
   decryptError.value = ''
+  resetError.value = ''
 }
 </script>
 
@@ -289,6 +339,21 @@ function cancel() {
           </div>
           <button class="button compact-btn" :disabled="busy || !hosts" @click="emit('importSsh')">
             <FileDown :size="15" />{{ t('导入') }}
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="pref-section">
+      <h2>{{ t('重置') }}</h2>
+      <div class="pref-card">
+        <div class="row">
+          <div>
+            <h3>{{ t('重置配置') }}</h3>
+            <p>{{ t('将应用偏好恢复为默认值，并可按需清理主机、凭据、命令片段与连接记录。') }}</p>
+          </div>
+          <button class="button compact-btn" :disabled="busy" @click="openResetDialog">
+            <RotateCcw :size="15" />{{ t('重置配置') }}
           </button>
         </div>
       </div>
@@ -422,6 +487,63 @@ function cancel() {
     </template>
   </AppDialog>
 
+  <AppDialog
+    :open="resetDialog"
+    :width="460"
+    :title="t('重置配置')"
+    :icon="RotateCcw"
+    :busy="busy"
+    :error="resetError"
+    @close="cancel"
+  >
+    <div class="reset-body">
+      <div class="reset-list">
+        <AppCheckbox v-model="resetPreferences" class="reset-item" :disabled="busy">
+          <span class="reset-copy">
+            <span class="reset-title">{{ t('应用设置') }}</span>
+            <span class="reset-desc">{{ t('外观主题、主题色、语言、终端样式、全局代理、快捷键与常规偏好') }}</span>
+          </span>
+        </AppCheckbox>
+        <AppCheckbox v-model="resetHosts" class="reset-item" :disabled="busy">
+          <span class="reset-copy">
+            <span class="reset-title">{{ t('主机、分组与凭据库') }}</span>
+            <span class="reset-desc">{{ t('清空全部已保存主机、分组、加密凭据及本地加密草稿') }}</span>
+          </span>
+        </AppCheckbox>
+        <AppCheckbox v-model="resetSnippets" class="reset-item" :disabled="busy">
+          <span class="reset-copy">
+            <span class="reset-title">{{ t('命令片段与会话预设') }}</span>
+            <span class="reset-desc">{{ t('清空全部已保存的命令片段和工作区会话预设') }}</span>
+          </span>
+        </AppCheckbox>
+        <AppCheckbox v-model="resetHistory" class="reset-item" :disabled="busy">
+          <span class="reset-copy">
+            <span class="reset-title">{{ t('最近连接记录') }}</span>
+            <span class="reset-desc">{{ t('清空工作台显示的最近连接历史记录') }}</span>
+          </span>
+        </AppCheckbox>
+      </div>
+      <p class="reset-hint" :class="{ danger: resetHasDestructiveData }">
+        {{
+          resetHasDestructiveData
+            ? t('所选数据清空后无法撤销，建议先导出备份。')
+            : t('仅恢复默认设置，保留已保存的主机、凭据、命令片段与连接记录。')
+        }}
+      </p>
+    </div>
+    <template #actions>
+      <button class="button" data-autofocus :disabled="busy" @click="cancel">{{ t('取消') }}</button>
+      <button
+        class="button"
+        :class="resetHasDestructiveData ? 'danger' : 'primary'"
+        :disabled="busy || !hasResetSelection"
+        @click="confirmReset"
+      >
+        {{ busy ? t('重置中…') : t('确认重置') }}
+      </button>
+    </template>
+  </AppDialog>
+
   <VaultDialog :open="!!vault" :create="vault?.create" @close="vault = undefined" @unlocked="onVaultUnlocked" />
 </template>
 
@@ -493,5 +615,66 @@ function cancel() {
   gap: 6px;
   font-size: 13px;
   flex-shrink: 0;
+}
+.reset-body {
+  display: grid;
+  gap: 12px;
+}
+.reset-list {
+  border-radius: 10px;
+  background: var(--group-surface);
+  overflow: hidden;
+}
+.reset-item {
+  position: relative;
+  width: 100%;
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 0;
+  text-align: left;
+}
+.reset-item + .reset-item::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: var(--group-divider);
+}
+.reset-item:enabled:hover {
+  background: var(--hover);
+}
+.reset-item :deep(.box) {
+  margin-top: 2px;
+  flex: none;
+}
+.reset-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.reset-title {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.reset-desc {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.reset-hint {
+  margin: 0;
+  padding-inline: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.reset-hint.danger {
+  color: var(--error);
 }
 </style>

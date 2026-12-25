@@ -135,10 +135,30 @@ export function useUpdates(api: API, storage: Storage, saving: () => boolean) {
     }
   }
 
+  function resetPreferences() {
+    automatic.value = true
+    background.value = false
+  }
+
   onScopeDispose(() => {
     disposed = true
     clearTimeout(timer)
     cancel()
   })
-  return { phase, offered, failure, percent, disabled, automatic, background, start, check, download, install, cancel, progress }
+  return {
+    phase,
+    offered,
+    failure,
+    percent,
+    disabled,
+    automatic,
+    background,
+    start,
+    check,
+    download,
+    install,
+    cancel,
+    progress,
+    resetPreferences,
+  }
 }

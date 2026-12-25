@@ -315,4 +315,28 @@ func TestAppTransportRoutesAndBypassLocalDynamically(t *testing.T) {
 	if resp.Header.Get("X-Via") != "proxy" || proxyHits.Load() != 2 {
 		t.Fatalf("expected localhost routed via proxy when BypassLocal=false: via=%q proxy=%d", resp.Header.Get("X-Via"), proxyHits.Load())
 	}
+
+	// 4) ResetProxy deletes proxy.json, restores defaults, and stops routing via proxy immediately.
+	resetCfg, err := svc.ResetProxy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resetCfg.Type != ProxyOff || !resetCfg.ApplyApp || !resetCfg.ApplySSH || !resetCfg.BypassLocal || resetCfg.HasPassword {
+		t.Fatalf("unexpected reset proxy config: %+v", resetCfg)
+	}
+	if _, err := os.Stat(svc.proxyPath()); !os.IsNotExist(err) {
+		t.Fatalf("expected proxy.json removed, got err=%v", err)
+	}
+	if _, ok, err := svc.ResolveSSHProxy("104.233.234.81"); err != nil || ok {
+		t.Fatalf("expected SSH proxy inactive after ResetProxy: ok=%v err=%v", ok, err)
+	}
+	resp, err = client.Get(directSrv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.Header.Get("X-Via") != "direct" || proxyHits.Load() != 2 {
+		t.Fatalf("expected direct routing after ResetProxy: via=%q proxy=%d", resp.Header.Get("X-Via"), proxyHits.Load())
+	}
 }

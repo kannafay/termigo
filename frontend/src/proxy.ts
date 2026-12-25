@@ -22,6 +22,12 @@ export async function saveGlobalProxy(update: ProxyUpdate): Promise<ProxyConfig>
   return next
 }
 
+export async function resetGlobalProxy(): Promise<ProxyConfig> {
+  const next = await Config.ResetProxy()
+  globalProxy.value = next
+  return next
+}
+
 export async function testGlobalProxy(update: ProxyUpdate): Promise<number> {
   return await Config.TestProxy(update)
 }

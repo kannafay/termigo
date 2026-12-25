@@ -4,11 +4,14 @@ import { useErrorMessage } from '../errors.ts'
 import type { TextTarget } from './useRemoteText'
 
 export const recoverDrafts = shallowRef(false)
-try {
-  recoverDrafts.value = localStorage.getItem('recoverDrafts') === 'true'
-} catch {
-  // No writable profile. Memory-only editing remains available.
+export function refreshDraftRecovery() {
+  try {
+    recoverDrafts.value = localStorage.getItem('recoverDrafts') === 'true'
+  } catch {
+    recoverDrafts.value = false
+  }
 }
+refreshDraftRecovery()
 
 export type Recovery = {
   host: Host

@@ -275,7 +275,11 @@ function reveal(group: string, favorite = false) {
     header?.scrollIntoView({ block: 'nearest' })
   })
 }
-defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal })
+function resetCollapsed() {
+  hiddenGroups.clear()
+  hiddenMatches.clear()
+}
+defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal, resetCollapsed })
 </script>
 
 <template>

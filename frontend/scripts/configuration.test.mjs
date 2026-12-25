@@ -8,6 +8,7 @@ import {
   mergeSnippets,
   readClientBundle,
   readConfig,
+  resetConfigStorage,
 } from '../src/configuration.ts'
 
 function storage() {
@@ -17,6 +18,8 @@ function storage() {
   ])
   return {
     data,
+    get length() { return data.size },
+    key: (index) => [...data.keys()][index] ?? null,
     getItem: (key) => data.get(key) ?? null,
     setItem: (key, value) => data.set(key, String(value)),
     removeItem: (key) => data.delete(key),
@@ -111,4 +114,49 @@ test('encrypted client bundle exports and merges valid command snippets cleanly'
   assert.equal(merged.length, 2)
   await applyConfig(store, ['Prod'], undefined, async () => {}, merged)
   assert.equal(JSON.parse(store.getItem('terminalSnippets')).length, 2)
+})
+
+test('resetConfigStorage selectively clears only chosen categories and encrypted draft keys', () => {
+  const store = storage()
+  store.setItem('sessionPresets', '[{"id":"p1"}]')
+  store.setItem('hostCollapsedGroups', '["Prod"]')
+  store.setItem('serverMonitorBar', 'true')
+  store.setItem('recoverDrafts', 'true')
+  store.setItem('autoReconnect', 'true')
+  store.setItem('dismissedPasswordPrompts', '["h1"]')
+  store.setItem('draft.abc', 'sealed-1')
+  store.setItem('draft.def', 'sealed-2')
+
+  // 1) Preferences only keeps hosts, drafts, snippets, presets, and recent connections.
+  resetConfigStorage(store, { preferences: true, hosts: false, snippets: false, history: false })
+  assert.equal(store.getItem('theme'), null)
+  assert.equal(store.getItem('accent'), null)
+  assert.equal(store.getItem('language'), null)
+  assert.equal(store.getItem('shortcuts'), null)
+  assert.equal(store.getItem('serverMonitorBar'), null)
+  assert.equal(store.getItem('recoverDrafts'), null)
+  assert.equal(store.getItem('autoReconnect'), null)
+  assert.equal(store.getItem('hostCollapsedGroups'), null)
+  assert.equal(store.getItem('hostFolders'), '["Existing"]')
+  assert.equal(store.getItem('draft.abc'), 'sealed-1')
+  assert.equal(store.getItem('terminalSnippets'), 'SECRET')
+  assert.equal(store.getItem('sessionPresets'), '[{"id":"p1"}]')
+  assert.equal(store.getItem('recentConnections'), 'SECRET')
+
+  // 2) Hosts scope clears host folders and all draft.* entries while keeping snippets & history.
+  resetConfigStorage(store, { preferences: false, hosts: true, snippets: false, history: false })
+  assert.equal(store.getItem('hostFolders'), null)
+  assert.equal(store.getItem('draft.abc'), null)
+  assert.equal(store.getItem('draft.def'), null)
+  assert.equal(store.getItem('terminalSnippets'), 'SECRET')
+  assert.equal(store.getItem('recentConnections'), 'SECRET')
+
+  // 3) Snippets & history clear independently.
+  resetConfigStorage(store, { preferences: false, hosts: false, snippets: true, history: false })
+  assert.equal(store.getItem('terminalSnippets'), null)
+  assert.equal(store.getItem('sessionPresets'), null)
+  assert.equal(store.getItem('recentConnections'), 'SECRET')
+
+  resetConfigStorage(store, { preferences: false, hosts: false, snippets: false, history: true })
+  assert.equal(store.getItem('recentConnections'), null)
 })

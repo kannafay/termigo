@@ -278,6 +278,19 @@ func (s *Service) SaveProxy(update ProxyUpdate) (ProxyConfig, error) {
 	return next.public(), nil
 }
 
+// ResetProxy removes proxy.json and restores default global proxy settings immediately.
+func (s *Service) ResetProxy() (ProxyConfig, error) {
+	s.proxyMu.Lock()
+	defer s.proxyMu.Unlock()
+	if err := os.Remove(s.proxyPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return s.proxy.public(), errors.New("重置代理配置失败")
+	}
+	s.proxy = defaultStoredProxy()
+	s.proxyLoaded = true
+	s.proxyGen++
+	return s.proxy.public(), nil
+}
+
 // TestProxy checks connectivity (and SOCKS5 authentication handshake if configured)
 // against the given proxy settings, returning elapsed latency in milliseconds.
 func (s *Service) TestProxy(ctx context.Context, update ProxyUpdate) (int, error) {

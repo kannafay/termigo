@@ -259,3 +259,19 @@ func (s *Service) persist(items []record) error {
 		return enc.Encode(items)
 	})
 }
+
+// ResetAll removes all saved hosts and wipes the encrypted credential vault.
+func (s *Service) ResetAll() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sshPreview = nil
+	s.sshPreviewToken = ""
+	if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("重置主机与凭据库失败")
+	}
+	s.lockVault()
+	if err := os.Remove(s.vaultPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("重置主机与凭据库失败")
+	}
+	return nil
+}

@@ -3,9 +3,10 @@ import { refreshLanguage, t } from './i18n.ts'
 import { refreshBindings } from './shortcuts'
 import { refreshTerminalPreferences } from './terminal/preferences'
 import { refreshTerminalHighlights } from './terminal/highlights'
+import { refreshServerMonitor } from './terminal/monitor'
 import { loadLocalShells, refreshLocalShell } from './terminal/shells'
 import { refreshSessionPresets } from './workspace/presets'
-import type { Backup } from './configuration'
+import type { Backup, ResetScope } from './configuration'
 import { computed, defineAsyncComponent, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { FolderInput, FolderPlus, Pencil, Server, Settings2, Trash2 } from 'lucide-vue-next'
 import { refreshTheme } from './appearance'
@@ -35,6 +36,7 @@ import { useTabs } from './composables/useTabs'
 import { useAppDialogs } from './composables/useAppDialogs'
 import { useAppLifecycle } from './composables/useAppLifecycle'
 import { useAppShortcuts } from './composables/useAppShortcuts'
+import { discardOpenDrafts, refreshDraftRecovery } from './composables/useDraftRecovery'
 import { provideBroadcast } from './composables/useBroadcast'
 import { provideHostStatus } from './composables/useHostStatus'
 import { Hosts, Sessions, type Host } from './desktop'
@@ -118,6 +120,38 @@ function imported(items: Host[], prefs?: Backup['preferences']) {
   setWidth(prefs.sidebarWidth)
   autoReconnect.value = prefs.autoReconnect
   recent.enabled.value = prefs.rememberConnections
+}
+
+function onReset(scope: ResetScope) {
+  if (scope.preferences) {
+    refreshTheme()
+    refreshLanguage()
+    refreshBindings()
+    refreshTerminalPreferences()
+    refreshTerminalHighlights()
+    refreshLocalShell()
+    refreshServerMonitor()
+    refreshDraftRecovery()
+    sidebar.value = true
+    setWidth(undefined)
+    autoReconnect.value = false
+    recent.setEnabled(true)
+    updates.resetPreferences()
+    library.value?.resetCollapsed()
+  }
+  if (scope.hosts) {
+    discardOpenDrafts()
+    restore([])
+    library.value?.resetCollapsed()
+  } else if (scope.preferences && hosts.value) {
+    restore(hosts.value)
+  }
+  if (scope.snippets) {
+    refreshSessionPresets()
+  }
+  if (scope.history) {
+    recent.clear()
+  }
 }
 
 function selectTab(key: number) {
@@ -363,6 +397,7 @@ onMounted(async () => {
         :groups="groups"
         @imported="imported"
         @import-ssh="sshImportOpen = true"
+        @reset="onReset"
       />
     </Preferences>
     <p v-else class="loading-prefs">{{ initError || t('正在读取配置…') }}</p>

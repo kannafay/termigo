@@ -275,3 +275,64 @@ export async function applyConfig<T>(
     throw e
   }
 }
+
+export type ResetScope = {
+  preferences: boolean
+  hosts: boolean
+  snippets: boolean
+  history: boolean
+}
+
+const preferenceStorageKeys = [
+  'theme',
+  'accent',
+  'language',
+  'sidebar',
+  'sidebarWidth',
+  'hostGroupOrder',
+  'hostCollapsedGroups',
+  'autoReconnect',
+  'recoverDrafts',
+  'rememberConnections',
+  'localShell',
+  'terminalAppearance',
+  'fontSize',
+  'terminalHighlights',
+  'serverMonitorBar',
+  'shortcuts',
+  'autoUpdate',
+  'downloadUpdates',
+  'updateCheckedAt',
+  'dismissedPasswordPrompts',
+] as const
+
+const hostStorageKeys = [
+  'hostFolders',
+  'hostGroupOrder',
+  'hostCollapsedGroups',
+  'dismissedPasswordPrompts',
+] as const
+
+const snippetStorageKeys = ['terminalSnippets', 'sessionPresets'] as const
+const historyStorageKeys = ['recentConnections'] as const
+
+export function resetConfigStorage(storage: Storage, scope: ResetScope) {
+  if (scope.preferences) {
+    for (const key of preferenceStorageKeys) storage.removeItem(key)
+  }
+  if (scope.hosts) {
+    for (const key of hostStorageKeys) storage.removeItem(key)
+    const draftKeys: string[] = []
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i)
+      if (key?.startsWith('draft.')) draftKeys.push(key)
+    }
+    for (const key of draftKeys) storage.removeItem(key)
+  }
+  if (scope.snippets) {
+    for (const key of snippetStorageKeys) storage.removeItem(key)
+  }
+  if (scope.history) {
+    for (const key of historyStorageKeys) storage.removeItem(key)
+  }
+}

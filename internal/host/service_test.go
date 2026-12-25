@@ -180,3 +180,44 @@ func TestReorderPreservesSecretsAndValidatesInput(t *testing.T) {
 		t.Fatalf("order changed after failed validation: %+v %v", reloaded, err)
 	}
 }
+
+func TestResetAllClearsHostsAndVault(t *testing.T) {
+	dir := t.TempDir()
+	book := New(dir)
+	book.EnableAutoVault()
+
+	items, err := book.SaveCredential(
+		Host{Name: "Prod", Address: "10.0.0.1", User: "root", Port: 22, Auth: AuthPassword},
+		CredentialEdit{Action: "store", Secret: "top-secret"},
+	)
+	if err != nil || len(items) != 1 || !items[0].HasSecret {
+		t.Fatalf("save before reset: %+v %v", items, err)
+	}
+
+	if err := book.ResetAll(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "hosts.json")); !os.IsNotExist(err) {
+		t.Fatalf("expected hosts.json removed, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "vault.json")); !os.IsNotExist(err) {
+		t.Fatalf("expected vault.json removed, got %v", err)
+	}
+	after, err := book.List()
+	if err != nil || len(after) != 0 {
+		t.Fatalf("expected empty list after reset: %+v %v", after, err)
+	}
+
+	// Saving a brand-new encrypted host after ResetAll creates a fresh vault cleanly.
+	fresh, err := book.SaveCredential(
+		Host{Name: "Fresh", Address: "10.0.0.2", User: "ops", Port: 22, Auth: AuthPassword},
+		CredentialEdit{Action: "store", Secret: "new-secret"},
+	)
+	if err != nil || len(fresh) != 1 || !fresh[0].HasSecret {
+		t.Fatalf("save after reset failed: %+v %v", fresh, err)
+	}
+	secret, err := book.credential(fresh[0])
+	if err != nil || string(secret) != "new-secret" {
+		t.Fatalf("recreated vault credential mismatch: %q %v", string(secret), err)
+	}
+}

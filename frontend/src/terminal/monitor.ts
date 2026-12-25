@@ -12,6 +12,10 @@ function readInitial(): boolean {
 
 export const serverMonitorEnabled = shallowRef(readInitial())
 
+export function refreshServerMonitor() {
+  serverMonitorEnabled.value = readInitial()
+}
+
 export function setServerMonitor(enabled: boolean) {
   serverMonitorEnabled.value = enabled
   try {
