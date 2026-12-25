@@ -150,9 +150,9 @@ function select(item: Action) {
   background: color-mix(in srgb, var(--panel) var(--popup-tint-opacity), transparent);
 }
 .separator {
-  height: 1px;
+  height: 0;
   margin: 4px 8px;
-  background: var(--separator);
+  border-top: 1px solid var(--separator);
 }
 .menu-item:not(.danger, [data-disabled]) :deep(svg) {
   color: var(--label);

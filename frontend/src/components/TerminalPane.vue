@@ -907,10 +907,10 @@ onUnmounted(() => terminal?.dispose())
   gap: 4px;
 }
 .ended-divider {
-  width: 1px;
+  width: 0;
   height: 14px;
   margin-inline: 2px 4px;
-  background: var(--group-divider);
+  border-left: 1px solid var(--group-divider);
 }
 .ended-btn {
   display: inline-flex;

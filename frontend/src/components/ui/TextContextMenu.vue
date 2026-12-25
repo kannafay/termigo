@@ -338,9 +338,9 @@ onBeforeUnmount(() => {
   transform-origin: top left;
 }
 .separator {
-  height: 1px;
+  height: 0;
   margin: 4px 10px;
-  background: var(--group-divider);
+  border-top: 1px solid var(--group-divider);
 }
 .menu-item {
   width: 100%;

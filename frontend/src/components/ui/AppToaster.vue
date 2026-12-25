@@ -44,16 +44,14 @@ const icons: Record<ToastTone, typeof Info> = {
 .app-toaster {
   position: fixed;
   top: calc(var(--titlebar-height) + 10px);
-  left: 50%;
-  transform: translateX(-50%);
+  inset-inline: 0;
   z-index: 300;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  padding-inline: 16px;
   pointer-events: none;
-  width: max-content;
-  max-width: min(440px, calc(100vw - 32px));
 }
 .toast-card {
   pointer-events: auto;
@@ -61,7 +59,7 @@ const icons: Record<ToastTone, typeof Info> = {
   align-items: center;
   gap: 8px;
   min-height: 36px;
-  max-width: 100%;
+  max-width: min(440px, 100%);
   padding: 7px 6px 7px 12px;
   border-radius: 10px;
   border: 1px solid var(--border);

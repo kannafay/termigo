@@ -198,9 +198,9 @@ function reset() {
   color: var(--ink);
 }
 .divider {
-  height: 1px;
+  height: 0;
   margin-block: 2px;
-  background: var(--group-divider);
+  border-top: 1px solid var(--group-divider);
 }
 .color-row {
   display: flex;

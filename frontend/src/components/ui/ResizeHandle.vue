@@ -144,8 +144,9 @@ onBeforeUnmount(cancel)
 }
 .resize-handle[data-split]::before {
   inset: 0 auto 0 50%;
-  width: 1px;
-  background: var(--border);
+  width: 0;
+  background: none;
+  border-left: 1px solid var(--border);
   opacity: 1;
 }
 .resize-handle[data-split='y'] {
@@ -154,10 +155,12 @@ onBeforeUnmount(cancel)
 .resize-handle[data-split='y']::before {
   inset: 50% 0 auto;
   width: auto;
-  height: 1px;
+  height: 0;
+  border-left: 0;
+  border-top: 1px solid var(--border);
 }
 .resize-handle[data-split]:is(:hover, :focus-visible, [data-dragging])::before {
-  background: var(--accent);
+  border-color: var(--accent);
   opacity: 1;
 }
 .resize-handle[data-state='delayed-open']::before {
@@ -171,7 +174,8 @@ onBeforeUnmount(cancel)
   .resize-handle::before {
     transition:
       opacity 120ms var(--ease),
-      background-color 120ms var(--ease);
+      background-color 120ms var(--ease),
+      border-color 120ms var(--ease);
   }
 }
 </style>

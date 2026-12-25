@@ -489,8 +489,9 @@ onBeforeUnmount(() => {
 .pt-ended {
   position: absolute;
   bottom: 10px;
-  left: 50%;
-  translate: -50% 0;
+  inset-inline: 0;
+  margin-inline: auto;
+  width: fit-content;
   display: inline-flex;
   align-items: center;
   gap: 8px;
