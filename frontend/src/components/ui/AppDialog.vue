@@ -108,10 +108,14 @@ function requestClose(open: boolean) {
             <component :is="icon" v-if="icon" :size="17" aria-hidden="true" />
             {{ title }}
           </DialogTitle>
-          <span v-if="flush && railHeader" class="rail-heading">
-            <component :is="railHeader.icon" v-if="railHeader.icon" :size="16" aria-hidden="true" />
-            <span class="truncate">{{ railHeader.label }}</span>
-          </span>
+          <div v-if="flush && railHeader" class="rail-heading-slot">
+            <Transition name="rail-title" mode="out-in">
+              <span :key="railHeader.label" class="rail-heading">
+                <component :is="railHeader.icon" v-if="railHeader.icon" :size="16" aria-hidden="true" />
+                <span class="truncate">{{ railHeader.label }}</span>
+              </span>
+            </Transition>
+          </div>
           <DialogClose class="icon-btn" :disabled="busy" :aria-label="t('关闭')">
             <X />
           </DialogClose>
@@ -236,11 +240,14 @@ function requestClose(open: boolean) {
   flex: none;
   padding-inline: 22px 12px;
 }
+.rail-heading-slot {
+  flex: 1;
+  min-width: 0;
+}
 .rail-heading {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1;
   min-width: 0;
   padding-inline: 24px 12px;
   text-align: left;
@@ -251,6 +258,18 @@ function requestClose(open: boolean) {
 }
 .rail-heading :deep(svg) {
   color: var(--label);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rail-title-leave-active {
+    transition: opacity 75ms cubic-bezier(0.4, 0, 1, 1);
+  }
+  .rail-title-enter-active {
+    transition: opacity 110ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .rail-title-enter-from,
+  .rail-title-leave-to {
+    opacity: 0;
+  }
 }
 .title {
   display: flex;

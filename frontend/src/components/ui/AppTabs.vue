@@ -384,10 +384,23 @@ defineExpose({ focus, focusInvalid })
       width var(--motion-tab) var(--motion-tab-ease);
   }
   .rail-tabs.indicator-ready .panel[data-state='active'] {
-    animation: rail-panel-in 140ms ease-out;
+    animation: rail-panel-in 125ms cubic-bezier(0.16, 1, 0.3, 1) 60ms backwards;
+  }
+  .rail-tabs.indicator-ready .panel[data-state='inactive']:not([hidden]) {
+    pointer-events: none;
+    animation: rail-panel-out 85ms cubic-bezier(0.4, 0, 1, 1) forwards;
   }
   @keyframes rail-panel-in {
     from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+  }
+  @keyframes rail-panel-out {
+    from {
+      opacity: 1;
+    }
+    to {
       opacity: 0;
     }
   }
