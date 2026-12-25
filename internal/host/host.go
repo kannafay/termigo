@@ -60,9 +60,15 @@ type Proxy struct {
 const (
 	AuthPassword = "password"
 	AuthKey      = "key"
+	ProxyDirect  = "direct"
 	ProxyHTTP    = "http"
 	ProxySOCKS5  = "socks5"
 )
+
+// HasCustom reports whether the host explicitly configures its own HTTP or SOCKS5 proxy.
+func (p Proxy) HasCustom() bool {
+	return p.Type == ProxyHTTP || p.Type == ProxySOCKS5
+}
 
 var (
 	label = regexp.MustCompile(`^[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?$`)
@@ -94,6 +100,10 @@ func cleanAddress(s string) string {
 
 func (p *Proxy) normalize() error {
 	if *p == (Proxy{}) {
+		return nil
+	}
+	if p.Type == ProxyDirect {
+		*p = Proxy{Type: ProxyDirect}
 		return nil
 	}
 	if p.Type != ProxyHTTP && p.Type != ProxySOCKS5 {
@@ -143,8 +153,11 @@ func Normalize(h Host) (Host, error) {
 	if err != nil {
 		return Host{}, err
 	}
-	if h.JumpID != "" && h.Proxy.Type != "" {
-		return Host{}, errors.New("使用跳板机时，请在跳板机上配置代理")
+	if h.JumpID != "" {
+		if h.Proxy.HasCustom() {
+			return Host{}, errors.New("使用跳板机时，请在跳板机上配置代理")
+		}
+		h.Proxy = Proxy{}
 	}
 	if !validAddress(h.Address) {
 		return Host{}, errors.New("请输入有效的 IP 地址或主机名")

@@ -52,8 +52,12 @@ func updateFilename(version string) string {
 	return "Termigo-" + version + "-windows-amd64-update.exe"
 }
 
-func newProvider() *github {
-	return &github{client: &http.Client{Timeout: 5 * time.Minute, CheckRedirect: allowRedirect}}
+func newProvider(transport ...http.RoundTripper) *github {
+	var rt http.RoundTripper
+	if len(transport) > 0 {
+		rt = transport[0]
+	}
+	return &github{client: &http.Client{Timeout: 5 * time.Minute, Transport: rt, CheckRedirect: allowRedirect}}
 }
 
 func allowRedirect(req *http.Request, via []*http.Request) error {

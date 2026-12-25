@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kannafay/termigo/internal/config"
 	"github.com/kannafay/termigo/internal/host"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -266,4 +267,104 @@ func TestProxyResponse(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGlobalProxyAndDirectOverride(t *testing.T) {
+	dir := t.TempDir()
+	book := host.New(dir)
+	s := New(book, dir)
+	defer s.Shutdown()
+
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	proxyPort := l.Addr().(*net.TCPAddr).Port
+
+	s.SetProxyResolver(func(targetHost string) (config.ResolvedProxy, bool, error) {
+		return config.ResolvedProxy{
+			Type:     host.ProxyHTTP,
+			Address:  "127.0.0.1",
+			Port:     proxyPort,
+			User:     "globaluser",
+			Password: "global-secret",
+		}, true, nil
+	})
+
+	// 1) effectiveProxy precedence: direct > custom > global.
+	hGlobal := host.Host{Address: "remote.invalid", User: "dev", Port: 22}
+	if p, pw, err := s.connections.effectiveProxy(hGlobal, ""); err != nil || p.Type != host.ProxyHTTP || p.Port != proxyPort || p.User != "globaluser" || pw != "global-secret" {
+		t.Fatalf("expected global proxy: %+v %q %v", p, pw, err)
+	}
+	hDirect := host.Host{Address: "remote.invalid", User: "dev", Port: 22, Proxy: host.Proxy{Type: host.ProxyDirect}}
+	if p, pw, err := s.connections.effectiveProxy(hDirect, ""); err != nil || p != (host.Proxy{}) || pw != "" {
+		t.Fatalf("expected direct override to bypass global proxy: %+v %q %v", p, pw, err)
+	}
+	hCustom := host.Host{Address: "remote.invalid", User: "dev", Port: 22, Proxy: host.Proxy{Type: host.ProxySOCKS5, Address: "127.0.0.1", Port: 1080, User: "custom"}}
+	if p, pw, err := s.connections.effectiveProxy(hCustom, "custom-pw"); err != nil || p.Type != host.ProxySOCKS5 || p.Port != 1080 || pw != "custom-pw" {
+		t.Fatalf("expected custom proxy to override global proxy: %+v %q %v", p, pw, err)
+	}
+
+	// 2) command() allows ProxyDirect with localPort=0 and configures HostKeyAlias for global relay localPort>0.
+	if _, args, err := s.terminalService.command(&hDirect, 0); err != nil {
+		t.Fatalf("ProxyDirect command failed: %v", err)
+	} else if strings.Contains(strings.Join(args, " "), "HostKeyAlias=") {
+		t.Fatalf("ProxyDirect should not rewrite HostKeyAlias: %v", args)
+	}
+	if _, args, err := s.terminalService.command(&hGlobal, 45678); err != nil {
+		t.Fatalf("global relay command failed: %v", err)
+	} else {
+		joined := strings.Join(args, " ")
+		if !strings.Contains(joined, "HostKeyAlias=remote.invalid") || !strings.Contains(joined, "HostName=127.0.0.1") {
+			t.Fatalf("global relay missing HostKeyAlias/HostName: %v", args)
+		}
+	}
+
+	// 3) End-to-end Open with default host (Proxy{}) routes through global proxy with stored password without prompting.
+	_, key := testKey(t)
+	server := &ssh.ServerConfig{NoClientAuth: true}
+	server.AddHostKey(key)
+	h := host.Host{Address: "global-routed.invalid", User: "dev", Port: 2222}
+	items, err := book.Save(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h = items[0]
+	line := knownhosts.Line([]string{destination(h)}, key.PublicKey()) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "known_hosts"), []byte(line), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			done <- err
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+		err = expectConnect(conn, destination(h), "globaluser:global-secret")
+		if err == nil {
+			_, err = io.WriteString(conn, "HTTP/1.1 200 OK\r\n\r\n")
+		}
+		if err == nil {
+			err = replyMarker(conn, server)
+		}
+		done <- err
+	}()
+
+	result, err := s.Open(t.Context(), &h, 80, 24, Login{})
+	if err != nil || result.ID == "" || result.Step != "" {
+		t.Fatalf("open via global proxy: %+v %v", result, err)
+	}
+	readUntil(t, s, result.ID, "TERMIGO-PEER-OK")
+	if err := s.Write(result.ID, "received\r"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	s.Close(result.ID)
 }

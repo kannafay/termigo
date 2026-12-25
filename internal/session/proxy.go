@@ -27,9 +27,44 @@ type dialFailure struct{ error }
 // Route both SSH implementations through the same dialer. With a proxy, only
 // its address is resolved locally. Failed tunnels never fall back to direct TCP.
 func dialTarget(ctx context.Context, h host.Host, password string) (net.Conn, error) {
+	return dialWithProxy(ctx, h, h.Proxy, password)
+}
+
+func (s *sshConnector) effectiveProxy(h host.Host, loginPassword string) (host.Proxy, string, error) {
+	if h.Proxy.Type == host.ProxyDirect {
+		return host.Proxy{}, "", nil
+	}
+	if h.Proxy.HasCustom() {
+		return h.Proxy, loginPassword, nil
+	}
+	if s.proxyResolver != nil {
+		resolved, ok, err := s.proxyResolver(h.Address)
+		if err != nil {
+			return host.Proxy{}, "", err
+		}
+		if ok {
+			return host.Proxy{
+				Type:    resolved.Type,
+				Address: resolved.Address,
+				Port:    resolved.Port,
+				User:    resolved.User,
+			}, resolved.Password, nil
+		}
+	}
+	return host.Proxy{}, "", nil
+}
+
+func (s *sshConnector) dialHost(ctx context.Context, h host.Host, loginPassword string) (net.Conn, error) {
+	p, password, err := s.effectiveProxy(h, loginPassword)
+	if err != nil {
+		return nil, err
+	}
+	return dialWithProxy(ctx, h, p, password)
+}
+
+func dialWithProxy(ctx context.Context, h host.Host, p host.Proxy, password string) (net.Conn, error) {
 	target := destination(h)
-	p := h.Proxy
-	if p == (host.Proxy{}) {
+	if p == (host.Proxy{}) || p.Type == host.ProxyDirect {
 		c, err := (&net.Dialer{}).DialContext(ctx, "tcp", target)
 		if err != nil {
 			return nil, &dialFailure{errors.New("无法连接到 SSH 服务器，请检查地址、端口和网络")}

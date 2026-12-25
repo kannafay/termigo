@@ -7,6 +7,7 @@ import (
 	"debug/buildinfo"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,11 +45,15 @@ type Service struct {
 	cancel                  context.CancelFunc
 }
 
-func New(engine *updater.Updater, current string, portable bool, restarting *atomic.Bool) *Service {
+func New(engine *updater.Updater, current string, portable bool, restarting *atomic.Bool, transport ...http.RoundTripper) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{restarting: restarting, portable: portable, ctx: ctx, cancel: cancel}
+	var rt http.RoundTripper
+	if len(transport) > 0 {
+		rt = transport[0]
+	}
 	if _, ok := version(current); ok {
-		err := engine.Init(updater.Config{CurrentVersion: current, Providers: []updater.Provider{newProvider()}})
+		err := engine.Init(updater.Config{CurrentVersion: current, Providers: []updater.Provider{newProvider(rt)}})
 		if err == nil {
 			s.engine = engine
 		}

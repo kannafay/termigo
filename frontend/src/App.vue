@@ -9,6 +9,7 @@ import type { Backup } from './configuration'
 import { computed, defineAsyncComponent, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { FolderInput, FolderPlus, Pencil, Server, Settings2, Trash2 } from 'lucide-vue-next'
 import { refreshTheme } from './appearance'
+import { loadGlobalProxy } from './proxy'
 import TitleBar from './components/TitleBar.vue'
 import ExitDialog from './components/ExitDialog.vue'
 import HostLibrary from './components/HostLibrary.vue'
@@ -163,6 +164,7 @@ useAppShortcuts(
 watch(autoReconnect, (value) => localStorage.setItem('autoReconnect', String(value)))
 onMounted(async () => {
   void loadLocalShells(() => Sessions.LocalShells())
+  void loadGlobalProxy()
   await loadProfile()
   await load()
 })

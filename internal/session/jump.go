@@ -81,7 +81,7 @@ func (c *jumpConn) Close() error { return c.close() }
 
 func (s *sshConnector) dialRoute(ctx context.Context, target host.Host, jumps []host.Host, login Login) (net.Conn, error) {
 	if len(jumps) == 0 {
-		return dialTarget(ctx, target, login.ProxyPassword)
+		return s.dialHost(ctx, target, login.ProxyPassword)
 	}
 	clients := make([]*ssh.Client, 0, len(jumps))
 	closeClients := func() error {
@@ -93,7 +93,7 @@ func (s *sshConnector) dialRoute(ctx context.Context, target host.Host, jumps []
 		}
 		return firstErr
 	}
-	conn, err := dialTarget(ctx, jumps[0], login.ProxyPassword)
+	conn, err := s.dialHost(ctx, jumps[0], login.ProxyPassword)
 	if err != nil {
 		return nil, fmt.Errorf("跳板机连接失败：%w", err)
 	}

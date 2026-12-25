@@ -64,6 +64,8 @@ func main() {
 		return application.Get().Dialog.SaveFile().AttachToWindow(window).
 			SetFilename("termigo.json").AddFilter("Termigo JSON", "*.json").PromptForSingleSelection()
 	}
+	cfg := config.New(profile, chooseBackup)
+	sessions.SetProxyResolver(cfg.ResolveSSHProxy)
 	key := sha256.Sum256([]byte(strings.ToLower(profile.Directory)))
 	app := application.New(application.Options{
 		Name:        "Termigo",
@@ -82,7 +84,7 @@ func main() {
 			Middleware: icons.Middleware,
 		},
 		Services: []application.Service{
-			application.NewService(config.New(profile, chooseBackup)),
+			application.NewService(cfg),
 			application.NewService(logs),
 			application.NewService(hosts),
 			application.NewService(sessions),
@@ -99,7 +101,7 @@ func main() {
 		},
 	})
 	var restarting atomic.Bool
-	app.RegisterService(application.NewService(update.New(app.Updater, profile.Version, profile.Portable, &restarting)))
+	app.RegisterService(application.NewService(update.New(app.Updater, profile.Version, profile.Portable, &restarting, cfg.AppTransport())))
 	if !profile.Portable && profile.Version != "dev" {
 		config.SyncInstalledVersion(exe)
 	}

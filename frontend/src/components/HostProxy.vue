@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, shallowRef, useTemplateRef } from 'vue'
-import { Globe, Shield, Waypoints, Zap } from 'lucide-vue-next'
+import { Globe, Network, Shield, Waypoints, Zap } from 'lucide-vue-next'
 import EndpointFields from './EndpointFields.vue'
 import JumpPicker from './JumpPicker.vue'
 import type { Host } from '../desktop'
 import { hostJumpChain, validateJumpSelection, wouldCreateJumpCycle } from '../hosts/jumpChain'
+import { formatGlobalProxyEndpoint, globalProxy } from '../proxy'
 import ScrollArea from './ui/ScrollArea.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
@@ -16,18 +17,22 @@ const candidates = computed(() =>
 )
 const validation = computed(() => validateJumpSelection(props.hosts, props.initial.id, selected.value))
 const proxy = props.initial.proxy
-const kind = shallowRef(selected.value.length ? 'jump' : proxy?.type || 'direct')
-const address = shallowRef(proxy?.address ?? '')
-const port = shallowRef(proxy?.port ?? 0)
-const user = shallowRef(proxy?.user ?? '')
+const kind = shallowRef(selected.value.length ? 'jump' : proxy?.type || 'global')
+const address = shallowRef(proxy?.type === 'http' || proxy?.type === 'socks5' ? (proxy.address ?? '') : '')
+const port = shallowRef(proxy?.type === 'http' || proxy?.type === 'socks5' ? (proxy.port ?? 0) : 0)
+const user = shallowRef(proxy?.type === 'http' || proxy?.type === 'socks5' ? (proxy.user ?? '') : '')
 const endpoint = useTemplateRef('endpoint')
 const issue = shallowRef('')
 const modes = [
+  { get label() { return t('跟随全局') }, value: 'global', icon: Globe },
   { get label() { return t('直连') }, value: 'direct', icon: Zap },
-  { label: 'HTTP', value: 'http', icon: Globe },
+  { label: 'HTTP', value: 'http', icon: Network },
   { label: 'SOCKS5', value: 'socks5', icon: Shield },
   { get label() { return t('跳板机') }, value: 'jump', icon: Waypoints },
 ]
+const globalActiveEndpoint = computed(() =>
+  globalProxy.value.type && globalProxy.value.applySsh ? formatGlobalProxyEndpoint(globalProxy.value) : '',
+)
 
 function select(value: string) {
   if (
@@ -41,7 +46,10 @@ function select(value: string) {
 }
 
 function prepare() {
-  if (kind.value === 'direct') return { proxy: undefined, jumpId: '', jumpIds: undefined }
+  if (kind.value === 'global') return { proxy: undefined, jumpId: '', jumpIds: undefined }
+  if (kind.value === 'direct') {
+    return { proxy: { type: 'direct', address: '', port: 0, user: '' }, jumpId: '', jumpIds: undefined }
+  }
   if (kind.value === 'jump') {
     if (!selected.value.length) {
       issue.value = 'jump'
@@ -84,8 +92,27 @@ defineExpose({ prepare })
       <span>{{ t('代理类型') }}</span>
       <SegmentedControl :model-value="kind" :label="t('代理类型')" :items="modes" @update:model-value="select" />
     </div>
-    <p v-if="kind === 'direct'" class="notice">{{ t('直接连接目标主机。') }}</p>
-    <template v-if="kind === 'jump'">
+    <div v-if="kind === 'global'" class="global-summary">
+      <div class="summary-head">
+        <span class="summary-dot" :data-active="globalActiveEndpoint ? '' : undefined" aria-hidden="true" />
+        <span class="summary-title">
+          {{
+            globalActiveEndpoint
+              ? t('当前全局代理：{0}', globalActiveEndpoint)
+              : t('当前未开启全局 SSH 代理，将直接连接目标主机')
+          }}
+        </span>
+      </div>
+      <p class="summary-hint">
+        {{
+          globalActiveEndpoint && globalProxy.bypassLocal
+            ? t('已开启本机与局域网直连，内网地址会自动跳过代理。')
+            : t('可在「设置 → 代理」中统一配置全局代理。')
+        }}
+      </p>
+    </div>
+    <p v-else-if="kind === 'direct'" class="notice">{{ t('强制直接连接目标主机，忽略全局代理设置。') }}</p>
+    <template v-else-if="kind === 'jump'">
       <p v-if="!candidates.length" class="notice">{{ t('请先在主机库添加可用的跳板机。') }}</p>
       <template v-else>
         <JumpPicker
@@ -102,7 +129,7 @@ defineExpose({ prepare })
         <span v-else-if="issue === 'missing'" class="warning" role="alert">{{ t('跳板机已不存在，请重新选择') }}</span>
       </template>
     </template>
-    <ScrollArea v-else-if="kind !== 'direct'" class="fields-scroll" padding="2px 24px 12px" fade>
+    <ScrollArea v-else class="fields-scroll" padding="2px 24px 12px" fade>
       <div class="fields">
         <EndpointFields ref="endpoint" :label="t('代理地址')" v-model:address="address" v-model:port="port" />
         <label>
@@ -132,13 +159,49 @@ defineExpose({ prepare })
 }
 .proxy-panel > .field,
 .proxy-panel > .warning,
-.notice {
+.notice,
+.global-summary {
   flex: none;
 }
 .notice {
   font-size: 13px;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+.global-summary {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--group-surface);
+}
+.summary-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.summary-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.summary-dot[data-active] {
+  background: var(--status-connected);
+}
+.summary-title {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.summary-hint {
+  margin: 0;
+  padding-inline-start: 15px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
 }
 .fields-scroll {
   flex: 1;

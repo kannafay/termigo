@@ -26,6 +26,7 @@ import '@xterm/xterm/css/xterm.css'
 import { Sessions, type Host, type Login, type OpenResult } from '../desktop'
 import { message, rawMessage } from '../errors'
 import { toast } from '../toast'
+import { globalProxy, isLocalTargetHost } from '../proxy'
 import { shortcutLabel, type ShortcutId } from '../shortcuts'
 import { activeTheme } from '../appearance'
 import { terminalFont, terminalColors } from '../terminal/preferences'
@@ -423,7 +424,17 @@ const connectingText = computed(() => {
   if (!host) return ''
   const target = targetDetail.value
   if (host.jumpIds?.length || host.jumpId) return t('正在通过跳板机连接 {0}…', target)
-  if (host.proxy?.type) return t('正在通过 {0} 代理连接 {1}…', host.proxy.type.toUpperCase(), target)
+  if (host.proxy?.type === 'http' || host.proxy?.type === 'socks5') {
+    return t('正在通过 {0} 代理连接 {1}…', host.proxy.type.toUpperCase(), target)
+  }
+  if (
+    host.proxy?.type !== 'direct' &&
+    globalProxy.value.type &&
+    globalProxy.value.applySsh &&
+    !(globalProxy.value.bypassLocal && isLocalTargetHost(host.address))
+  ) {
+    return t('正在通过全局 {0} 代理连接 {1}…', globalProxy.value.type.toUpperCase(), target)
+  }
   return t('正在连接 {0}…', target)
 })
 

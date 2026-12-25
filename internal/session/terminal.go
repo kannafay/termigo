@@ -71,8 +71,14 @@ func (s *terminalService) connect(ctx context.Context, h *host.Host, jumps []hos
 	if h == nil {
 		return s.openLocal(login.Shell, cols, rows)
 	}
-	if !h.HasSecret && h.Proxy.Type == "" && len(jumps) == 0 {
-		return s.openNative(h, cols, rows, 0)
+	if !h.HasSecret && len(jumps) == 0 {
+		p, _, err := s.sessions.effectiveProxy(*h, login.ProxyPassword)
+		if err != nil {
+			return nil, err
+		}
+		if p == (host.Proxy{}) {
+			return s.openNative(h, cols, rows, 0)
+		}
 	}
 	conn, err := s.sessions.dialRoute(ctx, *h, jumps, login)
 	if err != nil {
@@ -146,10 +152,10 @@ func (s *terminalService) command(target *host.Host, localPort int) (string, []s
 			"-o", "IdentitiesOnly=yes", "-i", h.IdentityFile,
 		)
 	}
-	if h.Proxy.Type != "" || len(h.JumpChain()) > 0 {
-		if localPort == 0 {
-			return "", nil, errors.New("代理通道尚未就绪")
-		}
+	if (h.Proxy.HasCustom() || len(h.JumpChain()) > 0) && localPort == 0 {
+		return "", nil, errors.New("代理通道尚未就绪")
+	}
+	if localPort != 0 {
 		// Trust the real SSH destination, never the ephemeral loopback listener.
 		args = append(args, "-o", "HostKeyAlias="+knownhosts.Normalize(destination(h)), "-o", "CheckHostIP=no", "-o", "HostName=127.0.0.1")
 		h.Port = localPort

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 var version = "dev"
@@ -35,6 +36,10 @@ func Resolve(executable string, portable bool) (Profile, error) {
 type Service struct {
 	profile      Profile
 	chooseBackup func() (string, error)
+	proxyMu      sync.Mutex
+	proxy        storedProxy
+	proxyLoaded  bool
+	proxyGen     uint64
 }
 
 func New(profile Profile, chooseBackup func() (string, error)) *Service {

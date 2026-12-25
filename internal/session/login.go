@@ -6,13 +6,15 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/kannafay/termigo/internal/config"
 	"github.com/kannafay/termigo/internal/host"
 )
 
 type sshConnector struct {
-	book      *host.Service
-	directory string
-	trustMu   sync.Mutex
+	book          *host.Service
+	directory     string
+	proxyResolver func(targetHost string) (config.ResolvedProxy, bool, error)
+	trustMu       sync.Mutex
 }
 
 type Login struct {
@@ -153,7 +155,7 @@ func (s *sshConnector) login(ctx context.Context, target *host.Host, login Login
 	if len(jumps) > 0 {
 		first = &jumps[0]
 	}
-	if first != nil && first.Proxy.User != "" && login.ProxyPassword == "" {
+	if first != nil && first.Proxy.HasCustom() && first.Proxy.User != "" && login.ProxyPassword == "" {
 		return nil, OpenResult{Step: "proxy", Jump: jumpAt(jumps, 0), Jumps: jumps}, nil
 	}
 	if err := ctx.Err(); err != nil {
