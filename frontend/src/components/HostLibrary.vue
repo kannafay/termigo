@@ -734,6 +734,7 @@ aside[inert] {
   opacity: 0;
 }
 .rows {
+  --host-indent: 12px;
   min-width: 0;
   min-height: 0;
   overflow: clip;
