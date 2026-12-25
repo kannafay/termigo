@@ -62,7 +62,11 @@ async function submit() {
     :width="440"
     :title="creating ? t('设置主密码') : t('解锁凭据库')"
     :icon="LockKeyhole"
-    :description="creating ? t('换电脑时也需要这个主密码。忘记后无法恢复已保存的凭据。') : undefined"
+    :description="
+      creating
+        ? t('换电脑时也需要这个主密码。忘记后无法恢复已保存的凭据。')
+        : t('输入原主密码以完成迁移，此后将由 Windows 自动保护，不再弹窗解锁。')
+    "
     :busy="busy"
     @close="emit('close')"
   >

@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { language, languages, t } from '../i18n.ts'
-import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
-import { Check, Copy, FolderOpen, Languages, LockKeyhole, LockKeyholeOpen, Monitor, Moon, Sun } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, shallowRef } from 'vue'
+import { Check, Copy, FolderOpen, Languages, Monitor, Moon, Sun } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
-import { Hosts, Opener, type Profile } from '../desktop'
+import { Opener, type Profile } from '../desktop'
 import { useErrorMessage } from '../errors'
 import { recoverDrafts } from '../composables/useDraftRecovery'
 import { accentColor, accentOptions, themeMode, themeOptions } from '../appearance'
 import AppSelect from './ui/AppSelect.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
-import VaultDialog from './VaultDialog.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
@@ -19,8 +18,6 @@ const themeIcons = { dark: Moon, light: Sun, system: Monitor } as const
 const themeItems = computed(() => themeOptions.map((item) => ({ ...item, icon: themeIcons[item.value] })))
 const copied = shallowRef(false)
 const error = useErrorMessage()
-const vault = shallowRef('')
-const unlock = shallowRef(false)
 let copyTimer: ReturnType<typeof setTimeout> | undefined
 
 function splitLocalPath(fullPath: string): [string, string] | null {
@@ -36,34 +33,9 @@ function splitLocalPath(fullPath: string): [string, string] | null {
 
 const directoryTarget = computed(() => splitLocalPath(props.profile.directory))
 
-onMounted(async () => {
-  try {
-    vault.value = await Hosts.VaultState()
-  } catch (e) {
-    error.value = e
-  }
-})
 onBeforeUnmount(() => {
   if (copyTimer !== undefined) clearTimeout(copyTimer)
 })
-
-function unlocked() {
-  vault.value = 'open'
-  unlock.value = false
-}
-
-async function toggleVault() {
-  if (vault.value !== 'open') {
-    unlock.value = true
-    return
-  }
-  try {
-    await Hosts.LockVault()
-    vault.value = 'locked'
-  } catch (e) {
-    error.value = e
-  }
-}
 
 function toggleRecovery(enabled: boolean) {
   try {
@@ -150,19 +122,11 @@ async function openDirectory() {
           </AppTooltip>
         </div>
         <div class="pref">
-          <span class="pref-label">{{ t('凭据库') }}</span>
-          <button type="button" class="button compact-btn" :disabled="!vault" @click="toggleVault">
-            <component :is="vault === 'locked' ? LockKeyholeOpen : LockKeyhole" :size="14" aria-hidden="true" />
-            {{ vault === 'open' ? t('锁定') : vault === 'new' ? t('设置主密码') : t('解锁') }}
-          </button>
-        </div>
-        <div class="pref">
           <span class="pref-label">{{ t('加密草稿恢复') }}</span>
-          <AppTooltip :text="t('解锁后在本地保留加密副本，重新打开同一文件可恢复')" side="left">
+          <AppTooltip :text="t('在本地保留加密副本，重新打开同一文件可恢复')" side="left">
             <AppSwitch
               :model-value="recoverDrafts"
               :aria-label="t('加密草稿恢复')"
-              :disabled="vault !== 'open' && !recoverDrafts"
               @update:model-value="toggleRecovery"
             />
           </AppTooltip>
@@ -210,7 +174,6 @@ async function openDirectory() {
 
     <p v-if="error" class="warning" role="alert">{{ error }}</p>
   </div>
-  <VaultDialog :open="unlock" :create="vault === 'new'" @unlocked="unlocked" @close="unlock = false" />
 </template>
 
 <style scoped>

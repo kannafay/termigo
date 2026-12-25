@@ -69,17 +69,14 @@ func (s *Service) updateCredential(old record, h Host, edit CredentialEdit) (rec
 	case "forget":
 		// The original private key file is never modified.
 	case "store":
-		if len(s.key) == 0 {
-			return record{}, ErrLocked
+		if err := s.checkVault(); err != nil {
+			return record{}, err
 		}
 		data, err := r.secretInput(edit)
 		if err != nil {
 			return record{}, err
 		}
 		defer clear(data)
-		if err := s.checkVault(); err != nil {
-			return record{}, err
-		}
 		box, err := aead(s.key)
 		if err != nil {
 			return record{}, err

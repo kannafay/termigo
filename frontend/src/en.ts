@@ -1247,4 +1247,8 @@ export const english = {
   '已连接': 'Connected',
   '已连接 · {0} 个会话': 'Connected · {0} sessions',
   '连接中…': 'Connecting…',
+  '在本地保留加密副本，重新打开同一文件可恢复': 'Keep an encrypted local copy to restore when reopening the file',
+  '输入原主密码以完成迁移，此后将由 Windows 自动保护，不再弹窗解锁。': 'Enter your previous master password once to migrate to automatic Windows protection.',
+  '无法使用 Windows 系统保护加密凭据库': 'Could not protect the vault with Windows DPAPI.',
+  '无法使用当前 Windows 账户解密凭据库': 'Could not decrypt the vault with the current Windows account.',
 } as const

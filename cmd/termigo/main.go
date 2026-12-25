@@ -53,6 +53,7 @@ func main() {
 	}
 
 	hosts := host.New(profile.Directory)
+	hosts.EnableAutoVault()
 	sessions := session.New(hosts, profile.Directory)
 	icons, err := frontend.LoadIcons()
 	if err != nil {

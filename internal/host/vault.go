@@ -22,7 +22,7 @@ const vaultVersion = "termigo/vault/1"
 
 type envelope struct {
 	Version string `json:"version"`
-	Salt    []byte `json:"salt"`
+	Salt    []byte `json:"salt,omitempty"`
 	Wrapped []byte `json:"wrappedKey"`
 }
 
@@ -51,6 +51,16 @@ func (s *Service) VaultState() (string, error) {
 			return "", err
 		}
 		return "open", nil
+	}
+	if s.autoVault {
+		opened, err := s.openOrCreateAutoVault()
+		if err != nil {
+			return "", err
+		}
+		if opened {
+			return "open", nil
+		}
+		return "locked", nil
 	}
 	if _, err := os.Stat(s.vaultPath); errors.Is(err, os.ErrNotExist) {
 		if err := s.checkNewVault(); err != nil {
@@ -93,6 +103,15 @@ func (s *Service) readVault() ([]byte, error) {
 // The caller holds mu. Never keep using the old data key after a mismatch.
 func (s *Service) checkVault() error {
 	if len(s.key) == 0 {
+		if s.autoVault {
+			opened, err := s.openOrCreateAutoVault()
+			if err != nil {
+				return err
+			}
+			if opened {
+				return nil
+			}
+		}
 		return ErrLocked
 	}
 	data, err := s.readVault()
@@ -101,6 +120,87 @@ func (s *Service) checkVault() error {
 		return errors.New("凭据库已变化或无法读取，请恢复原文件并重新解锁")
 	}
 	return nil
+}
+
+func (s *Service) openOrCreateAutoVault() (bool, error) {
+	if _, err := os.Stat(s.vaultPath); errors.Is(err, os.ErrNotExist) {
+		if err := s.checkNewVault(); err != nil {
+			return false, err
+		}
+		key := make([]byte, 32)
+		defer clear(key)
+		rand.Read(key)
+		data, err := s.writeDPAPIVault(key, true)
+		if err != nil {
+			return false, err
+		}
+		clear(s.key)
+		s.key = append([]byte{}, key...)
+		s.vaultDigest = sha256.Sum256(data)
+		return true, nil
+	} else if err != nil {
+		return false, errors.New("无法访问凭据库")
+	}
+	data, err := s.readVault()
+	if err != nil {
+		return false, err
+	}
+	var v envelope
+	if json.Unmarshal(data, &v) != nil {
+		return false, errors.New("凭据库格式无效，原文件已保留")
+	}
+	if v.Version == vaultVersion && len(v.Salt) == 16 {
+		// Legacy master-password vault: requires one final unlock to migrate to DPAPI.
+		return false, nil
+	}
+	if v.Version != vaultVersionDPAPI || len(v.Wrapped) == 0 {
+		return false, errors.New("凭据库格式无效，原文件已保留")
+	}
+	key, err := dpapiUnprotect(v.Wrapped)
+	if err != nil {
+		return false, err
+	}
+	if len(key) != 32 {
+		clear(key)
+		return false, errors.New("凭据库格式无效，原文件已保留")
+	}
+	clear(s.key)
+	s.key = key
+	s.vaultDigest = sha256.Sum256(data)
+	return true, nil
+}
+
+func (s *Service) writeDPAPIVault(key []byte, exclusive bool) ([]byte, error) {
+	wrapped, err := dpapiProtect(key)
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(envelope{Version: vaultVersionDPAPI, Wrapped: wrapped})
+	if err != nil {
+		return nil, err
+	}
+	data = append(data, '\n')
+	if exclusive {
+		f, err := os.OpenFile(s.vaultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return nil, errors.New("无法创建凭据库，请检查目录或重新打开设置")
+		}
+		if err := storage.WriteAndClose(f, func(w io.Writer) error {
+			_, err := w.Write(data)
+			return err
+		}); err != nil {
+			_ = os.Remove(s.vaultPath)
+			return nil, errors.New("凭据库写入失败")
+		}
+		return data, nil
+	}
+	if err := storage.Replace(s.vaultPath, "vault-*.tmp", func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	}); err != nil {
+		return nil, errors.New("凭据库写入失败")
+	}
+	return data, nil
 }
 
 func (s *Service) UnlockVault(password string, create bool) error {
@@ -131,6 +231,11 @@ func (s *Service) UnlockVault(password string, create bool) error {
 	clear(s.key)
 	s.key = key
 	s.vaultDigest = sha256.Sum256(data)
+	if s.autoVault {
+		if migrated, err := s.writeDPAPIVault(key, false); err == nil {
+			s.vaultDigest = sha256.Sum256(migrated)
+		}
+	}
 	return nil
 }
 

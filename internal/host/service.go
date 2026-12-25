@@ -37,6 +37,7 @@ type Service struct {
 	mu              sync.Mutex
 	path            string
 	vaultPath       string
+	autoVault       bool
 	key             []byte
 	vaultDigest     [sha256.Size]byte
 	pickSSHConfig   func(english bool) (string, error)
@@ -49,6 +50,17 @@ func New(dir string) *Service {
 		path:      filepath.Join(dir, "hosts.json"),
 		vaultPath: filepath.Join(dir, "vault.json"),
 	}
+}
+
+// EnableAutoVault switches credential storage to automatic Windows DPAPI
+// protection so restarting the desktop app requires no master password prompt.
+// Existing password-protected vaults migrate seamlessly upon one final unlock.
+//
+//wails:ignore
+func (s *Service) EnableAutoVault() {
+	s.mu.Lock()
+	s.autoVault = true
+	s.mu.Unlock()
 }
 
 // SetSSHConfigPicker registers the native file dialog for picking an SSH config file.
