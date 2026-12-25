@@ -498,30 +498,38 @@ function cancel() {
   >
     <div class="reset-body">
       <div class="reset-list">
-        <AppCheckbox v-model="resetPreferences" class="reset-item" :disabled="busy">
-          <span class="reset-copy">
-            <span class="reset-title">{{ t('应用设置') }}</span>
-            <span class="reset-desc">{{ t('外观主题、主题色、语言、终端样式、全局代理、快捷键与常规偏好') }}</span>
-          </span>
-        </AppCheckbox>
-        <AppCheckbox v-model="resetHosts" class="reset-item" :disabled="busy">
-          <span class="reset-copy">
-            <span class="reset-title">{{ t('主机、分组与凭据库') }}</span>
-            <span class="reset-desc">{{ t('清空全部已保存主机、分组、加密凭据及本地加密草稿') }}</span>
-          </span>
-        </AppCheckbox>
-        <AppCheckbox v-model="resetSnippets" class="reset-item" :disabled="busy">
-          <span class="reset-copy">
-            <span class="reset-title">{{ t('命令片段与会话预设') }}</span>
-            <span class="reset-desc">{{ t('清空全部已保存的命令片段和工作区会话预设') }}</span>
-          </span>
-        </AppCheckbox>
-        <AppCheckbox v-model="resetHistory" class="reset-item" :disabled="busy">
-          <span class="reset-copy">
-            <span class="reset-title">{{ t('最近连接记录') }}</span>
-            <span class="reset-desc">{{ t('清空工作台显示的最近连接历史记录') }}</span>
-          </span>
-        </AppCheckbox>
+        <div class="reset-row">
+          <AppCheckbox v-model="resetPreferences" :disabled="busy">
+            <span class="reset-copy">
+              <span class="reset-title">{{ t('应用设置') }}</span>
+              <span class="reset-desc">{{ t('外观主题、主题色、语言、终端样式、全局代理、快捷键与常规偏好') }}</span>
+            </span>
+          </AppCheckbox>
+        </div>
+        <div class="reset-row">
+          <AppCheckbox v-model="resetHosts" :disabled="busy">
+            <span class="reset-copy">
+              <span class="reset-title">{{ t('主机、分组与凭据库') }}</span>
+              <span class="reset-desc">{{ t('清空全部已保存主机、分组、加密凭据及本地加密草稿') }}</span>
+            </span>
+          </AppCheckbox>
+        </div>
+        <div class="reset-row">
+          <AppCheckbox v-model="resetSnippets" :disabled="busy">
+            <span class="reset-copy">
+              <span class="reset-title">{{ t('命令片段与会话预设') }}</span>
+              <span class="reset-desc">{{ t('清空全部已保存的命令片段和工作区会话预设') }}</span>
+            </span>
+          </AppCheckbox>
+        </div>
+        <div class="reset-row">
+          <AppCheckbox v-model="resetHistory" :disabled="busy">
+            <span class="reset-copy">
+              <span class="reset-title">{{ t('最近连接记录') }}</span>
+              <span class="reset-desc">{{ t('清空工作台显示的最近连接历史记录') }}</span>
+            </span>
+          </AppCheckbox>
+        </div>
       </div>
       <p class="reset-hint" :class="{ danger: resetHasDestructiveData }">
         {{
@@ -627,21 +635,16 @@ function cancel() {
   gap: 12px;
 }
 .reset-list {
+  display: grid;
   border-radius: 10px;
   background: var(--group-surface);
   overflow: hidden;
 }
-.reset-item {
+.reset-row {
   position: relative;
-  width: 100%;
-  justify-content: flex-start;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 11px 14px;
-  border-radius: 0;
-  text-align: left;
+  display: flex;
 }
-.reset-item + .reset-item::before {
+.reset-row + .reset-row::before {
   content: '';
   position: absolute;
   top: 0;
@@ -649,11 +652,24 @@ function cancel() {
   right: 14px;
   height: 1px;
   background: var(--group-divider);
+  pointer-events: none;
 }
-.reset-item:enabled:hover {
+.reset-row :deep(.checkbox) {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 0;
+  text-align: left;
+}
+.reset-row :deep(.checkbox:enabled:hover) {
   background: var(--hover);
 }
-.reset-item :deep(.box) {
+.reset-row :deep(.box) {
   margin-top: 2px;
   flex: none;
 }
@@ -661,6 +677,8 @@ function cancel() {
   display: grid;
   gap: 2px;
   min-width: 0;
+  flex: 1;
+  text-align: left;
 }
 .reset-title {
   color: var(--ink);
