@@ -20,6 +20,7 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { Sessions, type Host } from '../desktop'
 import { message, rawMessage } from '../errors'
+import { toast } from '../toast'
 import { shortcutLabel } from '../shortcuts'
 import { activeTheme } from '../appearance'
 import { terminalColors, terminalFont } from '../terminal/preferences'
@@ -50,7 +51,6 @@ const terminalCwd = shallowRef(props.currentDir || props.root)
 const id = shallowRef('')
 const opening = shallowRef(false)
 const ended = shallowRef('')
-const warning = shallowRef('')
 const searching = shallowRef(false)
 const hasSelection = shallowRef(false)
 const snippetOpen = shallowRef(false)
@@ -65,7 +65,6 @@ let disposed = false
 let running = false
 let inputQueue = Promise.resolve()
 let resizeTimer: number | undefined
-let warningTimer: number | undefined
 let lastSyncedDir = props.currentDir || props.root
 
 function focus() {
@@ -77,9 +76,7 @@ defineExpose({ focus })
 
 function warn(text: string) {
   if (disposed) return
-  warning.value = text
-  window.clearTimeout(warningTimer)
-  warningTimer = window.setTimeout(() => (warning.value = ''), 2500)
+  toast.error(message(text))
 }
 
 function writeSession(key: string, text: string) {
@@ -331,7 +328,6 @@ onBeforeUnmount(() => {
   highlighter?.dispose()
   input?.dispose()
   window.clearTimeout(resizeTimer)
-  window.clearTimeout(warningTimer)
   observer?.disconnect()
   finish()
   terminal?.dispose()
@@ -401,7 +397,6 @@ onBeforeUnmount(() => {
         :terminal="terminal"
         @close="searching = false; focus()"
       />
-      <div v-if="warning" class="pt-warning warning" role="status">{{ message(warning) }}</div>
       <div v-if="(ended || opening) && !id" class="pt-ended" role="status">
         <LoaderCircle v-if="opening" :size="13" class="pt-spin loading-spin" aria-hidden="true" />
         <span v-else class="pt-dot" :data-error="ended !== '会话已结束' ? '' : undefined" aria-hidden="true" />
@@ -490,16 +485,6 @@ onBeforeUnmount(() => {
 }
 .pt-surface :deep(.xterm-selection) {
   display: none;
-}
-.pt-warning {
-  position: absolute;
-  bottom: 10px;
-  right: 14px;
-  padding: 5px 10px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--control-radius);
-  z-index: 4;
 }
 .pt-ended {
   position: absolute;

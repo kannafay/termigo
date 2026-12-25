@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { t, type Message } from '../i18n.ts'
-import { fail, useErrorMessage } from '../errors'
+import { t } from '../i18n.ts'
+import { fail, message, useErrorMessage } from '../errors'
+import { toast } from '../toast'
 import { computed, shallowRef, useTemplateRef } from 'vue'
 import { Download, FileDown, FileJson, LockKeyhole, ShieldCheck, Upload } from 'lucide-vue-next'
 import { Config, Hosts, type Host } from '../desktop'
@@ -25,7 +26,6 @@ const emit = defineEmits<{ imported: [items: Host[], preferences?: Backup['prefe
 const busy = defineModel<boolean>('busy', { required: true })
 const picker = useTemplateRef('picker')
 const error = useErrorMessage()
-const notice = shallowRef<Message>()
 const restore = shallowRef(true)
 const restoreSnippets = shallowRef(true)
 const vault = shallowRef<{ create: boolean; next: 'export' | 'import' }>()
@@ -58,15 +58,15 @@ const encryptedPending = shallowRef<{
 }>()
 const encryptedPendingView = computed<typeof encryptedPending.value>((prev) => encryptedPending.value ?? prev)
 
-async function run(work: () => Promise<void>, targetError = error) {
+async function run(work: () => Promise<void>, targetError?: typeof error) {
   if (busy.value) return
   busy.value = true
-  targetError.value = ''
-  notice.value = undefined
+  if (targetError) targetError.value = ''
   try {
     await work()
   } catch (e) {
-    targetError.value = e
+    if (targetError) targetError.value = e
+    else toast.error(message(e))
   } finally {
     busy.value = false
   }
@@ -76,14 +76,12 @@ function download() {
   void run(async () => {
     if (!props.hosts) return
     const saved = await Config.SaveBackup(exportConfig(props.hosts, props.groups, localStorage))
-    if (saved) notice.value = '配置已导出'
+    if (saved) toast.success(t('配置已导出'))
   })
 }
 
 async function openEncryptedExport() {
   if (busy.value || !props.hosts) return
-  error.value = ''
-  notice.value = undefined
   if (props.hosts.some((h) => h.hasSecret)) {
     try {
       const state = await Hosts.VaultState()
@@ -92,7 +90,7 @@ async function openEncryptedExport() {
         return
       }
     } catch (e) {
-      error.value = e
+      toast.error(message(e))
       return
     }
   }
@@ -119,7 +117,7 @@ function confirmEncryptedExport() {
     exportPass.value = ''
     exportConfirm.value = ''
     exportDialog.value = false
-    if (saved) notice.value = '加密配置已导出'
+    if (saved) toast.success(t('加密配置已导出'))
   }, exportError)
 }
 
@@ -180,8 +178,8 @@ function accept() {
     )
     emit('imported', merged.hosts ?? [], prefs)
     pending.value = undefined
-    notice.value = '配置已导入'
-  })
+    toast.success(t('配置已导入'))
+  }, error)
 }
 
 async function acceptEncrypted() {
@@ -214,8 +212,8 @@ async function acceptEncrypted() {
     )
     emit('imported', merged.hosts ?? [], prefs)
     encryptedPending.value = undefined
-    notice.value = '加密配置已导入'
-  })
+    toast.success(t('加密配置已导入'))
+  }, error)
 }
 
 function onVaultUnlocked() {
@@ -298,8 +296,6 @@ function cancel() {
 
     <p class="note">{{ t('明文配置不含密码和私钥；跨设备迁移凭据与命令片段请使用加密导出。') }}</p>
     <p v-if="!hosts" class="warning" role="alert">{{ t('请先加载主机库') }}</p>
-    <p v-else-if="error && !pending && !encryptedPending" class="warning" role="alert">{{ error }}</p>
-    <p v-else-if="notice" class="success" role="status">{{ t(notice) }}</p>
   </div>
 
   <AppDialog
@@ -497,8 +493,5 @@ function cancel() {
   gap: 6px;
   font-size: 13px;
   flex-shrink: 0;
-}
-.success {
-  color: var(--accent);
 }
 </style>

@@ -71,7 +71,7 @@ watch(
 // Dragging the dimmed title bar or clicking window controls (- / □ / ×) or the text edit menu must not dismiss the dialog.
 function preserveOnWindowChrome(event: PointerDownOutsideEvent) {
   const target = event.detail.originalEvent.target
-  if (target instanceof Element && target.closest('.window-buttons, .veil-caption, .text-context-menu'))
+  if (target instanceof Element && target.closest('.window-buttons, .veil-caption, .text-context-menu, .app-toaster'))
     event.preventDefault()
 }
 

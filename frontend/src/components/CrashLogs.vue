@@ -4,6 +4,7 @@ import { Check, ChevronRight, Copy, FileWarning, Trash2 } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
 import { Crashes, message, type CrashEntry } from '../desktop'
 import { language, t } from '../i18n'
+import { toast } from '../toast'
 import AppDialog from './ui/AppDialog.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 
@@ -57,9 +58,9 @@ async function copy(entry: CrashEntry, index: number) {
   try {
     await Clipboard.SetText(JSON.stringify(entry, null, 2))
     copied.value = index
-    error.value = ''
+    toast.success(t('已复制崩溃日志'))
   } catch {
-    error.value = t('无法复制到剪贴板')
+    toast.error(t('无法复制到剪贴板'))
   }
 }
 
@@ -69,8 +70,9 @@ async function clear() {
     await Crashes.Clear()
     entries.value = []
     error.value = ''
+    toast.success(t('已清空崩溃日志'))
   } catch (e) {
-    error.value = message(e)
+    toast.error(message(e))
   } finally {
     busy.value = confirming.value = false
   }

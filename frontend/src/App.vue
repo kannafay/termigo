@@ -22,9 +22,11 @@ import SessionPresetsDialog from './components/SessionPresetsDialog.vue'
 import RecentConnections from './components/RecentConnections.vue'
 import BroadcastDialog from './components/BroadcastDialog.vue'
 import AppDialog from './components/ui/AppDialog.vue'
+import AppToaster from './components/ui/AppToaster.vue'
 import ConfirmDialog from './components/ui/ConfirmDialog.vue'
 import ResizeHandle from './components/ui/ResizeHandle.vue'
 import TextContextMenu from './components/ui/TextContextMenu.vue'
+import { toast } from './toast'
 import { useHosts } from './composables/useHosts'
 import { useSidebar } from './composables/useSidebar'
 import { useRecentConnections } from './composables/useRecentConnections'
@@ -97,6 +99,7 @@ function onSshImported(items: Host[], group: string, added: number) {
   if (added > 0) {
     sidebar.value = true
     library.value?.reveal(group)
+    toast.success(t('已导入 {0} 台主机', added))
   }
 }
 
@@ -378,4 +381,5 @@ onMounted(async () => {
   <BroadcastDialog />
   <ExitDialog :exit="exit" :version="updates.offered.value" />
   <TextContextMenu />
+  <AppToaster />
 </template>

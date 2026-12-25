@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
-import { KeyRound, LockKeyhole, Sparkles } from 'lucide-vue-next'
+import { KeyRound, LockKeyhole, ShieldCheck, Sparkles } from 'lucide-vue-next'
 import type { CredentialEdit, Host } from '../desktop'
 import HostKey from './HostKey.vue'
 import AppSwitch from './ui/AppSwitch.vue'
@@ -87,13 +87,17 @@ defineExpose({ prepare })
     <div class="section-card form">
       <SegmentedControl v-model="auth" :label="t('认证方式')" :items="modes" />
       <div v-if="saved" class="stored">
-        <div class="options">
-          <LockKeyhole :size="15" aria-hidden="true" />
-          <span>{{ auth === 'password' ? t('已保存密码') : t('已导入私钥') }}</span>
-          <button type="button" class="option" @click="editing = 'replace'">{{ t('更换') }}</button>
-          <button type="button" class="option danger" @click="remove">{{ t('移除') }}</button>
+        <div class="stored-head">
+          <span class="stored-badge" aria-hidden="true">
+            <ShieldCheck :size="15" />
+          </span>
+          <span class="stored-title">{{ auth === 'password' ? t('已保存密码') : t('已导入私钥') }}</span>
+          <div class="stored-actions">
+            <button type="button" class="stored-btn" @click="editing = 'replace'">{{ t('更换') }}</button>
+            <button type="button" class="stored-btn danger" @click="remove">{{ t('移除') }}</button>
+          </div>
         </div>
-        <code v-if="initial.keyFingerprint">{{ initial.keyFingerprint }}</code>
+        <code v-if="initial.keyFingerprint" class="stored-fingerprint">{{ initial.keyFingerprint }}</code>
       </div>
       <template v-else-if="auth === 'password'">
         <label>
@@ -152,19 +156,65 @@ defineExpose({ prepare })
 }
 .stored {
   padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--separator);
-  background: var(--segment-track);
+  border-radius: 10px;
+  background: var(--group-surface);
 }
-.stored .options {
-  color: var(--label);
+.stored-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
 }
-.stored svg {
-  color: var(--accent);
+.stored-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--status-connected) 14%, transparent);
+  color: var(--status-connected);
 }
-code {
+.stored-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.stored-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.stored-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding-inline: 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--button);
+}
+.stored-btn:hover {
+  background: var(--button-hover);
+}
+.stored-btn.danger {
+  background: transparent;
+  color: var(--error);
+}
+.stored-btn.danger:hover {
+  background: var(--danger-soft);
+}
+.stored-fingerprint {
   display: block;
-  margin-top: var(--label-gap);
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--group-divider);
   font: 12px/1.5 var(--mono);
   user-select: text;
   overflow-wrap: anywhere;
@@ -193,8 +243,10 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 0 4px;
-  border-top: 1px solid var(--separator);
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--group-surface);
 }
 .agent-label {
   font-size: 13.5px;

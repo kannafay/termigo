@@ -25,6 +25,7 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { Sessions, type Host, type Login, type OpenResult } from '../desktop'
 import { message, rawMessage } from '../errors'
+import { toast } from '../toast'
 import { shortcutLabel, type ShortcutId } from '../shortcuts'
 import { activeTheme } from '../appearance'
 import { terminalFont, terminalColors } from '../terminal/preferences'
@@ -117,8 +118,6 @@ const { seconds, pending, schedule, reset, stop } = useReconnect(
     connecting?.cancel()
   },
 )
-const warning = shallowRef('')
-const notice = shallowRef('')
 const logPath = shallowRef('')
 const highlightOpen = shallowRef(false)
 let terminal: Terminal
@@ -135,8 +134,6 @@ let passwordCapture: ReturnType<typeof createPasswordCapture> | undefined
 let running = false
 let disposed = false
 let inputQueue = Promise.resolve()
-let warningTimer: number | undefined
-let noticeTimer: number | undefined
 let resizeTimer: number | undefined
 let resizing = false
 let repaintUntil = 0
@@ -261,10 +258,10 @@ async function stopLog() {
 
 async function exportLog() {
   const content = extractTerminalText(terminal)
-  if (!content) return notify(t('当前终端没有可导出的输出'))
+  if (!content) return toast.info(t('当前终端没有可导出的输出'))
   try {
     const path = await Sessions.ExportLog(props.title, content, language.value === 'en')
-    if (path) notify(t('已导出终端输出'))
+    if (path) toast.success(t('已导出终端输出'))
   } catch (e) {
     warn(rawMessage(e))
   }
@@ -362,16 +359,12 @@ function handleIOError(key: string, e: unknown) {
 
 function warn(text: string) {
   if (disposed || !props.active) return
-  warning.value = text
-  window.clearTimeout(warningTimer)
-  warningTimer = window.setTimeout(() => (warning.value = ''), 2500)
+  toast.error(message(text))
 }
 
 function notify(text: string) {
   if (disposed || !props.active) return
-  notice.value = text
-  window.clearTimeout(noticeTimer)
-  noticeTimer = window.setTimeout(() => (notice.value = ''), 2500)
+  toast.info(text)
 }
 
 function writeSession(key: string, text: string) {
@@ -403,7 +396,7 @@ function onPasswordSaved(updated: Host[]) {
   passwordSavedThisPane = true
   pendingSavePassword.value = ''
   emit('hostsUpdated', updated)
-  notify(t('已保存密码到凭据库'))
+  toast.success(t('已保存密码到凭据库'))
   void nextTick(focusActivePane)
 }
 
@@ -698,8 +691,6 @@ onBeforeUnmount(() => {
   login = {}
   connecting?.cancel()
   window.clearTimeout(resizeTimer)
-  window.clearTimeout(warningTimer)
-  window.clearTimeout(noticeTimer)
   observer?.disconnect()
   finish()
 })
@@ -733,8 +724,6 @@ onUnmounted(() => terminal?.dispose())
         <button type="button" class="log-stop" @click="stopLog">{{ t('停止') }}</button>
       </div>
     </div>
-    <div v-if="warning" class="pane-warning warning" role="status">{{ message(warning) }}</div>
-    <div v-else-if="notice" class="pane-notice" role="status">{{ notice }}</div>
     <CommandSnippets :open="!!snippetSession" @close="snippetSession = ''" @insert="insertSnippet" />
     <HighlightRules :open="highlightOpen" @close="highlightOpen = false" />
     <ServerMonitorBar
@@ -821,22 +810,6 @@ onUnmounted(() => terminal?.dispose())
    rectangle fills unused columns and rows even while the mouse is moving. */
 .surface :deep(.xterm-selection) {
   display: none;
-}
-.pane-warning,
-.pane-notice {
-  position: absolute;
-  bottom: 16px;
-  right: 20px;
-  padding: 6px 10px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--control-radius);
-  pointer-events: none;
-  z-index: 4;
-}
-.pane-notice {
-  color: var(--ink);
-  font-size: 13px;
 }
 .log-pill {
   position: absolute;

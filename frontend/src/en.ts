@@ -1251,4 +1251,7 @@ export const english = {
   '输入原主密码以完成迁移，此后将由 Windows 自动保护，不再弹窗解锁。': 'Enter your previous master password once to migrate to automatic Windows protection.',
   '无法使用 Windows 系统保护加密凭据库': 'Could not protect the vault with Windows DPAPI.',
   '无法使用当前 Windows 账户解密凭据库': 'Could not decrypt the vault with the current Windows account.',
+  '已导入 {0} 台主机': 'Imported {0} hosts',
+  '已复制崩溃日志': 'Crash log copied',
+  '已清空崩溃日志': 'Crash logs cleared',
 } as const

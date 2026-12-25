@@ -4,7 +4,8 @@ import { computed, onBeforeUnmount, shallowRef } from 'vue'
 import { Check, Copy, FolderOpen, Languages, Monitor, Moon, Sun } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
 import { Opener, type Profile } from '../desktop'
-import { useErrorMessage } from '../errors'
+import { message } from '../errors'
+import { toast } from '../toast'
 import { recoverDrafts } from '../composables/useDraftRecovery'
 import { accentColor, accentOptions, themeMode, themeOptions } from '../appearance'
 import AppSelect from './ui/AppSelect.vue'
@@ -17,7 +18,6 @@ const autoReconnect = defineModel<boolean>('autoReconnect', { required: true })
 const themeIcons = { dark: Moon, light: Sun, system: Monitor } as const
 const themeItems = computed(() => themeOptions.map((item) => ({ ...item, icon: themeIcons[item.value] })))
 const copied = shallowRef(false)
-const error = useErrorMessage()
 let copyTimer: ReturnType<typeof setTimeout> | undefined
 
 function splitLocalPath(fullPath: string): [string, string] | null {
@@ -42,12 +42,11 @@ function toggleRecovery(enabled: boolean) {
     localStorage.setItem('recoverDrafts', String(enabled))
     recoverDrafts.value = enabled
   } catch {
-    error.value = '未能保存恢复副本，请检查凭据库和本地空间'
+    toast.error(t('未能保存恢复副本，请检查凭据库和本地空间'))
   }
 }
 
 async function copyPath(path: string) {
-  error.value = ''
   copied.value = false
   if (copyTimer !== undefined) {
     clearTimeout(copyTimer)
@@ -56,23 +55,23 @@ async function copyPath(path: string) {
   try {
     await Clipboard.SetText(path)
     copied.value = true
+    toast.success(t('已复制路径'))
     copyTimer = setTimeout(() => {
       copied.value = false
       copyTimer = undefined
     }, 1800)
   } catch (e) {
-    error.value = e
+    toast.error(message(e))
   }
 }
 
 async function openDirectory() {
   const target = directoryTarget.value
   if (!target) return
-  error.value = ''
   try {
     await Opener.Open(target[0], target[1], 'directory', 'explorer')
   } catch (e) {
-    error.value = e
+    toast.error(message(e))
   }
 }
 </script>
@@ -171,8 +170,6 @@ async function openDirectory() {
         </div>
       </div>
     </section>
-
-    <p v-if="error" class="warning" role="alert">{{ error }}</p>
   </div>
 </template>
 
