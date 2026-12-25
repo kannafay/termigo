@@ -106,6 +106,7 @@ const selectedSwatch = computed(() => selectedOption.value?.swatch)
   border-radius: var(--control-radius);
   background: var(--field-surface);
   color: var(--ink);
+  box-shadow: 0 0 0 1px transparent;
   font: 14px/1.5 var(--font);
   text-align: left;
 }
@@ -175,8 +176,8 @@ const selectedSwatch = computed(() => selectedOption.value?.swatch)
 @media (prefers-reduced-motion: no-preference) {
   .select-trigger {
     transition:
-      border-color 90ms var(--focus-ease),
-      box-shadow 120ms var(--focus-ease);
+      border-color 110ms var(--focus-ease),
+      box-shadow 110ms var(--focus-ease);
   }
   .select-arrow {
     transition:

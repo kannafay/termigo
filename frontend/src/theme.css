@@ -348,7 +348,17 @@ button:focus-visible,
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-button:enabled:active:not(.tab, .tab-name, [role='tab'], .group-title, .open-host),
+button:enabled:active:not(
+  .tab,
+  .tab-name,
+  [role='tab'],
+  .group-title,
+  .open-host,
+  .select-trigger,
+  .badge-trigger,
+  .swatch-row,
+  .dot-trigger
+),
 [role='menuitem']:active {
   opacity: 0.8;
   transition-duration: 0s;
@@ -475,6 +485,7 @@ kbd {
   padding: 0 12px;
   border-radius: var(--control-radius);
   color: var(--ink);
+  box-shadow: 0 0 0 1px transparent;
   font: 14px/1.5 var(--font);
 }
 .form input:focus {
@@ -574,8 +585,8 @@ kbd {
   .input-group,
   .form input {
     transition:
-      border-color 90ms var(--focus-ease),
-      box-shadow 120ms var(--focus-ease);
+      border-color 110ms var(--focus-ease),
+      box-shadow 110ms var(--focus-ease);
   }
   .input-group > label > svg {
     transition:
