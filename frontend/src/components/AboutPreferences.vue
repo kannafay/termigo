@@ -116,8 +116,9 @@ const status = computed(() => {
   top: 0;
   left: 14px;
   right: 14px;
-  height: 1px;
-  background: var(--group-divider);
+  height: 0;
+  border-top: 1px solid var(--group-divider);
+  pointer-events: none;
 }
 h3 {
   font-size: 13.5px;

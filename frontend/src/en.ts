@@ -1298,7 +1298,7 @@ export const english = {
   '重置配置': 'Reset settings',
   '将应用偏好恢复为默认值，并可按需清理主机、凭据、命令片段与连接记录。': 'Restore default preferences and optionally clear hosts, credentials, snippets, and history.',
   '应用设置': 'App preferences',
-  '外观主题、主题色、语言、终端样式、全局代理、快捷键与常规偏好': 'Theme, accent color, language, terminal style, global proxy, shortcuts, and general options',
+  '外观、语言、终端样式、全局代理、快捷键与常规偏好': 'Appearance, language, terminal style, global proxy, shortcuts, and general options',
   '主机、分组与凭据库': 'Hosts, groups & credential vault',
   '清空全部已保存主机、分组、加密凭据及本地加密草稿': 'Remove all saved hosts, groups, encrypted credentials, and local draft backups',
   '命令片段与会话预设': 'Snippets & session presets',

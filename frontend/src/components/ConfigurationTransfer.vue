@@ -502,7 +502,7 @@ function cancel() {
           <AppCheckbox v-model="resetPreferences" :disabled="busy">
             <span class="reset-copy">
               <span class="reset-title">{{ t('应用设置') }}</span>
-              <span class="reset-desc">{{ t('外观主题、主题色、语言、终端样式、全局代理、快捷键与常规偏好') }}</span>
+              <span class="reset-desc">{{ t('外观、语言、终端样式、全局代理、快捷键与常规偏好') }}</span>
             </span>
           </AppCheckbox>
         </div>
@@ -596,8 +596,9 @@ function cancel() {
   top: 0;
   left: 14px;
   right: 14px;
-  height: 1px;
-  background: var(--group-divider);
+  height: 0;
+  border-top: 1px solid var(--group-divider);
+  pointer-events: none;
 }
 .row h3 {
   font-size: 13.5px;
@@ -650,8 +651,8 @@ function cancel() {
   top: 0;
   left: 14px;
   right: 14px;
-  height: 1px;
-  background: var(--group-divider);
+  height: 0;
+  border-top: 1px solid var(--group-divider);
   pointer-events: none;
 }
 .reset-row :deep(.checkbox) {
@@ -684,12 +685,12 @@ function cancel() {
   color: var(--ink);
   font-size: 13.5px;
   font-weight: 500;
-  line-height: 1.3;
+  line-height: 18px;
 }
 .reset-desc {
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 18px;
 }
 .reset-hint {
   margin: 0;

@@ -359,8 +359,9 @@ const preview = computed(() => ({
   top: 0;
   left: 14px;
   right: 14px;
-  height: 1px;
-  background: var(--group-divider);
+  height: 0;
+  border-top: 1px solid var(--group-divider);
+  pointer-events: none;
 }
 .row-label {
   display: inline-flex;
@@ -479,19 +480,20 @@ const preview = computed(() => ({
   content: '';
   position: absolute;
   pointer-events: none;
-  background: var(--group-divider);
 }
 .base-grid::before {
   top: 50%;
   left: 14px;
   right: 14px;
-  height: 1px;
+  height: 0;
+  border-top: 1px solid var(--group-divider);
 }
 .base-grid::after {
   left: 50%;
   top: 10px;
   bottom: 10px;
-  width: 1px;
+  width: 0;
+  border-left: 1px solid var(--group-divider);
 }
 .ansi-section {
   position: relative;
@@ -502,8 +504,9 @@ const preview = computed(() => ({
   top: 0;
   left: 14px;
   right: 14px;
-  height: 1px;
-  background: var(--group-divider);
+  height: 0;
+  border-top: 1px solid var(--group-divider);
+  pointer-events: none;
 }
 .ansi-toggle {
   display: flex;
