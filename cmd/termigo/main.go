@@ -60,6 +60,7 @@ func main() {
 		log.Printf("加载应用图标失败: %v", err)
 	}
 	var window *application.WebviewWindow
+	var flushWindow func()
 	chooseBackup := func() (string, error) {
 		return application.Get().Dialog.SaveFile().AttachToWindow(window).
 			SetFilename("termigo.json").AddFilter("Termigo JSON", "*.json").PromptForSingleSelection()
@@ -96,6 +97,9 @@ func main() {
 			},
 		},
 		OnShutdown: func() {
+			if flushWindow != nil {
+				flushWindow()
+			}
 			hosts.LockVault()
 			sessions.Shutdown()
 		},
@@ -106,13 +110,20 @@ func main() {
 		config.SyncInstalledVersion(exe)
 	}
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "Termigo", URL: "/", Width: 1160, Height: 740, MinWidth: 780, MinHeight: 500,
+		Title:                      "Termigo",
+		URL:                        "/",
+		Width:                      config.DefaultWindowWidth,
+		Height:                     config.DefaultWindowHeight,
+		MinWidth:                   config.MinWindowWidth,
+		MinHeight:                  config.MinWindowHeight,
+		Hidden:                     true,
 		Frameless:                  true,
 		Windows:                    application.WindowsWindow{NonClientRegionSupport: true},
 		BackgroundColour:           application.NewRGB(23, 23, 25),
 		DefaultContextMenuDisabled: true,
 		EnableFileDrop:             true,
 	})
+	flushWindow = attachWindowState(app, window, cfg)
 	sessions.SetLogPicker(func(defaultName string, english bool) (string, error) {
 		filter := "日志文件"
 		if english {

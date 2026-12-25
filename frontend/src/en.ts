@@ -1312,5 +1312,6 @@ export const english = {
   '已恢复默认应用设置': 'Default preferences restored',
   '已重置所选配置': 'Selected settings reset',
   '重置代理配置失败': 'Cannot reset proxy settings.',
+  '重置窗口配置失败': 'Cannot reset window settings.',
   '重置主机与凭据库失败': 'Cannot reset hosts and credential vault.',
 } as const

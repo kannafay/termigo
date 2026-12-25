@@ -268,7 +268,10 @@ function confirmReset() {
   }
   const prefsOnly = scope.preferences && !scope.hosts && !scope.snippets && !scope.history
   void run(async () => {
-    if (scope.preferences) await resetGlobalProxy()
+    if (scope.preferences) {
+      await resetGlobalProxy()
+      await Config.ResetWindowState()
+    }
     if (scope.hosts) await Hosts.ResetAll()
     resetConfigStorage(localStorage, scope)
     emit('reset', scope)

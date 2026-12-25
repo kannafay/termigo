@@ -40,6 +40,8 @@ type Service struct {
 	proxy        storedProxy
 	proxyLoaded  bool
 	proxyGen     uint64
+	windowMu     sync.Mutex
+	resetWindow  func()
 }
 
 func New(profile Profile, chooseBackup func() (string, error)) *Service {
