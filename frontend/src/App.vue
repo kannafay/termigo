@@ -67,7 +67,6 @@ const {
 const hostStore = useHosts(Hosts)
 const { hosts, load, groups, restore, reorderGroups, reorderHosts, busy, error, loadError } = hostStore
 const home = useTemplateRef('home')
-const titleBar = useTemplateRef('titleBar')
 const recent = useRecentConnections(hosts)
 const library = useTemplateRef('library')
 const panes = useTemplateRef('panes')
@@ -178,11 +177,6 @@ function openHost(host: Host, forceNew = false) {
   if (switched) void nextTick(() => panes.value?.find((pane) => pane?.$props.active)?.focus())
 }
 
-function closeTabFromSidebar(key: number) {
-  if (titleBar.value) titleBar.value.closeTab(key)
-  else close(key)
-}
-
 function selectTab(key: number) {
   if (key && key === active.value) panes.value?.find((pane) => pane?.$props.active)?.focus()
   active.value = key
@@ -247,7 +241,6 @@ onMounted(async () => {
 <template>
   <div class="contents" :style="{ '--rail': width + 'px' }">
     <TitleBar
-      ref="titleBar"
       :tabs="tabs"
       :active="active"
       :sidebar="sidebar"
@@ -279,8 +272,6 @@ onMounted(async () => {
         :error="loadError || (!modal ? error : '')"
         @connect="openHost($event, false)"
         @new-session="openHost($event, true)"
-        @select-tab="selectTab"
-        @close-tab="closeTabFromSidebar"
         @files="files"
         @project="chooseProject"
         @create="show('editor', $event)"

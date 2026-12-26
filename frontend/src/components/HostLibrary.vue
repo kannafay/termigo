@@ -55,8 +55,6 @@ const emit = defineEmits<{
   favorite: [host: Host]
   connect: [host: Host]
   newSession: [host: Host]
-  selectTab: [key: number]
-  closeTab: [key: number]
   files: [host: Host]
   project: [host: Host]
   importSsh: []
@@ -418,13 +416,11 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal,
                     :host="host"
                     :selected="selected === host.id"
                     :status="statuses?.[host.id]"
-                    :sessions="sessions?.[host.id]"
+                    :has-sessions="!!sessions?.[host.id]?.length"
                     :in-favorites="value === 'favorites'"
                     :dragging="drag.dragging.value"
                     @connect="emit('connect', host)"
                     @new-session="emit('newSession', host)"
-                    @select-tab="emit('selectTab', $event)"
-                    @close-tab="emit('closeTab', $event)"
                     @files="emit('files', host)"
                     @project="emit('project', host)"
                     @edit="emit('edit', host)"
