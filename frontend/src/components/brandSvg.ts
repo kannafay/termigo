@@ -1,5 +1,14 @@
 import { defineComponent, h, useId, type Component } from 'vue'
-import { brandIcons } from 'virtual:brand-icons'
+import rawBrandIcons from '../assets/brand-icons.json'
+
+type BrandIconData = {
+  width: number
+  height: number
+  body: string
+  monochrome?: boolean
+}
+
+const brandIcons: Record<string, BrandIconData> = rawBrandIcons
 
 function scopeSvgIds(body: string, uid: string): string {
   return body
