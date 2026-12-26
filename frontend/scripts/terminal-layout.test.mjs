@@ -162,3 +162,33 @@ test('files pane is a first-class peer in the split tree with top/bottom/left/ri
   assert.equal(layout.terminalCount, 2)
   assert.equal(layout.current, 1)
 })
+
+test('resolveDrop previews the exact post-drop geometry and suppresses no-op drops', () => {
+  const layout = workspace(801, 601)
+  layout.split('x')
+  // Side-by-side: pane 0 on left (0..400), pane 1 on right (401..801).
+  // Dragging pane 0 to bottom zone of pane 1 previews the FULL bottom half, not just right-bottom.
+  const bottomDrop = layout.resolveDrop({ x: 600, y: 500 }, 0)
+  assert.equal(bottomDrop?.targetKey, 1)
+  assert.equal(bottomDrop?.position, 'bottom')
+  assert.equal(bottomDrop?.preview.x, 4)
+  assert.equal(bottomDrop?.preview.width, 793)
+  assert.equal(bottomDrop?.preview.y, 305)
+
+  // Dragging pane 0 to outer bottom edge even under pane 0 itself also previews the full bottom half.
+  const outerBottom = layout.resolveDrop({ x: 150, y: 590 }, 0)
+  assert.equal(outerBottom?.targetKey, null)
+  assert.equal(outerBottom?.position, 'bottom')
+  assert.equal(outerBottom?.preview.x, 4)
+  assert.equal(outerBottom?.preview.width, 793)
+
+  // Dragging pane 0 to left of pane 1 or outer left edge is a structural no-op -> returns null.
+  assert.equal(layout.resolveDrop({ x: 430, y: 300 }, 0), null)
+  assert.equal(layout.resolveDrop({ x: 10, y: 300 }, 0), null)
+
+  // Swapping pane 0 onto center of pane 1 previews the right half.
+  const swapDrop = layout.resolveDrop({ x: 600, y: 300 }, 0)
+  assert.equal(swapDrop?.position, 'swap')
+  assert.equal(swapDrop?.preview.x, 405)
+  assert.equal(swapDrop?.preview.width, 392)
+})

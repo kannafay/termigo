@@ -29,7 +29,6 @@ import { useBroadcastContext } from '../composables/useBroadcast'
 import { nextSftpDock, parseSftpDock, sftpDockStorageKey, type SftpDock } from '../terminal/dock'
 import {
   FILES_PANE_KEY,
-  resolvePaneDropTarget,
   type PaneDropTarget,
   type PaneLayout,
 } from '../terminal/layout'
@@ -143,12 +142,7 @@ const paneGhostPoint = shallowRef<{ x: number; y: number } | null>(null)
 function resolvePaneDrag(sourceKey: number, point: { x: number; y: number }) {
   const rect = area.value?.getBoundingClientRect()
   if (!rect) return null
-  return resolvePaneDropTarget(
-    { x: point.x - rect.left, y: point.y - rect.top },
-    props.layout.geometry.panes,
-    sourceKey,
-    props.layout.bounds,
-  )
+  return props.layout.resolveDrop({ x: point.x - rect.left, y: point.y - rect.top }, sourceKey)
 }
 
 function onPaneDragStart(paneKey: number, point: { x: number; y: number }) {

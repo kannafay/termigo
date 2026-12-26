@@ -50,61 +50,127 @@ function measure(node: Section): { width: number; height: number } {
     : { width: Math.max(a.width, b.width), height: a.height + gap + b.height }
 }
 
-function outerPreview(edge: DockEdge, bounds: Rect, isFiles: boolean): Rect {
-  const pad = 4
-  const inner: Rect = {
-    x: bounds.x + pad,
-    y: bounds.y + pad,
-    width: Math.max(24, bounds.width - pad * 2),
-    height: Math.max(24, bounds.height - pad * 2),
-  }
-  const sideRatio = isFiles ? 0.34 : 0.42
-  const vertRatio = isFiles ? 0.36 : 0.42
-  if (edge === 'left') return { ...inner, width: Math.round(inner.width * sideRatio) }
-  if (edge === 'right') {
-    const w = Math.round(inner.width * sideRatio)
-    return { ...inner, x: inner.x + inner.width - w, width: w }
-  }
-  if (edge === 'top') return { ...inner, height: Math.round(inner.height * vertRatio) }
-  const h = Math.round(inner.height * vertRatio)
-  return { ...inner, y: inner.y + inner.height - h, height: h }
+function sameStructure(a: Section, b: Section): boolean {
+  if (typeof a === 'number' || typeof b === 'number') return a === b
+  return a.axis === b.axis && sameStructure(a.first, b.first) && sameStructure(a.second, b.second)
 }
 
-// Resolve a VS Code-style drop target across all peer panes in the workspace.
-// Supports 5 zones on any target pane (center=swap, left/right/top/bottom=split),
-// plus outer full-span workspace edges (left/right/top/bottom) when 3+ panes exist.
-export function resolvePaneDropTarget(
+function insetPreview(rect: Rect): Rect {
+  const pad = 4
+  return {
+    x: rect.x + pad,
+    y: rect.y + pad,
+    width: Math.max(24, rect.width - pad * 2),
+    height: Math.max(24, rect.height - pad * 2),
+  }
+}
+
+function computeGeometry(node: Section, bounds: Rect, drag?: { key: number; size: number }) {
+  const panes: PaneRect[] = []
+  const dividers: Divider[] = []
+  function place(section: Section, rect: Rect) {
+    if (typeof section === 'number') {
+      panes.push({ key: section, ...rect })
+      return
+    }
+    const axis = section.axis
+    const extent = axis === 'x' ? 'width' : 'height'
+    const available = Math.max(0, rect[extent] - gap)
+    const a = measure(section.first)[extent]
+    const b = measure(section.second)[extent]
+    // A smaller window may no longer fit the original minima. Retain the saved ratio.
+    const min = Math.min(a, Math.round((available * a) / (a + b)))
+    const max = Math.max(min, available - b)
+    const desired = drag?.key === section.key ? drag.size : Math.round(available * section.ratio)
+    const size = Math.max(min, Math.min(max, desired))
+    const edge = rect[axis] + size
+    dividers.push({
+      ...rect,
+      [axis]: edge - handleHitOffset,
+      [extent]: handleHitSize,
+      split: section,
+      min,
+      max,
+      size,
+      available,
+    })
+    place(section.first, { ...rect, [extent]: size })
+    place(section.second, { ...rect, [axis]: edge + gap, [extent]: available - size })
+  }
+  place(node, bounds)
+  return { panes, dividers }
+}
+
+function defaultDockRatio(key: number, edge: DockEdge) {
+  if (key !== FILES_PANE_KEY) return 0.5
+  return edge === 'left' || edge === 'right' ? 0.34 : 0.38
+}
+
+function wrapAtEdge(base: Section, key: number, edge: DockEdge, nextId: () => number, ratio?: number): Split {
+  const r = Math.min(0.85, Math.max(0.15, ratio ?? defaultDockRatio(key, edge)))
+  const axis: Axis = edge === 'left' || edge === 'right' ? 'x' : 'y'
+  const first = edge === 'left' || edge === 'top' ? key : base
+  const second = edge === 'left' || edge === 'top' ? base : key
+  const splitRatio = edge === 'left' || edge === 'top' ? r : 1 - r
+  return { key: nextId(), axis, ratio: splitRatio, first, second }
+}
+
+function applyPaneMove(
+  root: Section,
+  sourceKey: number,
+  targetKey: number | null,
+  position: PaneDropPosition,
+  terminalCount: number,
+  nextId: () => number,
+): Section | null {
+  if (targetKey === sourceKey) return null
+  if (targetKey === null) {
+    if (position === 'swap') return null
+    const without = replace(root, sourceKey, null)
+    if (without === null) return null
+    return wrapAtEdge(without, sourceKey, position, nextId)
+  }
+  if (position === 'swap') {
+    return swapLeaves(root, sourceKey, targetKey)
+  }
+  const without = replace(root, sourceKey, null)
+  if (without === null) return null
+  const axis: Axis = position === 'left' || position === 'right' ? 'x' : 'y'
+  const first = position === 'left' || position === 'top' ? sourceKey : targetKey
+  const second = position === 'left' || position === 'top' ? targetKey : sourceKey
+  const ratio =
+    sourceKey === FILES_PANE_KEY && targetKey >= 0 && terminalCount === 1
+      ? position === 'left' || position === 'top'
+        ? defaultDockRatio(sourceKey, position)
+        : 1 - defaultDockRatio(sourceKey, position)
+      : 0.5
+  return replace(without, targetKey, { key: nextId(), axis, ratio, first, second })
+}
+
+function outerEdgeHit(point: { x: number; y: number }, bounds?: Rect): DockEdge | null {
+  if (!bounds || bounds.width <= 0 || bounds.height <= 0) return null
+  const edgeBand = 24
+  const inOuter =
+    point.x >= bounds.x - 32 &&
+    point.x <= bounds.x + bounds.width + 32 &&
+    point.y >= bounds.y - 32 &&
+    point.y <= bounds.y + bounds.height + 32
+  if (!inOuter) return null
+  const dists: Array<{ edge: DockEdge; d: number }> = [
+    { edge: 'left', d: point.x - bounds.x },
+    { edge: 'right', d: bounds.x + bounds.width - point.x },
+    { edge: 'top', d: point.y - bounds.y },
+    { edge: 'bottom', d: bounds.y + bounds.height - point.y },
+  ]
+  dists.sort((a, b) => a.d - b.d)
+  return dists[0]!.d <= edgeBand ? dists[0]!.edge : null
+}
+
+function targetPaneHit(
   point: { x: number; y: number },
   panes: readonly PaneRect[],
   sourceKey: number,
-  bounds?: Rect,
-): PaneDropTarget | null {
-  if (bounds && bounds.width > 0 && bounds.height > 0 && panes.length >= 3) {
-    const edgeBand = 22
-    const inOuter =
-      point.x >= bounds.x - 32 &&
-      point.x <= bounds.x + bounds.width + 32 &&
-      point.y >= bounds.y - 32 &&
-      point.y <= bounds.y + bounds.height + 32
-    if (inOuter) {
-      const dists: Array<{ edge: DockEdge; d: number }> = [
-        { edge: 'left', d: point.x - bounds.x },
-        { edge: 'right', d: bounds.x + bounds.width - point.x },
-        { edge: 'top', d: point.y - bounds.y },
-        { edge: 'bottom', d: bounds.y + bounds.height - point.y },
-      ]
-      dists.sort((a, b) => a.d - b.d)
-      if (dists[0]!.d <= edgeBand) {
-        const edge = dists[0]!.edge
-        return {
-          targetKey: null,
-          position: edge,
-          preview: outerPreview(edge, bounds, sourceKey === FILES_PANE_KEY),
-        }
-      }
-    }
-  }
-
+): { target: PaneRect; position: PaneDropPosition } | null {
   const target = panes.find(
     (p) =>
       point.x >= p.x &&
@@ -127,13 +193,47 @@ export function resolvePaneDropTarget(
     candidates.sort((a, b) => a.dist - b.dist)
     position = candidates[0]!.pos
   }
-  const pad = 4
-  const inner: Rect = {
-    x: target.x + pad,
-    y: target.y + pad,
-    width: Math.max(24, target.width - pad * 2),
-    height: Math.max(24, target.height - pad * 2),
+  return { target, position }
+}
+
+function outerPreview(edge: DockEdge, bounds: Rect, isFiles: boolean): Rect {
+  const inner = insetPreview(bounds)
+  const sideRatio = isFiles ? 0.34 : 0.42
+  const vertRatio = isFiles ? 0.36 : 0.42
+  if (edge === 'left') return { ...inner, width: Math.round(inner.width * sideRatio) }
+  if (edge === 'right') {
+    const w = Math.round(inner.width * sideRatio)
+    return { ...inner, x: inner.x + inner.width - w, width: w }
   }
+  if (edge === 'top') return { ...inner, height: Math.round(inner.height * vertRatio) }
+  const h = Math.round(inner.height * vertRatio)
+  return { ...inner, y: inner.y + inner.height - h, height: h }
+}
+
+// Resolve a VS Code-style drop target across all peer panes in the workspace.
+// Supports 5 zones on any target pane (center=swap, left/right/top/bottom=split),
+// plus outer full-span workspace edges (left/right/top/bottom) when 3+ panes exist.
+export function resolvePaneDropTarget(
+  point: { x: number; y: number },
+  panes: readonly PaneRect[],
+  sourceKey: number,
+  bounds?: Rect,
+): PaneDropTarget | null {
+  if (bounds && panes.length >= 3) {
+    const edge = outerEdgeHit(point, bounds)
+    if (edge) {
+      return {
+        targetKey: null,
+        position: edge,
+        preview: outerPreview(edge, bounds, sourceKey === FILES_PANE_KEY),
+      }
+    }
+  }
+
+  const hit = targetPaneHit(point, panes, sourceKey)
+  if (!hit) return null
+  const { target, position } = hit
+  const inner = insetPreview(target)
   let preview = inner
   if (position === 'left') preview = { ...inner, width: Math.round(inner.width / 2) }
   else if (position === 'right') {
@@ -188,42 +288,7 @@ export function createPaneLayout(initial?: SplitSnapshot) {
   const preview = shallowRef<{ key: number; size: number }>()
 
   // Keep the Vue children flat. Reparenting a live terminal would close its PTY.
-  const geometry = computed(() => {
-    const panes: PaneRect[] = []
-    const dividers: Divider[] = []
-    function place(node: Section, rect: Rect) {
-      if (typeof node === 'number') {
-        panes.push({ key: node, ...rect })
-        return
-      }
-      const axis = node.axis
-      const extent = axis === 'x' ? 'width' : 'height'
-      const available = Math.max(0, rect[extent] - gap)
-      const a = measure(node.first)[extent]
-      const b = measure(node.second)[extent]
-      // A smaller window may no longer fit the original minima. Retain the saved ratio.
-      const min = Math.min(a, Math.round((available * a) / (a + b)))
-      const max = Math.max(min, available - b)
-      const drag = preview.value
-      const desired = drag?.key === node.key ? drag.size : Math.round(available * node.ratio)
-      const size = Math.max(min, Math.min(max, desired))
-      const edge = rect[axis] + size
-      dividers.push({
-        ...rect,
-        [axis]: edge - handleHitOffset,
-        [extent]: handleHitSize,
-        split: node,
-        min,
-        max,
-        size,
-        available,
-      })
-      place(node.first, { ...rect, [extent]: size })
-      place(node.second, { ...rect, [axis]: edge + gap, [extent]: available - size })
-    }
-    place(root.value, bounds.value)
-    return { panes, dividers }
-  })
+  const geometry = computed(() => computeGeometry(root.value, bounds.value, preview.value))
 
   const terminalCount = computed(() => geometry.value.panes.filter((p) => p.key >= 0).length)
 
@@ -231,25 +296,11 @@ export function createPaneLayout(initial?: SplitSnapshot) {
     return geometry.value.panes.some((p) => p.key === key)
   }
 
-  function defaultDockRatio(key: number, edge: DockEdge) {
-    if (key !== FILES_PANE_KEY) return 0.5
-    return edge === 'left' || edge === 'right' ? 0.34 : 0.38
-  }
-
-  function wrapAtEdge(base: Section, key: number, edge: DockEdge, ratio?: number): Split {
-    const r = Math.min(0.85, Math.max(0.15, ratio ?? defaultDockRatio(key, edge)))
-    const axis: Axis = edge === 'left' || edge === 'right' ? 'x' : 'y'
-    const first = edge === 'left' || edge === 'top' ? key : base
-    const second = edge === 'left' || edge === 'top' ? base : key
-    const splitRatio = edge === 'left' || edge === 'top' ? r : 1 - r
-    return { key: next++, axis, ratio: splitRatio, first, second }
-  }
-
   function attachPane(key: number, edge: DockEdge = 'right', ratio?: number) {
     preview.value = undefined
     const base = hasPane(key) ? replace(root.value, key, null) : root.value
     if (base === null) return
-    root.value = wrapAtEdge(base, key, edge, ratio)
+    root.value = wrapAtEdge(base, key, edge, () => next++, ratio)
   }
 
   function detachPane(key: number) {
@@ -289,38 +340,37 @@ export function createPaneLayout(initial?: SplitSnapshot) {
     else if (divider.available) divider.split.ratio = size / divider.available
   }
 
+  function simulateDrop(
+    sourceKey: number,
+    targetKey: number | null,
+    position: PaneDropPosition,
+  ): PaneDropTarget | null {
+    let tempId = -1000
+    const nextRoot = applyPaneMove(root.value, sourceKey, targetKey, position, terminalCount.value, () => tempId--)
+    if (nextRoot === null || sameStructure(root.value, nextRoot)) return null
+    const landed = computeGeometry(nextRoot, bounds.value).panes.find((p) => p.key === sourceKey)
+    if (!landed) return null
+    return { targetKey, position, preview: insetPreview(landed) }
+  }
+
+  function resolveDrop(point: { x: number; y: number }, sourceKey: number): PaneDropTarget | null {
+    const panes = geometry.value.panes
+    if (panes.length < 2 || !hasPane(sourceKey)) return null
+    const outerEdge = outerEdgeHit(point, bounds.value)
+    if (outerEdge) {
+      const docked = simulateDrop(sourceKey, null, outerEdge)
+      if (docked) return docked
+    }
+    const hit = targetPaneHit(point, panes, sourceKey)
+    if (!hit) return null
+    return simulateDrop(sourceKey, hit.target.key, hit.position)
+  }
+
   function movePane(sourceKey: number, targetKey: number | null, position: PaneDropPosition) {
     if (!hasPane(sourceKey)) return
-    if (targetKey === sourceKey) return
+    if (targetKey !== null && !hasPane(targetKey)) return
     preview.value = undefined
-
-    if (targetKey === null) {
-      if (position === 'swap') return
-      const without = replace(root.value, sourceKey, null)
-      if (without === null) return
-      root.value = wrapAtEdge(without, sourceKey, position)
-      if (sourceKey >= 0) current.value = sourceKey
-      return
-    }
-
-    if (!hasPane(targetKey)) return
-    if (position === 'swap') {
-      root.value = swapLeaves(root.value, sourceKey, targetKey)
-      if (sourceKey >= 0) current.value = sourceKey
-      return
-    }
-    const without = replace(root.value, sourceKey, null)
-    if (without === null) return
-    const axis: Axis = position === 'left' || position === 'right' ? 'x' : 'y'
-    const first = position === 'left' || position === 'top' ? sourceKey : targetKey
-    const second = position === 'left' || position === 'top' ? targetKey : sourceKey
-    const ratio =
-      sourceKey === FILES_PANE_KEY && targetKey >= 0 && terminalCount.value === 1
-        ? position === 'left' || position === 'top'
-          ? defaultDockRatio(sourceKey, position)
-          : 1 - defaultDockRatio(sourceKey, position)
-        : 0.5
-    const updated = replace(without, targetKey, { key: next++, axis, ratio, first, second })
+    const updated = applyPaneMove(root.value, sourceKey, targetKey, position, terminalCount.value, () => next++)
     if (updated === null) return
     root.value = updated
     if (sourceKey >= 0) current.value = sourceKey
@@ -350,6 +400,7 @@ export function createPaneLayout(initial?: SplitSnapshot) {
     split,
     close,
     resize,
+    resolveDrop,
     movePane,
     snapshot,
   })
