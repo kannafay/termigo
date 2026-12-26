@@ -24,7 +24,7 @@ type FileDiff struct {
 	Removed    int    `json:"removed"`
 }
 
-// Compare reads a local and a remote UTF-8 text file (up to 2 MiB each) and
+// Compare reads a local and a remote UTF-8 text file (up to 8 MiB each) and
 // produces a unified diff compatible with the diff viewer.
 func Compare(
 	ctx context.Context,

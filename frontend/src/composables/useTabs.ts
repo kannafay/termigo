@@ -3,7 +3,7 @@ import { t } from '../i18n.ts'
 import { computed, shallowReactive, shallowRef } from 'vue'
 import type { Host } from '../desktop'
 import type { EditStatus } from './useExitProtection'
-import type { Project } from './sftpConnection'
+import type { Project, SftpConnection } from './sftpConnection'
 import { createPaneLayout, type PaneLayout, type SplitSnapshot } from '../terminal/layout.ts'
 import { defaultLocalShell, localShellName } from '../terminal/shells.ts'
 import { sameJumpChain } from '../hosts/jumpChain.ts'
@@ -33,6 +33,13 @@ export type Tab = {
     }
   | { kind: 'sftp'; activity: Activity; initialPath?: string; syncPath?: { path: string; seq: number } }
   | { kind: 'project'; host: Host; project: Project; activity: Activity }
+  | {
+      kind: 'editor'
+      host: Host
+      file: { path: string; name: string }
+      connection?: SftpConnection
+      activity: Activity
+    }
 )
 
 export function normalizeTabTitle(name: string) {
@@ -198,7 +205,7 @@ export function useTabs() {
   function openProject(key: number, project: Project) {
     const index = tabs.value.findIndex((tab) => tab.key === key)
     const source = tabs.value[index]
-    if (!source?.host || source.kind === 'terminal' || !project.root) return
+    if (!source?.host || source.kind === 'terminal' || source.kind === 'editor' || !project.root) return
     if (source.kind === 'project' && source.project.root) return
     // A slow remote read must not steal focus back from another tab.
     const select = active.value === key
@@ -244,6 +251,39 @@ export function useTabs() {
     )
   }
 
+  function openRemoteFile(
+    host: Host,
+    file: { path: string; name: string },
+    connection?: SftpConnection,
+    afterTabKey?: number,
+  ) {
+    const existing = tabs.value.find(
+      (tab) =>
+        tab.kind === 'editor' &&
+        tab.file.path === file.path &&
+        tab.file.name === file.name &&
+        sameProjectHost(tab.host, host),
+    )
+    if (existing) {
+      active.value = existing.key
+      return
+    }
+    const index =
+      afterTabKey === undefined ? tabs.value.length : tabs.value.findIndex((t) => t.key === afterTabKey) + 1
+    insert(
+      {
+        key: next++,
+        kind: 'editor',
+        host,
+        title: file.name,
+        file: { path: file.path, name: file.name },
+        connection,
+        activity: createActivity(),
+      },
+      index > 0 ? index : tabs.value.length,
+    )
+  }
+
   function setTarget(key: number, host: Host | null) {
     tabs.value = tabs.value.map((tab) =>
       tab.key === key && tab.kind === 'sftp' ? { ...tab, host, title: fileTitle(host) } : tab,
@@ -270,6 +310,7 @@ export function useTabs() {
     const tab = tabs.value[index]
     if (tab?.kind === 'sftp') files(tab.host, index + 1)
     else if (tab?.kind === 'project') insert({ ...tab, key: next++, activity: createActivity() }, index + 1)
+    else if (tab?.kind === 'editor') insert({ ...tab, key: next++, activity: createActivity() }, index + 1)
     else if (tab) open(tab.host, index + 1, true, tab.shell)
   }
 
@@ -356,6 +397,7 @@ export function useTabs() {
     chooseProject,
     openProject,
     openProjectForHost,
+    openRemoteFile,
     setTarget,
     rename,
     close,

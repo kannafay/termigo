@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { inject, onBeforeUnmount, onMounted, shallowRef, useId, useTemplateRef, watch, watchEffect } from 'vue'
+import { inject, onBeforeUnmount, onMounted, useId, useTemplateRef, watch, watchEffect } from 'vue'
 import { LoaderCircle, RefreshCw, ServerOff } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import { Hosts, Sessions, type Directory, type Host } from '../desktop'
-import { createProject, createSftpConnection, type Project } from '../composables/sftpConnection'
+import { createProject, createSftpConnection, type Project, type SftpConnection } from '../composables/sftpConnection'
 import DirectoryPane from './DirectoryPane.vue'
-import RemoteTextEditor from './RemoteTextEditor.vue'
 import { useProjectFiles } from '../composables/useProjectFiles'
 import { useHostStatus } from '../composables/useHostStatus'
 import { watchEdits, type EditStatus } from '../composables/useExitProtection'
@@ -30,6 +29,7 @@ const emit = defineEmits<{
   change: []
   edits: [status: EditStatus]
   project: [project: Project]
+  openEditor: [file: { path: string; name: string }, connection: SftpConnection]
   openTerminal: [host: Host, path: string]
   navigate: [path: string]
 }>()
@@ -46,7 +46,6 @@ watchEffect(() => {
   else if (!failure.value) hostStatus?.report(statusKey, host.id, 'connecting')
   else hostStatus?.clear(statusKey)
 })
-const editor = shallowRef<TextTarget>()
 const pane = useTemplateRef('pane')
 const status = useTemplateRef('status')
 const covered = useCoveredByDialog()
@@ -81,13 +80,12 @@ function refreshFile(file: TextTarget) {
 }
 watchEdits(files, (edits) => emit('edits', edits))
 watch(id, (session) => {
-  if (session && editor.value) editor.value = { ...editor.value, session }
   if (!session && !files.selected.value) files.select(files.tabs.value[0])
 })
 
 function editFile(target: TextTarget) {
   if (project?.root) files.open(target)
-  else editor.value = target
+  else emit('openEditor', { path: target.path, name: target.name }, connection)
 }
 
 function openProject(directory: Directory) {
@@ -140,17 +138,6 @@ onBeforeUnmount(() => {
     </div>
   </ScrollArea>
   <SessionLogin :open="active && !!prompt" :host="host" :prompt="prompt" @submit="connect" @close="cancel" />
-  <RemoteTextEditor
-    v-if="!project?.root"
-    :target="editor"
-    :documents="documents"
-    @edits="emit('edits', $event)"
-    @saved="refreshFile"
-    :session="id"
-    :failure="failure"
-    @reconnect="connect()"
-    @close="editor = undefined"
-  />
 </template>
 
 <style scoped>

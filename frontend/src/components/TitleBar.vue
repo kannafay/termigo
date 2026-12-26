@@ -21,8 +21,10 @@ import {
 import type { Host } from '../desktop'
 import type { Tab } from '../composables/useTabs'
 import { defaultLocalShell, localShellName, localShells } from '../terminal/shells'
+import { remotePath } from '../filePaths'
 import { hostIconColorStyle } from '../hosts/appearance'
 import { hostIconComponent } from './hostAppearance'
+import { projectFileIcon } from './projectFileIcon'
 import { shellIcon } from './shellIcon'
 import { useTabActions } from '../composables/useTabActions'
 import { useTabDrag } from '../composables/useTabDrag'
@@ -150,6 +152,25 @@ const labels = computed(() => {
       }
     }
     const target = formatTarget(host)
+    if (tab.kind === 'editor') {
+      const fullPath = remotePath(tab.file.path, tab.file.name)
+      const dirty = !!tab.activity.edits?.dirty
+      const base = duplicate ? `${tab.file.name} · ${liveHost?.name ?? host.name}` : tab.file.name
+      const label = dirty ? `• ${base}` : base
+      return {
+        key,
+        host,
+        icon: projectFileIcon(tab.file.name),
+        iconStyle,
+        label,
+        defaultTitle: tab.file.name,
+        canRename: false,
+        duplicate,
+        broadcasting,
+        detail: `${fullPath} · ${target}`,
+        tooltip: `${fullPath}\n${target}`,
+      }
+    }
     if (tab.kind === 'project') {
       const { root } = tab.project
       const label = duplicate ? `${key} · ${title}` : title

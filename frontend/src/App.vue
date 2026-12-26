@@ -44,6 +44,7 @@ import { Hosts, Sessions, type Host } from './desktop'
 
 const TerminalWorkspace = defineAsyncComponent(() => import('./components/TerminalWorkspace.vue'))
 const SftpWorkspace = defineAsyncComponent(() => import('./components/SftpWorkspace.vue'))
+const RemoteFileWorkspace = defineAsyncComponent(() => import('./components/RemoteFileWorkspace.vue'))
 const {
   active,
   tabs,
@@ -58,6 +59,7 @@ const {
   chooseProject,
   openProject,
   openProjectForHost,
+  openRemoteFile,
   setTarget,
   rename,
   close,
@@ -309,8 +311,19 @@ onMounted(async () => {
           @create="show('editor', $event)"
         />
         <template v-for="tab in workspaces" :key="tab.key">
+          <RemoteFileWorkspace
+            v-if="tab.kind === 'editor'"
+            ref="panes"
+            :host="tab.host"
+            :file="tab.file"
+            :connection="tab.connection"
+            :active="active === tab.key"
+            @edits="tab.activity.edits = $event"
+            @transfers="tab.activity.transfers = $event"
+            @open-sftp="(h, p) => openSftpAt(h, p, tab.key)"
+          />
           <SftpWorkspace
-            v-if="tab.kind !== 'terminal'"
+            v-else-if="tab.kind !== 'terminal'"
             ref="panes"
             :project="tab.kind === 'project' ? tab.project : undefined"
             :host="tab.host"
@@ -322,6 +335,7 @@ onMounted(async () => {
             @edits="tab.activity.edits = $event"
             @transfers="tab.activity.transfers = $event"
             @project="openProject(tab.key, $event)"
+            @open-editor="(h, f, c) => openRemoteFile(h, f, c, tab.key)"
             @open-terminal="(h, p) => openTerminalAt(h, p, tab.key)"
           />
           <TerminalWorkspace
@@ -340,6 +354,7 @@ onMounted(async () => {
             @open-sftp="(h, p) => openSftpAt(h, p, tab.key)"
             @open-project="chooseProject"
             @open-project-direct="(h, p) => openProjectForHost(h, p, tab.key)"
+            @open-editor="(h, f, c) => openRemoteFile(h, f, c, tab.key)"
             @edits="tab.activity.edits = $event"
             @transfers="tab.activity.transfers = $event"
             @hosts-updated="restore"

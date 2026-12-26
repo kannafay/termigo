@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import type { EditStatus } from '../composables/useExitProtection'
-import type { Project } from '../composables/sftpConnection'
+import type { Project, SftpConnection } from '../composables/sftpConnection'
 import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -30,6 +30,7 @@ const emit = defineEmits<{
   toggleFollow: []
   popout: [path: string]
   openProject: [project: Project]
+  openEditor: [file: { path: string; name: string }, connection: SftpConnection]
   syncToTerminal: [path: string]
   edits: [status: EditStatus]
   transfers: [count: number]
@@ -131,6 +132,7 @@ const followTitle = computed(() =>
         embedded
         @edits="emit('edits', $event)"
         @project="emit('openProject', $event)"
+        @open-editor="(file, conn) => emit('openEditor', file, conn)"
         @open-terminal="(_, path) => emit('syncToTerminal', path)"
         @navigate="onNavigate"
       />

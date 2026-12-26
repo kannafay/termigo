@@ -3,7 +3,7 @@ import { t } from '../../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import type { DebugMarks } from '../../editor/debugMonaco'
 import type { EditorLanguage } from '../../editor/lsp'
-import type { createEditor } from '../../editor/monaco'
+import type { createEditor, EditorCursor } from '../../editor/monaco'
 
 const props = withDefaults(
   defineProps<{
@@ -15,10 +15,19 @@ const props = withDefaults(
     marks?: DebugMarks
     openIds?: readonly number[]
     active?: boolean
+    flush?: boolean
+    wordWrap?: boolean
+    minimap?: boolean
+    languageOverride?: string
   }>(),
-  { documentId: 0, active: true },
+  { documentId: 0, active: true, flush: false, wordWrap: false, minimap: false },
 )
-const emit = defineEmits<{ revealed: [found: boolean]; breakpoints: [lines: number[]] }>()
+const emit = defineEmits<{
+  revealed: [found: boolean]
+  breakpoints: [lines: number[]]
+  cursor: [cursor: EditorCursor]
+  detectedLanguage: [langId: string]
+}>()
 const text = defineModel<string>({ required: true })
 const host = useTemplateRef('host')
 const scroll = useTemplateRef('scroll')
@@ -28,6 +37,7 @@ let editor: ReturnType<typeof createEditor> | undefined
 
 function select() {
   editor?.select(props.documentId, props.name, text.value)
+  if (props.languageOverride) editor?.setLanguage(props.languageOverride)
 }
 
 function reveal() {
@@ -57,11 +67,17 @@ async function open() {
         text.value = value
       },
       (lines) => emit('breakpoints', lines),
+      {
+        onCursor: (cursor) => emit('cursor', cursor),
+        onLanguage: (langId) => emit('detectedLanguage', langId),
+      },
     )
     select()
     editor.language(props.language)
     editor.debug.update(props.marks)
     editor.setReadOnly(props.readOnly)
+    editor.setWordWrap(props.wordWrap)
+    editor.setMinimap(props.minimap)
     state.value = 'ready'
     reveal()
   } catch (e) {
@@ -80,6 +96,20 @@ watch(
   (value) => editor?.setReadOnly(value),
 )
 watch(
+  () => props.wordWrap,
+  (value) => editor?.setWordWrap(value),
+)
+watch(
+  () => props.minimap,
+  (value) => editor?.setMinimap(value),
+)
+watch(
+  () => props.languageOverride,
+  (lang) => {
+    if (lang) editor?.setLanguage(lang)
+  },
+)
+watch(
   () => props.openIds,
   (ids) => {
     if (ids) editor?.keep(ids)
@@ -89,11 +119,19 @@ watch(
 watch([() => props.location, () => props.active, () => props.documentId], reveal, { flush: 'post' })
 onMounted(open)
 onBeforeUnmount(() => editor?.dispose())
-defineExpose({ ready, focus, replace, toggleBreakpoint: () => editor?.debug.toggle() })
+defineExpose({
+  ready,
+  focus,
+  replace,
+  toggleBreakpoint: () => editor?.debug.toggle(),
+  setLanguage: (langId: string) => editor?.setLanguage(langId),
+  openFind: () => editor?.openFind(),
+  openReplace: () => editor?.openReplace(),
+})
 </script>
 
 <template>
-  <div class="code-editor">
+  <div class="code-editor" :class="{ flush }">
     <div ref="host" class="surface"></div>
     <div ref="scroll" class="bars" aria-hidden="true"></div>
     <span v-if="state === 'loading'" role="status">{{ t('正在加载编辑器…') }}</span>
@@ -116,10 +154,14 @@ defineExpose({ ready, focus, replace, toggleBreakpoint: () => editor?.debug.togg
   border-radius: var(--control-radius);
   overflow: hidden;
 }
+.code-editor.flush {
+  border: 0;
+  border-radius: 0;
+}
 .code-editor:has(:deep(.suggest-widget.visible)) {
   overflow: visible;
 }
-.code-editor:focus-within {
+.code-editor:not(.flush):focus-within {
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
 }
@@ -127,6 +169,9 @@ defineExpose({ ready, focus, replace, toggleBreakpoint: () => editor?.debug.togg
   position: absolute;
   inset: 0 var(--scrollbar-space) var(--scrollbar-space) 8px;
   user-select: text;
+}
+.code-editor.flush .surface {
+  inset: 0 var(--scrollbar-space) var(--scrollbar-space) 0;
 }
 .surface :deep(.monaco-editor .glyph-margin) {
   cursor: pointer;

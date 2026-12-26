@@ -70,7 +70,7 @@ export function useTabActions(
     if (!tab) return
     if (!closeImpact([tab]).needsConfirmation) return onClose(key)
     request.value = {
-      title: tab.kind === 'project' ? t('关闭项目') : t('关闭会话'),
+      title: tab.kind === 'project' ? t('关闭项目') : tab.kind === 'editor' ? t('关闭文件') : t('关闭会话'),
       description: t('关闭「{0}」？', tab.title),
       keys: [key],
     }

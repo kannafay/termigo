@@ -14,11 +14,12 @@ import (
 	"github.com/pkg/sftp"
 )
 
-const maxTextSize = 2 << 20
+const maxTextSize = 8 << 20
+const binarySniffSize = 8 << 10
 const bom = "\uFEFF"
 
 var (
-	errTextTooLarge = errors.New("编辑器仅支持 2 MiB 以内的文本文件")
+	errTextTooLarge = errors.New("编辑器仅支持 8 MiB 以内的文本文件")
 	errTextEncoding = errors.New("仅支持 UTF-8 文本，二进制或其他编码的文件请下载后查看")
 	errTextConflict = errors.New("远程文件已更改，未覆盖。请先复制草稿或重新加载远程版本")
 )
@@ -52,17 +53,42 @@ func (s textSource) revision() string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
-func validateText(data []byte) error {
-	if len(data) > maxTextSize {
-		return errTextTooLarge
+func isControlByte(c byte) bool {
+	return (c < 32 && c != '\n' && c != '\r' && c != '\t' && c != '\f') || c == 0x7f
+}
+
+func looksBinary(sample []byte) bool {
+	if len(sample) == 0 {
+		return false
 	}
+	for _, c := range sample {
+		if isControlByte(c) {
+			return true
+		}
+	}
+	// Trim up to 3 trailing bytes in case the prefix cut through a multi-byte UTF-8 rune.
+	trimmed := sample
+	for i := 0; i < 3 && len(trimmed) > 0 && !utf8.Valid(trimmed); i++ {
+		if (trimmed[len(trimmed)-1] & 0xc0) == 0x80 || trimmed[len(trimmed)-1] >= 0xc0 {
+			trimmed = trimmed[:len(trimmed)-1]
+			continue
+		}
+		break
+	}
+	return !utf8.Valid(trimmed)
+}
+
+func validateText(data []byte) error {
 	if !utf8.Valid(data) {
 		return errTextEncoding
 	}
 	for _, c := range data {
-		if c < 32 && c != '\n' && c != '\r' && c != '\t' && c != '\f' {
+		if isControlByte(c) {
 			return errTextEncoding
 		}
+	}
+	if len(data) > maxTextSize {
+		return errTextTooLarge
 	}
 	return nil
 }
@@ -84,9 +110,6 @@ func (d remoteFolder) readText(ctx context.Context, name string) (textSource, er
 	if !info.Mode().IsRegular() {
 		return textSource{}, errors.New("只能打开普通文件")
 	}
-	if info.Size() > maxTextSize {
-		return textSource{}, errTextTooLarge
-	}
 	stat, ok := info.Sys().(*sftp.FileStat)
 	if !ok {
 		return textSource{}, errChanged
@@ -105,6 +128,13 @@ func (d remoteFolder) readText(ctx context.Context, name string) (textSource, er
 		}
 		return file.Read(p)
 	})
+	if info.Size() > maxTextSize {
+		sample, err := io.ReadAll(io.LimitReader(reader, binarySniffSize))
+		if err == nil && looksBinary(sample) {
+			return textSource{}, errTextEncoding
+		}
+		return textSource{}, errTextTooLarge
+	}
 	data, err := io.ReadAll(io.LimitReader(reader, maxTextSize+1))
 	if err != nil {
 		return textSource{}, changeError(err)

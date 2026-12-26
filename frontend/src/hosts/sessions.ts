@@ -4,7 +4,7 @@ import type { Host } from '../desktop'
 
 export type TabSummaryInput = {
   key: number
-  kind: 'terminal' | 'sftp' | 'project'
+  kind: 'terminal' | 'sftp' | 'project' | 'editor'
   host: Host | null
   title: string
   panes?: number
@@ -13,7 +13,7 @@ export type TabSummaryInput = {
 
 export type HostSessionItem = {
   key: number
-  kind: 'terminal' | 'sftp' | 'project'
+  kind: 'terminal' | 'sftp' | 'project' | 'editor'
   label: string
   active: boolean
   panes: number
@@ -49,6 +49,8 @@ export function groupTabsByHost(
         label = panes > 1 ? `${base} · ${t('{0} 屏', panes)}` : base
       } else if (item.kind === 'sftp') {
         label = 'SFTP'
+      } else if (item.kind === 'editor') {
+        label = item.title
       } else {
         label = item.projectRoot ? remoteName(item.projectRoot) : t('远程项目')
       }

@@ -106,6 +106,10 @@ func TestRemoteTextRejectsUnsafeFiles(t *testing.T) {
 	if !errors.Is(read("data"), errTextTooLarge) {
 		t.Fatal("accepted oversized file")
 	}
+	putText(t, client, "elfbin", "\x7fELF"+strings.Repeat("\x00", maxTextSize))
+	if !errors.Is(read("elfbin"), errTextEncoding) {
+		t.Fatal("expected binary error for oversized ELF binary")
+	}
 }
 
 func TestRemoteSaveDetectsConcurrentChange(t *testing.T) {

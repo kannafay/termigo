@@ -8,11 +8,18 @@ import 'monaco-editor/features/codicon/register'
 import 'monaco-editor/features/clipboard/register'
 import 'monaco-editor/features/bracketMatching/register'
 import 'monaco-editor/features/comment/register'
+import 'monaco-editor/features/contextmenu/register'
+import 'monaco-editor/features/cursorUndo/register'
 import 'monaco-editor/features/find/register'
 import 'monaco-editor/features/folding/register'
+import 'monaco-editor/features/gotoLine/register'
+import 'monaco-editor/features/indentation/register'
 import 'monaco-editor/features/linesOperations/register'
 import 'monaco-editor/features/multicursor/register'
+import 'monaco-editor/features/quickCommand/register'
+import 'monaco-editor/features/smartSelect/register'
 import 'monaco-editor/features/toggleTabFocusMode/register'
+import 'monaco-editor/features/wordHighlighter/register'
 import 'monaco-editor/features/wordOperations/register'
 import 'monaco-editor/features/tokenization/register'
 // The standalone suggest entry only registers inline completions. Register
@@ -50,7 +57,7 @@ import { languageFor } from './language'
 import { bindDebug } from './debugMonaco'
 import { bindLanguage, remoteCompletions } from './lspMonaco'
 import { watch } from 'vue'
-import { activeTheme, themeColor, type Theme } from '../appearance'
+import { accentColor, activeTheme, themeColor, type Theme } from '../appearance'
 import { bindDocument } from './document'
 import { bindScrollbars } from './scroll'
 
@@ -89,6 +96,8 @@ type TokenizedModel = editor.ITextModel & {
     }
   }
 }
+
+export type EditorCursor = { line: number; column: number; selected: number }
 
 function nearbyText(model: editor.ITextModel, position: { lineNumber: number; column: number }) {
   const offset = model.getOffsetAt(position)
@@ -151,18 +160,30 @@ languages.registerCompletionItemProvider('*', {
 function applyTheme(theme: Theme) {
   const style = getComputedStyle(document.documentElement)
   const token = (key: string) => themeColor(style, key)
+  const light = theme === 'light'
   editor.defineTheme('termigo', {
-    base: theme === 'light' ? 'vs' : 'vs-dark',
+    base: light ? 'vs' : 'vs-dark',
     inherit: true,
     rules: [
-      { token: 'keyword', foreground: token('accent-hover') },
-      { token: 'tag', foreground: token('accent-hover') },
-      { token: 'type', foreground: token('code-type') },
-      { token: 'attribute.name', foreground: token('code-type') },
-      { token: 'key', foreground: token('code-type') },
-      { token: 'string', foreground: token('code-string') },
-      { token: 'number', foreground: token('code-number') },
-      { token: 'comment', foreground: token('muted') },
+      { token: 'keyword', foreground: light ? '7c3aed' : 'c4a7ff' },
+      { token: 'keyword.flow', foreground: light ? 'a21caf' : 'e879f9' },
+      { token: 'tag', foreground: light ? '0369a1' : '7dd3fc' },
+      { token: 'metatag', foreground: light ? '0369a1' : '7dd3fc' },
+      { token: 'type', foreground: light ? '0f766e' : '5eead4' },
+      { token: 'type.identifier', foreground: light ? '0f766e' : '5eead4' },
+      { token: 'attribute.name', foreground: light ? '0369a1' : '93c5fd' },
+      { token: 'key', foreground: light ? '0369a1' : '93c5fd' },
+      { token: 'variable', foreground: light ? 'b45309' : 'fcd34d' },
+      { token: 'variable.predefined', foreground: light ? 'b45309' : 'fbbf24' },
+      { token: 'string', foreground: light ? '15803d' : '86efac' },
+      { token: 'string.key.json', foreground: light ? '0369a1' : '93c5fd' },
+      { token: 'string.value.json', foreground: light ? '15803d' : '86efac' },
+      { token: 'regexp', foreground: light ? 'be123c' : 'fda4af' },
+      { token: 'number', foreground: light ? 'c2410c' : 'fdba74' },
+      { token: 'constant', foreground: light ? 'c2410c' : 'fdba74' },
+      { token: 'operator', foreground: light ? '475569' : 'cbd5e1' },
+      { token: 'delimiter', foreground: light ? '64748b' : '94a3b8' },
+      { token: 'comment', foreground: token('muted'), fontStyle: 'italic' },
     ],
     colors: {
       'editor.background': token('input'),
@@ -171,8 +192,12 @@ function applyTheme(theme: Theme) {
       'editorLineNumber.foreground': token('muted'),
       'editorLineNumber.activeForeground': token('accent'),
       'editor.lineHighlightBackground': token('hover'),
-      'editor.selectionBackground': token('accent') + '45',
+      'editor.selectionBackground': token('accent') + '38',
       'editor.inactiveSelectionBackground': token('highlight'),
+      'editor.wordHighlightBackground': token('accent') + '22',
+      'editor.wordHighlightStrongBackground': token('accent') + '34',
+      'editorIndentGuide.background1': light ? '#18181b12' : '#ffffff12',
+      'editorIndentGuide.activeBackground1': token('accent') + '66',
       'editorWidget.background': token('panel'),
       'editorWidget.border': token('input-border'),
       'editorSuggestWidget.background': token('panel'),
@@ -182,6 +207,17 @@ function applyTheme(theme: Theme) {
       'editorSuggestWidget.selectedForeground': token('ink'),
       'editorSuggestWidget.highlightForeground': token('accent'),
       'editorSuggestWidget.focusHighlightForeground': token('accent-hover'),
+      'menu.background': token('panel'),
+      'menu.foreground': token('ink'),
+      'menu.selectionBackground': token('highlight'),
+      'menu.selectionForeground': token('ink'),
+      'menu.separatorBackground': token('group-divider'),
+      'menu.border': token('input-border'),
+      'quickInput.background': token('panel'),
+      'quickInput.foreground': token('ink'),
+      'quickInputList.focusBackground': token('highlight'),
+      'quickInputList.focusForeground': token('ink'),
+      'minimap.background': token('input'),
       'input.background': token('input'),
       focusBorder: token('accent'),
       'editor.findMatchBackground': token('accent') + '60',
@@ -190,7 +226,7 @@ function applyTheme(theme: Theme) {
   })
 }
 
-const stopTheme = watch(activeTheme, applyTheme, { immediate: true })
+const stopTheme = watch([activeTheme, accentColor], ([theme]) => applyTheme(theme), { immediate: true })
 if (import.meta.hot) import.meta.hot.dispose(stopTheme)
 
 export function createEditor(
@@ -198,6 +234,10 @@ export function createEditor(
   scroll: HTMLElement,
   change: (text: string) => void,
   breakpoints: (lines: number[]) => void = () => {},
+  callbacks?: {
+    onCursor?: (cursor: EditorCursor) => void
+    onLanguage?: (langId: string) => void
+  },
 ) {
   const view = editor.create(host, {
     model: null,
@@ -205,15 +245,16 @@ export function createEditor(
     ariaLabel: t('远程文件内容'),
     automaticLayout: true,
     fontFamily: getComputedStyle(host).getPropertyValue('--mono').trim(),
-    fontSize: 14,
+    fontSize: 13.5,
     lineHeight: 22,
     glyphMargin: false,
-    lineNumbersMinChars: 2,
-    lineDecorationsWidth: 18,
-    padding: { top: 10, bottom: 2 },
+    lineNumbersMinChars: 3,
+    lineDecorationsWidth: 16,
+    padding: { top: 10, bottom: 16 },
     minimap: { enabled: false },
     stickyScroll: { enabled: false },
     scrollBeyondLastLine: false,
+    smoothScrolling: true,
     overviewRulerLanes: 0,
     scrollbar: {
       vertical: 'hidden',
@@ -222,7 +263,7 @@ export function createEditor(
       verticalScrollbarSize: 0,
       useShadows: false,
     },
-    contextmenu: false,
+    contextmenu: true,
     links: false,
     dragAndDrop: false,
     dropIntoEditor: { enabled: false },
@@ -230,6 +271,9 @@ export function createEditor(
     renderLineHighlight: 'all',
     renderWhitespace: 'selection',
     matchBrackets: 'always',
+    bracketPairColorization: { enabled: true },
+    guides: { bracketPairs: 'active', indentation: true },
+    occurrencesHighlight: 'singleFile',
     wordBasedSuggestions: 'off',
     quickSuggestions: { other: true, comments: false, strings: false },
     quickSuggestionsDelay: 100,
@@ -240,6 +284,31 @@ export function createEditor(
     suggest: { insertMode: 'replace', showStatusBar: false, selectionMode: 'always' },
   })
   view.onDidDispose(bindScrollbars(view, scroll))
+
+  const reportCursor = () => {
+    if (!callbacks?.onCursor) return
+    const pos = view.getPosition() ?? { lineNumber: 1, column: 1 }
+    const model = view.getModel()
+    const selection = view.getSelection()
+    const selected = model && selection && !selection.isEmpty() ? model.getValueInRange(selection).length : 0
+    callbacks.onCursor({ line: pos.lineNumber, column: pos.column, selected })
+  }
+  const reportLanguage = () => {
+    const model = view.getModel()
+    if (model && callbacks?.onLanguage) callbacks.onLanguage(model.getLanguageId())
+  }
+  const cursorSub = view.onDidChangeCursorSelection(reportCursor)
+  const modelSub = view.onDidChangeModel(() => {
+    reportLanguage()
+    reportCursor()
+  })
+  const langSub = view.onDidChangeModelLanguage(reportLanguage)
+  view.onDidDispose(() => {
+    cursorSub.dispose()
+    modelSub.dispose()
+    langSub.dispose()
+  })
+
   // Anonymous models keep identical remote paths on different hosts isolated.
   const language = bindLanguage(view)
   const document = bindDocument(
@@ -247,5 +316,32 @@ export function createEditor(
     (text, name) => editor.createModel(text, languageFor(name, text, definitions)),
     change,
   )
-  return { ...document, language, debug: bindDebug(view, breakpoints) }
+
+  return {
+    ...document,
+    language,
+    debug: bindDebug(view, breakpoints),
+    setLanguage(langId: string) {
+      const model = view.getModel()
+      if (!model || !langId || model.getLanguageId() === langId) return
+      editor.setModelLanguage(model, langId)
+    },
+    getLanguage() {
+      return view.getModel()?.getLanguageId() ?? 'plaintext'
+    },
+    setWordWrap(enabled: boolean) {
+      view.updateOptions({ wordWrap: enabled ? 'on' : 'off' })
+    },
+    setMinimap(enabled: boolean) {
+      view.updateOptions({ minimap: { enabled } })
+    },
+    openFind() {
+      view.focus()
+      void view.getAction('actions.find')?.run()
+    },
+    openReplace() {
+      view.focus()
+      void view.getAction('editor.action.startFindReplaceAction')?.run()
+    },
+  }
 }

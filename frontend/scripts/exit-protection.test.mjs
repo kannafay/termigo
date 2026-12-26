@@ -199,3 +199,31 @@ test('terminal tabs protect embedded SFTP activity, focus existing host sessions
   assert.equal(actions.confirming.value, true)
   assert.match(actions.description.value, /1 个文件/)
 })
+
+test('remote file editor tabs deduplicate by host and path and protect unsaved drafts', (t) => {
+  const { openRemoteFile, tabs, active, actions } = setup(t)
+  const server = { id: 'H1', name: 'Prod', address: '10.0.0.1', port: 22, user: 'root', group: '', favorite: false, auth: '', identityFile: '' }
+
+  openRemoteFile(server, { path: '/root', name: '.bash_history' })
+  assert.equal(tabs().length, 1)
+  const firstKey = tabs()[0].key
+  assert.equal(tabs()[0].kind, 'editor')
+  assert.equal(tabs()[0].title, '.bash_history')
+
+  // Opening a different file adds a second editor tab.
+  openRemoteFile(server, { path: '/etc/nginx', name: 'nginx.conf' })
+  assert.equal(tabs().length, 2)
+  assert.equal(active.value, tabs()[1].key)
+
+  // Re-opening the first file focuses its existing tab instead of duplicating.
+  openRemoteFile(server, { path: '/root', name: '.bash_history' })
+  assert.equal(tabs().length, 2)
+  assert.equal(active.value, firstKey)
+
+  // Unsaved edits in an editor tab trigger close confirmation titled "关闭文件".
+  tabs()[0].activity.edits = { dirty: 1, saving: false }
+  actions.closeOne(firstKey)
+  assert.equal(actions.confirming.value, true)
+  assert.equal(actions.request.value.title, '关闭文件')
+  assert.match(actions.description.value, /1 个文件/)
+})

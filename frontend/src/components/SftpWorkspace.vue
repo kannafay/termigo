@@ -3,7 +3,7 @@ import { t } from '../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, provide, shallowRef, useTemplateRef, watch } from 'vue'
 import { Files, Upload } from 'lucide-vue-next'
 import type { EditStatus } from '../composables/useExitProtection'
-import type { Project } from '../composables/sftpConnection'
+import type { Project, SftpConnection } from '../composables/sftpConnection'
 import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
 import DirectoryPane from './DirectoryPane.vue'
@@ -27,6 +27,7 @@ const emit = defineEmits<{
   edits: [status: EditStatus]
   transfers: [count: number]
   project: [project: Project]
+  openEditor: [host: Host, file: { path: string; name: string }, connection: SftpConnection]
   openTerminal: [host: Host, path: string]
 }>()
 const transfers = useTransfers(Sessions, () => props.active && !props.project)
@@ -118,6 +119,7 @@ onBeforeUnmount(() => observer.disconnect())
         :project-width="project?.root ? width : 0"
         @edits="$emit('edits', $event)"
         @project="$emit('project', $event)"
+        @open-editor="(file, conn) => host && emit('openEditor', host, file, conn)"
         @open-terminal="(h, p) => emit('openTerminal', h, p)"
         @change="$emit('choose', null)"
       />

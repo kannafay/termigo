@@ -301,6 +301,8 @@ const preferenceStorageKeys = [
   'serverMonitorBar',
   'terminalSftpDock',
   'terminalSftpFollow',
+  'editorWordWrap',
+  'editorMinimap',
   'shortcuts',
   'autoUpdate',
   'downloadUpdates',

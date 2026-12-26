@@ -16,7 +16,7 @@ import {
 } from 'lucide-vue-next'
 import type { Host } from '../desktop'
 import type { EditStatus } from '../composables/useExitProtection'
-import type { Project } from '../composables/sftpConnection'
+import type { Project, SftpConnection } from '../composables/sftpConnection'
 import { formatTarget } from '../composables/useHosts'
 import { splitActions } from '../composables/useTabActions'
 import { useBroadcastContext } from '../composables/useBroadcast'
@@ -68,6 +68,7 @@ const emit = defineEmits<{
   openSftp: [host: Host, path: string]
   openProject: [host: Host]
   openProjectDirect: [host: Host, project: Project]
+  openEditor: [host: Host, file: { path: string; name: string }, connection: SftpConnection]
   edits: [status: EditStatus]
   transfers: [count: number]
   hostsUpdated: [hosts: Host[]]
@@ -456,6 +457,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
         @toggle-follow="toggleSftpFollow"
         @popout="(path) => emit('openSftp', host!, path)"
         @open-project="(project) => emit('openProjectDirect', host!, project)"
+        @open-editor="(file, conn) => emit('openEditor', host!, file, conn)"
         @sync-to-terminal="syncTerminalToPath"
         @edits="emit('edits', $event)"
         @transfers="emit('transfers', $event)"
