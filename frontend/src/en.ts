@@ -1332,4 +1332,11 @@ export const english = {
   '片段': 'Snippets',
   '监控': 'Monitor',
   '调整文件栏大小': 'Resize files drawer',
+  '查看资源详情': 'View resource details',
+  '服务器资源': 'Server resources',
+  '运行 {0}': 'Uptime {0}',
+  '内存': 'Memory',
+  '根分区 /': 'Root /',
+  '网络': 'Network',
+  '平均负载': 'Load average',
 } as const
