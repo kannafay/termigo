@@ -209,7 +209,7 @@ const followTitle = computed(() =>
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   overflow: hidden;
 }
-.drawer-body :deep(.directory) {
+.drawer-body :deep(section.directory) {
   padding-top: 6px;
 }
 </style>
