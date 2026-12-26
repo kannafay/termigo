@@ -40,7 +40,9 @@ watch(
     @close="$emit('close')"
   >
     <div class="actions">
-      <AppCheckbox v-if="dontAskLabel" v-model="dontAsk" class="dont-ask">{{ dontAskLabel }}</AppCheckbox>
+      <span v-if="dontAskLabel" class="dont-ask">
+        <AppCheckbox v-model="dontAsk">{{ dontAskLabel }}</AppCheckbox>
+      </span>
       <button class="button" data-autofocus :disabled="busy" @click="$emit('close')">{{ t('取消') }}</button>
       <button
         class="button"
@@ -57,8 +59,12 @@ watch(
 <style scoped>
 .dont-ask {
   margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+}
+.dont-ask :deep(.checkbox) {
   justify-content: flex-start;
-  padding-inline: 2px 4px;
+  padding-inline: 0 4px;
 }
 .button[data-autofocus]:focus {
   outline: 2px solid var(--accent);
