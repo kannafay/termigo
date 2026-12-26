@@ -154,11 +154,16 @@ defineExpose({
   border-radius: var(--control-radius);
   overflow: hidden;
 }
+.code-editor:not(.flush) {
+  z-index: 0;
+  isolation: isolate;
+}
 .code-editor.flush {
   border: 0;
   border-radius: 0;
+  overflow: visible;
 }
-.code-editor:has(:deep(.suggest-widget.visible)) {
+.code-editor:has(:deep(.suggest-widget.visible, .context-view, .monaco-hover, .monaco-menu-container)) {
   overflow: visible;
 }
 .code-editor:not(.flush):focus-within {
@@ -204,13 +209,23 @@ defineExpose({
   clip-path: polygon(0 33%, 42% 33%, 42% 0, 100% 50%, 42% 100%, 42% 67%, 0 67%);
 }
 .surface :deep(.monaco-editor .monaco-hover),
-.surface :deep(.monaco-editor .suggest-widget) {
+.surface :deep(.monaco-editor .suggest-widget),
+.surface :deep(.context-view .monaco-hover) {
   border-radius: var(--control-radius);
   box-shadow: var(--menu-shadow);
 }
+.surface :deep(.context-view:has(.workbench-hover-container)) {
+  width: max-content !important;
+}
+.surface :deep(.monaco-hover.workbench-hover.with-pointer) {
+  white-space: nowrap;
+}
 .surface :deep(.monaco-editor .find-widget) {
-  border-radius: 0 0 var(--control-radius) var(--control-radius);
+  border-radius: var(--control-radius);
   box-shadow: var(--menu-shadow);
+}
+.surface :deep(.monaco-editor .find-widget .button:not(.toggle):not(.wide)) {
+  box-sizing: content-box;
 }
 .surface :deep(.monaco-editor .find-widget .matchesCount) {
   margin-inline: 6px;

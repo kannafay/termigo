@@ -199,7 +199,12 @@ function applyTheme(theme: Theme) {
       'editorIndentGuide.background1': light ? '#18181b12' : '#ffffff12',
       'editorIndentGuide.activeBackground1': token('accent') + '66',
       'editorWidget.background': token('panel'),
+      'editorWidget.foreground': token('ink'),
       'editorWidget.border': token('input-border'),
+      'widget.border': token('border'),
+      'editorHoverWidget.background': token('panel'),
+      'editorHoverWidget.border': token('border'),
+      'editorHoverWidget.foreground': token('ink'),
       'editorSuggestWidget.background': token('panel'),
       'editorSuggestWidget.border': token('input-border'),
       'editorSuggestWidget.foreground': token('ink'),
@@ -219,6 +224,15 @@ function applyTheme(theme: Theme) {
       'quickInputList.focusForeground': token('ink'),
       'minimap.background': token('input'),
       'input.background': token('input'),
+      'input.foreground': token('ink'),
+      'input.border': token('input-border'),
+      'input.placeholderForeground': token('placeholder'),
+      'inputOption.activeBackground': token('accent-soft'),
+      'inputOption.activeBorder': token('accent'),
+      'inputOption.activeForeground': token('accent'),
+      'inputOption.hoverBackground': token('hover'),
+      'toolbar.hoverBackground': token('hover'),
+      'icon.foreground': token('label'),
       focusBorder: token('accent'),
       'editor.findMatchBackground': token('accent') + '60',
       'editor.findMatchHighlightBackground': token('accent-soft'),
@@ -267,7 +281,7 @@ export function createEditor(
     links: false,
     dragAndDrop: false,
     dropIntoEditor: { enabled: false },
-    find: { addExtraSpaceOnTop: false },
+    find: { addExtraSpaceOnTop: true },
     renderLineHighlight: 'all',
     renderWhitespace: 'selection',
     matchBrackets: 'always',
@@ -337,11 +351,15 @@ export function createEditor(
     },
     openFind() {
       view.focus()
-      void view.getAction('actions.find')?.run()
+      const action = view.getAction('actions.find')
+      if (action) void action.run()
+      else view.trigger('toolbar', 'actions.find', null)
     },
     openReplace() {
       view.focus()
-      void view.getAction('editor.action.startFindReplaceAction')?.run()
+      const action = view.getAction('editor.action.startFindReplaceAction')
+      if (action) void action.run()
+      else view.trigger('toolbar', 'editor.action.startFindReplaceAction', null)
     },
   }
 }

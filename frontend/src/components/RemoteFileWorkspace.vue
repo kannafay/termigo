@@ -234,7 +234,7 @@ defineExpose({ focus })
             <button
               type="button"
               class="bar-icon"
-              :disabled="!!source.readOnly"
+              :disabled="!!source.readOnly || loading || saving"
               :aria-label="t('替换')"
               @click="editorRef?.openReplace()"
             >
@@ -267,7 +267,12 @@ defineExpose({ focus })
           </AppTooltip>
           <span class="bar-sep" aria-hidden="true" />
         </template>
-        <EditorTools :file="remoteFile" @reload="focus(); request(remoteFile, 'reload')" />
+        <EditorTools
+          :file="remoteFile"
+          tooltip-side="bottom"
+          compact
+          @reload="focus(); request(remoteFile, 'reload')"
+        />
         <button
           v-if="!connected && failure"
           type="button"
@@ -379,7 +384,7 @@ defineExpose({ focus })
     <ConfirmDialog
       :open="!!confirm"
       :title="t('放弃未保存的修改？')"
-      :description="t('将用远程版本替换当前草稿。')"
+      :description="isLocal ? t('将用磁盘中的最新版本替换当前草稿。') : t('将用远程版本替换当前草稿。')"
       :confirm-label="t('放弃并重新加载')"
       @close="confirm = undefined"
       @confirm="discard"
@@ -391,6 +396,8 @@ defineExpose({ focus })
 .remote-file-workspace {
   position: absolute;
   inset: 0;
+  z-index: 0;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   background: var(--input);

@@ -60,7 +60,7 @@ watch(
         <AppTooltip :text="path"
           ><bdi class="truncate">{{ path }}</bdi></AppTooltip
         >
-        <EditorTools :file="file" @reload="focus(); request(file, 'reload')" />
+        <EditorTools :file="file" tooltip-side="bottom" @reload="focus(); request(file, 'reload')" />
       </div>
       <CodeEditor
         v-if="source && target"

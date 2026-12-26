@@ -54,8 +54,13 @@ export function useEditorActions<T extends RemoteText>(close: (file: T, discard?
 export function useEditorCopy(file: MaybeRefOrGetter<RemoteText>, write: (text: string) => Promise<unknown>) {
   const copied = shallowRef(false)
   let attempt = 0
+  let resetTimer: ReturnType<typeof setTimeout> | undefined
   function reset() {
     attempt++
+    if (resetTimer !== undefined) {
+      clearTimeout(resetTimer)
+      resetTimer = undefined
+    }
     copied.value = false
   }
   watch([() => toValue(file), () => toValue(file).draft.value, () => toValue(file).source.value], reset, {
@@ -68,7 +73,14 @@ export function useEditorCopy(file: MaybeRefOrGetter<RemoteText>, write: (text: 
     const id = ++attempt
     try {
       await write(target.draft.value)
-      if (id === attempt) copied.value = true
+      if (id === attempt) {
+        copied.value = true
+        if (resetTimer !== undefined) clearTimeout(resetTimer)
+        resetTimer = setTimeout(() => {
+          resetTimer = undefined
+          if (id === attempt) copied.value = false
+        }, 1800)
+      }
     } catch (error) {
       if (id === attempt) {
         copied.value = false

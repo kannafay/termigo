@@ -428,6 +428,7 @@ export const english = {
   '关闭': 'Close',
   '放弃未保存的修改？': 'Discard unsaved changes?',
   '将用远程版本替换当前草稿。': 'The remote version will replace your draft.',
+  '将用磁盘中的最新版本替换当前草稿。': 'The latest version on disk will replace your draft.',
   '关闭后将丢失对「{0}」的修改。': 'Closing will discard changes to “{0}”.',
   '跳板机密码': 'Jump host password',
   '代理密码': 'Proxy password',

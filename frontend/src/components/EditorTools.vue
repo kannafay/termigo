@@ -6,9 +6,16 @@ import { useEditorCopy } from '../composables/useEditorActions'
 import type { RemoteText } from '../composables/useRemoteText'
 import AppTooltip from './ui/AppTooltip.vue'
 
-const { file } = defineProps<{ file: RemoteText }>()
+const props = withDefaults(
+  defineProps<{
+    file: RemoteText
+    tooltipSide?: 'top' | 'bottom'
+    compact?: boolean
+  }>(),
+  { tooltipSide: 'top', compact: false },
+)
 defineEmits<{ reload: [] }>()
-const { copied, copy } = useEditorCopy(() => file, Clipboard.SetText)
+const { copied, copy } = useEditorCopy(() => props.file, Clipboard.SetText)
 </script>
 
 <template>
@@ -20,19 +27,37 @@ const { copied, copy } = useEditorCopy(() => file, Clipboard.SetText)
   >
     {{ t('恢复草稿') }}
   </button>
-  <AppTooltip v-if="file.source.value" :text="copied ? t('已复制') : t('复制全文')" side="top">
-    <button class="icon-btn" :aria-label="t('复制全文')" @click="copy">
-      <component :is="copied ? Check : Copy" :size="15" />
+  <AppTooltip v-if="file.source.value" :text="copied ? t('已复制') : t('复制全文')" :side="tooltipSide">
+    <button
+      type="button"
+      class="icon-btn"
+      :class="{ compact, copied }"
+      :aria-label="t('复制全文')"
+      @click="copy"
+    >
+      <component :is="copied ? Check : Copy" :size="compact ? 14 : 15" aria-hidden="true" />
     </button>
   </AppTooltip>
-  <AppTooltip :text="t('重新加载')" side="top">
+  <AppTooltip :text="t('重新加载')" :side="tooltipSide">
     <button
+      type="button"
       class="icon-btn"
+      :class="{ compact }"
       :aria-label="t('重新加载')"
       :disabled="file.loading.value || file.saving.value || !file.connected.value"
       @click="$emit('reload')"
     >
-      <RefreshCw :size="15" />
+      <RefreshCw :size="compact ? 14 : 15" :class="{ 'loading-spin': file.loading.value }" aria-hidden="true" />
     </button>
   </AppTooltip>
 </template>
+
+<style scoped>
+.compact {
+  width: 26px;
+  height: 26px;
+}
+.copied {
+  color: var(--accent);
+}
+</style>
