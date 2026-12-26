@@ -67,7 +67,7 @@ export function splitActions(layout: PaneLayout, key = layout.current, select?: 
       disabled: !layout.canSplit('y', key),
       run: () => split('y'),
     },
-    ...(layout.geometry.panes.length > 1
+    ...(layout.terminalCount > 1
       ? [{ label: t('关闭当前分屏'), icon: X, run: () => layout.close(key) }]
       : []),
   ]
@@ -99,7 +99,7 @@ export function useTabActions(
     const title = tab.kind === 'project' ? t('关闭项目') : tab.kind === 'editor' ? t('关闭文件') : t('关闭会话')
     let baseDescription = t('关闭「{0}」？', tab.title)
     if (tab.kind === 'terminal') {
-      const paneCount = tab.layout.geometry.panes.length
+      const paneCount = tab.layout.terminalCount
       baseDescription =
         paneCount > 1
           ? t('关闭「{0}」？将断开当前 {1} 个分屏会话。', tab.title, paneCount)
@@ -134,7 +134,7 @@ export function useTabActions(
       if (!keys.length) return
       const total = current.reduce(
         (n, tab) =>
-          n + (keys.includes(tab.key) ? (tab.kind === 'terminal' ? tab.layout.geometry.panes.length : 1) : 0),
+          n + (keys.includes(tab.key) ? (tab.kind === 'terminal' ? tab.layout.terminalCount : 1) : 0),
         0,
       )
       const descriptions = {

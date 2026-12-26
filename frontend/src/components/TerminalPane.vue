@@ -68,6 +68,7 @@ const props = defineProps<{
   paneKey: number
   paneIndex?: number
   paneCount: number
+  showHeader?: boolean
   title: string
   host: Host | null
   shell?: string
@@ -736,7 +737,7 @@ function cancelPaneDrag() {
 }
 
 function startPaneDrag(event: PointerEvent) {
-  if (!event.isPrimary || event.button !== 0 || paneDrag || props.paneCount <= 1) return
+  if (!event.isPrimary || event.button !== 0 || paneDrag || !props.showHeader) return
   if ((event.target as Element | null)?.closest('.pane-head-actions')) return
   event.preventDefault()
   const handle = event.currentTarget as HTMLElement
@@ -800,7 +801,7 @@ onUnmounted(() => terminal?.dispose())
     @mousedown.left.self.prevent="focusActivePane"
   >
     <div
-      v-if="paneCount > 1"
+      v-if="showHeader"
       class="pane-head"
       :class="{ focused, dragging }"
       @pointerdown="startPaneDrag"
@@ -812,10 +813,12 @@ onUnmounted(() => terminal?.dispose())
       <div class="pane-head-title">
         <GripVertical :size="12" class="pane-grip" aria-hidden="true" />
         <span class="pane-dot" :data-connected="id && !ended ? '' : undefined" aria-hidden="true" />
-        <span class="pane-name truncate">{{ t('分屏 {0}', paneIndex ?? paneKey + 1) }}</span>
+        <span class="pane-name truncate">
+          {{ paneCount > 1 ? t('分屏 {0}', paneIndex ?? paneKey + 1) : t('终端') }}
+        </span>
         <span v-if="currentCwd" class="pane-cwd truncate">{{ currentCwd }}</span>
       </div>
-      <div class="pane-head-actions">
+      <div v-if="paneCount > 1" class="pane-head-actions">
         <button
           type="button"
           class="pane-close-btn"
@@ -912,7 +915,7 @@ onUnmounted(() => terminal?.dispose())
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 26px;
+  height: 28px;
   padding: 0 6px 0 8px;
   background: color-mix(in srgb, var(--panel) 55%, var(--canvas));
   border-bottom: 1px solid var(--group-divider);

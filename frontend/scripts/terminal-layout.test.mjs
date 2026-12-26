@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createPaneLayout, resolvePaneDropTarget } from '../src/terminal/layout.ts'
+import { createPaneLayout, FILES_PANE_KEY, resolvePaneDropTarget } from '../src/terminal/layout.ts'
 
 function workspace(width = 801, height = 601) {
   const layout = createPaneLayout()
@@ -117,4 +117,48 @@ test('resolvePaneDropTarget resolves center swap, 4 directional edges, and ignor
   assert.equal(resolvePaneDropTarget({ x: 760, y: 300 }, panes, 0)?.position, 'right')
   assert.equal(resolvePaneDropTarget({ x: 600, y: 60 }, panes, 0)?.position, 'top')
   assert.equal(resolvePaneDropTarget({ x: 600, y: 540 }, panes, 0)?.position, 'bottom')
+})
+
+test('files pane is a first-class peer in the split tree with top/bottom/left/right/swap and outer edge docking', () => {
+  const layout = workspace(1001, 601)
+  layout.split('y')
+  assert.equal(layout.terminalCount, 2)
+
+  // Attach files pane on top (full width above both terminals).
+  layout.attachPane(FILES_PANE_KEY, 'top')
+  assert.equal(layout.terminalCount, 2)
+  assert.equal(layout.geometry.panes.length, 3)
+  assert.equal(layout.current, 1)
+  const filesRect = layout.geometry.panes.find((p) => p.key === FILES_PANE_KEY)
+  assert.equal(filesRect.x, 0)
+  assert.equal(filesRect.y, 0)
+  assert.equal(filesRect.width, 1001)
+
+  // Snapshot excludes the files pane so presets stay terminal-only.
+  assert.deepEqual(layout.snapshot(), { axis: 'y', ratio: 0.5, first: 0, second: 1 })
+
+  // Outer top/left/right/bottom perimeter hits resolve to full-span docking when 3+ panes exist.
+  const outerTop = resolvePaneDropTarget({ x: 500, y: 10 }, layout.geometry.panes, 1, layout.bounds)
+  assert.equal(outerTop?.targetKey, null)
+  assert.equal(outerTop?.position, 'top')
+
+  // Drag terminal pane 1 to swap directly with files pane!
+  layout.movePane(1, FILES_PANE_KEY, 'swap')
+  const swappedTerm = layout.geometry.panes.find((p) => p.key === 1)
+  assert.equal(swappedTerm.y, 0)
+  assert.equal(swappedTerm.width, 1001)
+  assert.equal(layout.current, 1)
+
+  // Drag files pane to outer left edge -> full-height left panel.
+  layout.movePane(FILES_PANE_KEY, null, 'left')
+  const leftFiles = layout.geometry.panes.find((p) => p.key === FILES_PANE_KEY)
+  assert.equal(leftFiles.x, 0)
+  assert.equal(leftFiles.y, 0)
+  assert.equal(leftFiles.height, 601)
+
+  // Detach files pane restores terminals cleanly without altering current terminal.
+  layout.detachPane(FILES_PANE_KEY)
+  assert.equal(layout.hasPane(FILES_PANE_KEY), false)
+  assert.equal(layout.terminalCount, 2)
+  assert.equal(layout.current, 1)
 })

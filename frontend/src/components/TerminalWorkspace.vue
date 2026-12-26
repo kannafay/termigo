@@ -26,18 +26,12 @@ import type { Project, SftpConnection } from '../composables/sftpConnection'
 import { formatTarget } from '../composables/useHosts'
 import { confirmCloseTab, splitActions } from '../composables/useTabActions'
 import { useBroadcastContext } from '../composables/useBroadcast'
+import { nextSftpDock, parseSftpDock, sftpDockStorageKey, type SftpDock } from '../terminal/dock'
 import {
-  nextSftpDock,
-  parseSftpDock,
-  resolveDockDropZone,
-  sftpDockStorageKey,
-  type SftpDock,
-} from '../terminal/dock'
-import {
+  FILES_PANE_KEY,
   resolvePaneDropTarget,
-  type PaneDropPosition,
+  type PaneDropTarget,
   type PaneLayout,
-  type Rect,
 } from '../terminal/layout'
 import { serverMonitorEnabled, setServerMonitor, toggleServerMonitor } from '../terminal/monitor'
 import { localShellName } from '../terminal/shells'
@@ -92,20 +86,36 @@ const emit = defineEmits<{
 }>()
 
 const broadcast = useBroadcastContext()
-const bodyEl = useTemplateRef('bodyEl')
 const area = useTemplateRef('area')
 const panes = useTemplateRef('panes')
 const paneStates = reactive<Record<number, PaneState>>({})
 
 const sftpMounted = shallowRef(false)
-const sftpOpen = shallowRef(false)
 const sftpDock = shallowRef<SftpDock>(readDock())
 const sftpFollow = shallowRef(readFollow())
-const bodyWidth = shallowRef(0)
-const bodyHeight = shallowRef(0)
-const drawerWidthPref = shallowRef(360)
-const drawerHeightPref = shallowRef(260)
-const drawerPreview = shallowRef<number>()
+
+const filesPane = computed(() =>
+  props.layout.bounds.width ? props.layout.geometry.panes.find((p) => p.key === FILES_PANE_KEY) : undefined,
+)
+const sftpOpen = computed(() => props.layout.hasPane(FILES_PANE_KEY))
+const totalPaneCount = computed(() => props.layout.geometry.panes.length)
+const terminalCount = computed(() => props.layout.terminalCount)
+const hasSplits = computed(() => terminalCount.value > 1)
+
+// Keep DOM order stable by pane key so rearranging splits never remounts live terminals.
+const renderedTerminalPanes = computed(() =>
+  props.layout.bounds.width
+    ? props.layout.geometry.panes.filter((p) => p.key >= 0).sort((a, b) => a.key - b.key)
+    : [],
+)
+const paneDisplayIndex = computed(() => {
+  const map = new Map<number, number>()
+  let idx = 1
+  for (const pane of props.layout.geometry.panes) {
+    if (pane.key >= 0) map.set(pane.key, idx++)
+  }
+  return map
+})
 
 const focusedState = computed<PaneState>(
   () => paneStates[props.layout.current] ?? { sessionId: '', connected: false, canMonitor: false, cwd: '', wslDistro: '' },
@@ -114,6 +124,7 @@ const monitorSession = computed(() => {
   // Prefer a stable connected pane so switching focus between split panes of the
   // same host never resets or re-polls the shared monitor bar.
   for (const pane of props.layout.geometry.panes) {
+    if (pane.key < 0) continue
     const state = paneStates[pane.key]
     if (state?.canMonitor && state.sessionId) return state
   }
@@ -124,19 +135,9 @@ const drawerWslDistro = computed(() => focusedState.value.wslDistro || monitorSe
 const drawerTitleLabel = computed(() =>
   props.host ? t('远程文件') : drawerWslDistro.value ? t('WSL 文件') : t('本地文件'),
 )
-const hasSplits = computed(() => props.layout.geometry.panes.length > 1)
-// Keep DOM order stable by pane key so rearranging splits never remounts live terminals.
-const renderedPanes = computed(() =>
-  props.layout.bounds.width ? [...props.layout.geometry.panes].sort((a, b) => a.key - b.key) : [],
-)
-const paneDisplayIndex = computed(() => {
-  const map = new Map<number, number>()
-  props.layout.geometry.panes.forEach((pane, idx) => map.set(pane.key, idx + 1))
-  return map
-})
 
 const draggingPaneKey = shallowRef<number | null>(null)
-const paneDropTarget = shallowRef<{ targetKey: number; position: PaneDropPosition; preview: Rect } | null>(null)
+const paneDropTarget = shallowRef<PaneDropTarget | null>(null)
 const paneGhostPoint = shallowRef<{ x: number; y: number } | null>(null)
 
 function resolvePaneDrag(sourceKey: number, point: { x: number; y: number }) {
@@ -146,6 +147,7 @@ function resolvePaneDrag(sourceKey: number, point: { x: number; y: number }) {
     { x: point.x - rect.left, y: point.y - rect.top },
     props.layout.geometry.panes,
     sourceKey,
+    props.layout.bounds,
   )
 }
 
@@ -161,12 +163,25 @@ function onPaneDragMove(paneKey: number, point: { x: number; y: number }) {
   paneDropTarget.value = resolvePaneDrag(paneKey, point)
 }
 
+function saveDockPref(next: SftpDock) {
+  sftpDock.value = next
+  try {
+    localStorage.setItem(sftpDockStorageKey, next)
+  } catch {
+    // Ignore storage write errors.
+  }
+}
+
 function onPaneDragEnd(paneKey: number, point: { x: number; y: number }) {
   const target = resolvePaneDrag(paneKey, point) ?? paneDropTarget.value
   draggingPaneKey.value = null
   paneDropTarget.value = null
   paneGhostPoint.value = null
-  if (target) props.layout.movePane(paneKey, target.targetKey, target.position)
+  if (!target) return
+  props.layout.movePane(paneKey, target.targetKey, target.position)
+  if (paneKey === FILES_PANE_KEY && target.position !== 'swap') {
+    saveDockPref(target.position)
+  }
 }
 
 function onPaneDragCancel() {
@@ -176,24 +191,37 @@ function onPaneDragCancel() {
 }
 
 const paneDropLabel = computed(() => {
-  const pos = paneDropTarget.value?.position
-  if (!pos) return ''
-  if (pos === 'swap') return t('交换位置')
-  if (pos === 'left') return t('移到左侧')
-  if (pos === 'right') return t('移到右侧')
-  if (pos === 'top') return t('移到上方')
+  const target = paneDropTarget.value
+  if (!target) return ''
+  if (target.position === 'swap') return t('交换位置')
+  if (target.targetKey === null) {
+    if (target.position === 'left') return t('停靠到左侧')
+    if (target.position === 'right') return t('停靠到右侧')
+    if (target.position === 'top') return t('停靠到顶部')
+    return t('停靠到底部')
+  }
+  if (target.position === 'left') return t('移到左侧')
+  if (target.position === 'right') return t('移到右侧')
+  if (target.position === 'top') return t('移到上方')
   return t('移到下方')
 })
 
+const paneGhostLabel = computed(() => {
+  const key = draggingPaneKey.value
+  if (key === null) return ''
+  if (key === FILES_PANE_KEY) return drawerTitleLabel.value
+  return terminalCount.value > 1 ? t('分屏 {0}', paneDisplayIndex.value.get(key) ?? key + 1) : t('终端')
+})
+
 watch(
-  [() => props.active, hasSplits],
-  ([active, splits]) => {
-    if (!active || !splits) onPaneDragCancel()
+  [() => props.active, totalPaneCount],
+  ([active, count]) => {
+    if (!active || count <= 1) onPaneDragCancel()
   },
 )
 
 watch(
-  () => props.layout.geometry.panes.map((p) => p.key),
+  () => props.layout.geometry.panes.filter((p) => p.key >= 0).map((p) => p.key),
   (keys) => {
     const alive = new Set(keys)
     for (const key of Object.keys(paneStates)) {
@@ -201,6 +229,7 @@ watch(
     }
   },
 )
+
 const contextLabel = computed(() =>
   props.host ? formatTarget(props.host, false) : localShellName(props.shell),
 )
@@ -210,111 +239,6 @@ const broadcastLabel = computed(() =>
     ? t('广播中 · 当前页签 {0} 屏', broadcast.activeCount.value)
     : t('广播中 · {0} 个会话', broadcast.activeCount.value),
 )
-
-const minDrawerWidth = 240
-const maxDrawerWidth = computed(() => Math.max(minDrawerWidth, Math.floor(bodyWidth.value - 260)))
-const drawerWidth = computed(() =>
-  Math.min(maxDrawerWidth.value, Math.max(minDrawerWidth, drawerPreview.value ?? drawerWidthPref.value)),
-)
-
-const minDrawerHeight = 160
-const maxDrawerHeight = computed(() => Math.max(minDrawerHeight, Math.floor(bodyHeight.value - 180)))
-const drawerHeight = computed(() =>
-  Math.min(maxDrawerHeight.value, Math.max(minDrawerHeight, drawerPreview.value ?? drawerHeightPref.value)),
-)
-
-const drawerStyle = computed(() =>
-  sftpDock.value === 'bottom'
-    ? { width: '100%', height: `${drawerHeight.value}px` }
-    : { width: `${drawerWidth.value}px`, height: '100%' },
-)
-
-const drawerResizeStyle = computed(() => {
-  if (sftpDock.value === 'bottom') {
-    return { bottom: drawerHeight.value - 4 + 'px', left: '0', width: '100%', height: '8px' }
-  }
-  if (sftpDock.value === 'left') {
-    return { left: drawerWidth.value - 4 + 'px', top: '0', width: '8px', height: '100%' }
-  }
-  return { right: drawerWidth.value - 4 + 'px', top: '0', width: '8px', height: '100%' }
-})
-
-const dockDragging = shallowRef(false)
-const dockDropTarget = shallowRef<SftpDock | null>(null)
-const dockGhostPoint = shallowRef<{ x: number; y: number } | null>(null)
-
-function resolveDragTarget(point: { x: number; y: number }): SftpDock | null {
-  const rect = bodyEl.value?.getBoundingClientRect()
-  if (!rect) return null
-  return resolveDockDropZone(point, rect)
-}
-
-function setSftpDock(next: SftpDock) {
-  sftpDock.value = next
-  drawerPreview.value = undefined
-  try {
-    localStorage.setItem(sftpDockStorageKey, sftpDock.value)
-  } catch {
-    // Ignore storage write errors.
-  }
-}
-
-function onDockDragStart(point: { x: number; y: number }) {
-  dockDragging.value = true
-  dockGhostPoint.value = point
-  dockDropTarget.value = resolveDragTarget(point)
-}
-
-function onDockDragMove(point: { x: number; y: number }) {
-  if (!dockDragging.value) return
-  dockGhostPoint.value = point
-  dockDropTarget.value = resolveDragTarget(point)
-}
-
-function onDockDragEnd(point: { x: number; y: number }) {
-  const target = resolveDragTarget(point) ?? dockDropTarget.value
-  dockDragging.value = false
-  dockDropTarget.value = null
-  dockGhostPoint.value = null
-  if (target && target !== sftpDock.value) setSftpDock(target)
-}
-
-function onDockDragCancel() {
-  dockDragging.value = false
-  dockDropTarget.value = null
-  dockGhostPoint.value = null
-}
-
-watch([() => props.active, sftpOpen], ([active, open]) => {
-  if (!active || !open) onDockDragCancel()
-})
-
-const dockPreviewStyle = computed(() => {
-  const target = dockDropTarget.value
-  if (!target) return {}
-  if (target === 'bottom') {
-    return {
-      left: '6px',
-      right: '6px',
-      bottom: '6px',
-      height: `${Math.max(140, drawerHeight.value - 12)}px`,
-    }
-  }
-  const sideWidth = `${Math.max(200, drawerWidth.value - 12)}px`
-  if (target === 'left') {
-    return { top: '6px', bottom: '6px', left: '6px', width: sideWidth }
-  }
-  return { top: '6px', bottom: '6px', right: '6px', width: sideWidth }
-})
-
-const dockPreviewLabel = computed(() => {
-  const target = dockDropTarget.value
-  if (!target) return ''
-  if (target === sftpDock.value) return t('当前位置')
-  if (target === 'left') return t('停靠到左侧')
-  if (target === 'bottom') return t('停靠到底部')
-  return t('停靠到右侧')
-})
 
 const canSplitX = computed(() => props.layout.canSplit('x', props.layout.current))
 const canSplitY = computed(() => props.layout.canSplit('y', props.layout.current))
@@ -328,21 +252,23 @@ function updatePaneState(paneKey: number, state: PaneState) {
 }
 
 function toggleSftpDrawer() {
-  if (!sftpMounted.value) {
-    sftpMounted.value = true
-    sftpOpen.value = true
-  } else {
-    sftpOpen.value = !sftpOpen.value
+  if (sftpOpen.value) {
+    props.layout.detachPane(FILES_PANE_KEY)
+    return
   }
+  sftpMounted.value = true
+  props.layout.attachPane(FILES_PANE_KEY, sftpDock.value)
 }
 
 function openSftpAtCwd() {
   sftpMounted.value = true
-  sftpOpen.value = true
+  if (!sftpOpen.value) props.layout.attachPane(FILES_PANE_KEY, sftpDock.value)
 }
 
 function toggleSftpDock() {
-  setSftpDock(nextSftpDock(sftpDock.value))
+  const next = nextSftpDock(sftpDock.value)
+  saveDockPref(next)
+  if (sftpOpen.value) props.layout.attachPane(FILES_PANE_KEY, next)
 }
 
 function toggleSftpFollow() {
@@ -351,15 +277,6 @@ function toggleSftpFollow() {
     localStorage.setItem(followStorageKey, String(sftpFollow.value))
   } catch {
     // Ignore storage write errors.
-  }
-}
-
-function changeDrawerSize(size?: number) {
-  drawerPreview.value = undefined
-  if (sftpDock.value === 'bottom') {
-    drawerHeightPref.value = size ?? 260
-  } else {
-    drawerWidthPref.value = size ?? 360
   }
 }
 
@@ -377,23 +294,12 @@ function measureArea() {
     props.layout.bounds = { x: 0, y: 0, width: el.clientWidth, height: el.clientHeight }
 }
 
-function measureBody() {
-  const el = bodyEl.value
-  if (!el) return
-  bodyWidth.value = el.clientWidth
-  bodyHeight.value = el.clientHeight
-}
-
 const areaObserver = new ResizeObserver(measureArea)
-const bodyObserver = new ResizeObserver(measureBody)
 onMounted(() => {
-  measureBody()
   measureArea()
-  if (bodyEl.value) bodyObserver.observe(bodyEl.value)
   if (area.value) areaObserver.observe(area.value)
 })
 onBeforeUnmount(() => {
-  bodyObserver.disconnect()
   areaObserver.disconnect()
 })
 
@@ -404,13 +310,17 @@ function position(box: { x: number; y: number; width: number; height: number }) 
 const pendingClosePane = shallowRef<number | null>(null)
 
 function close(key: number, force = false) {
-  if (!force && confirmCloseTab.value && props.layout.geometry.panes.length > 1 && paneStates[key]?.connected) {
+  if (key === FILES_PANE_KEY) {
+    props.layout.detachPane(FILES_PANE_KEY)
+    return
+  }
+  if (!force && confirmCloseTab.value && terminalCount.value > 1 && paneStates[key]?.connected) {
     pendingClosePane.value = key
     return
   }
   pendingClosePane.value = null
   delete paneStates[key]
-  if (props.layout.geometry.panes.length === 1) emit('close')
+  if (terminalCount.value === 1) emit('close')
   else props.layout.close(key)
 }
 
@@ -552,18 +462,19 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
       </AppTooltip>
     </div>
 
-    <div ref="bodyEl" class="workspace-body" :data-dock="sftpDock">
+    <div class="workspace-body">
       <div class="terminal-column">
         <div ref="area" class="terminals">
           <TerminalPane
-            v-for="pane in renderedPanes"
+            v-for="pane in renderedTerminalPanes"
             :key="pane.key"
             ref="panes"
             :style="position(pane)"
             :tab-key="tabKey"
             :pane-key="pane.key"
             :pane-index="paneDisplayIndex.get(pane.key)"
-            :pane-count="layout.geometry.panes.length"
+            :pane-count="terminalCount"
+            :show-header="totalPaneCount > 1"
             :title="title"
             :host="host"
             :shell="shell"
@@ -574,7 +485,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             :skip-forwards="skipForwards || pane.key !== 0"
             :pane-actions="() => splitActions(layout, pane.key)"
             :auto-reconnect="autoReconnect"
-            :class="{ selected: layout.current === pane.key && layout.geometry.panes.length > 1 }"
+            :class="{ selected: layout.current === pane.key && hasSplits }"
             @pointerdown.capture="layout.current = pane.key"
             @focusin="layout.current = pane.key"
             @connected="emit('connected', $event)"
@@ -587,6 +498,33 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             @state="updatePaneState(pane.key, $event)"
             @close="close(pane.key)"
           />
+
+          <TerminalSftpDrawer
+            v-if="sftpMounted"
+            v-show="!!filesPane"
+            :style="filesPane ? position(filesPane) : undefined"
+            :host="host"
+            :wsl-distro="drawerWslDistro || undefined"
+            :active="active && !!filesPane"
+            :dock="sftpDock"
+            :dragging="draggingPaneKey === FILES_PANE_KEY"
+            :follow-cwd="sftpFollow"
+            :cwd="focusedState.cwd"
+            @toggle-dock="toggleSftpDock"
+            @toggle-follow="toggleSftpFollow"
+            @popout="(path) => host && emit('openSftp', host, path)"
+            @open-project="(project) => host && emit('openProjectDirect', host, project)"
+            @open-editor="(file, conn) => emit('openEditor', host, file, conn)"
+            @sync-to-terminal="syncTerminalToPath"
+            @dock-drag-start="onPaneDragStart(FILES_PANE_KEY, $event)"
+            @dock-drag-move="onPaneDragMove(FILES_PANE_KEY, $event)"
+            @dock-drag-end="onPaneDragEnd(FILES_PANE_KEY, $event)"
+            @dock-drag-cancel="onPaneDragCancel"
+            @edits="emit('edits', $event)"
+            @transfers="emit('transfers', $event)"
+            @close="close(FILES_PANE_KEY)"
+          />
+
           <ResizeHandle
             v-for="divider in layout.geometry.dividers"
             :key="'split-' + divider.split.key"
@@ -600,6 +538,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             @preview="layout.preview = $event === undefined ? undefined : { key: divider.split.key, size: $event }"
             @change="layout.resize(divider, $event)"
           />
+
           <div
             v-if="draggingPaneKey !== null && paneDropTarget"
             class="dock-preview"
@@ -615,6 +554,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
               {{ paneDropLabel }}
             </span>
           </div>
+
           <Teleport to="body">
             <div
               v-if="draggingPaneKey !== null && paneGhostPoint"
@@ -622,11 +562,13 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
               :style="{ left: paneGhostPoint.x + 14 + 'px', top: paneGhostPoint.y + 14 + 'px' }"
               aria-hidden="true"
             >
-              <SquareTerminal :size="13" aria-hidden="true" />
-              <span>{{ t('分屏 {0}', paneDisplayIndex.get(draggingPaneKey) ?? draggingPaneKey + 1) }}</span>
+              <FolderOpen v-if="draggingPaneKey === FILES_PANE_KEY" :size="13" aria-hidden="true" />
+              <SquareTerminal v-else :size="13" aria-hidden="true" />
+              <span>{{ paneGhostLabel }}</span>
             </div>
           </Teleport>
         </div>
+
         <ServerMonitorBar
           v-if="serverMonitorEnabled && monitorSessionId"
           class="shared-monitor"
@@ -637,75 +579,8 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
           @close="setServerMonitor(false)"
         />
       </div>
-
-      <ResizeHandle
-        v-if="sftpOpen"
-        class="drawer-resize"
-        :split="sftpDock === 'bottom' ? 'y' : 'x'"
-        :reverse="sftpDock !== 'left'"
-        :size="sftpDock === 'bottom' ? drawerHeight : drawerWidth"
-        :min="sftpDock === 'bottom' ? minDrawerHeight : minDrawerWidth"
-        :max="sftpDock === 'bottom' ? maxDrawerHeight : maxDrawerWidth"
-        :style="drawerResizeStyle"
-        :aria-label="t('调整文件栏大小')"
-        @preview="drawerPreview = $event"
-        @change="changeDrawerSize"
-      />
-
-      <TerminalSftpDrawer
-        v-if="sftpMounted"
-        v-show="sftpOpen"
-        class="drawer-slot"
-        :style="drawerStyle"
-        :host="host"
-        :wsl-distro="drawerWslDistro || undefined"
-        :active="active && sftpOpen"
-        :dock="sftpDock"
-        :dragging="dockDragging"
-        :follow-cwd="sftpFollow"
-        :cwd="focusedState.cwd"
-        @toggle-dock="toggleSftpDock"
-        @toggle-follow="toggleSftpFollow"
-        @popout="(path) => host && emit('openSftp', host, path)"
-        @open-project="(project) => host && emit('openProjectDirect', host, project)"
-        @open-editor="(file, conn) => emit('openEditor', host, file, conn)"
-        @sync-to-terminal="syncTerminalToPath"
-        @dock-drag-start="onDockDragStart"
-        @dock-drag-move="onDockDragMove"
-        @dock-drag-end="onDockDragEnd"
-        @dock-drag-cancel="onDockDragCancel"
-        @edits="emit('edits', $event)"
-        @transfers="emit('transfers', $event)"
-        @close="sftpOpen = false"
-      />
-
-      <div
-        v-if="dockDragging && dockDropTarget"
-        class="dock-preview"
-        :class="{ same: dockDropTarget === sftpDock }"
-        :style="dockPreviewStyle"
-        aria-hidden="true"
-      >
-        <span class="dock-preview-badge">
-          <PanelLeft v-if="dockDropTarget === 'left'" :size="14" aria-hidden="true" />
-          <PanelBottom v-else-if="dockDropTarget === 'bottom'" :size="14" aria-hidden="true" />
-          <PanelRight v-else :size="14" aria-hidden="true" />
-          {{ dockPreviewLabel }}
-        </span>
-      </div>
-
-      <Teleport to="body">
-        <div
-          v-if="dockDragging && dockGhostPoint"
-          class="dock-ghost popup-surface"
-          :style="{ left: dockGhostPoint.x + 14 + 'px', top: dockGhostPoint.y + 14 + 'px' }"
-          aria-hidden="true"
-        >
-          <FolderOpen :size="13" aria-hidden="true" />
-          <span>{{ drawerTitleLabel }}</span>
-        </div>
-      </Teleport>
     </div>
+
     <ConfirmDialog
       :open="pendingClosePane !== null"
       :title="t('关闭当前分屏')"
@@ -851,17 +726,23 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
   flex: 1;
   min-height: 0;
   display: flex;
-  flex-direction: row;
   overflow: hidden;
 }
-.workspace-body[data-dock='left'] {
-  flex-direction: row-reverse;
-}
-.workspace-body[data-dock='bottom'] {
+.terminal-column {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
   flex-direction: column;
+  container-type: inline-size;
+  overflow: hidden;
 }
-.drawer-resize {
-  z-index: 4;
+.terminals {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
 }
 .split-resize {
   z-index: 5;
@@ -876,11 +757,6 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   pointer-events: none;
 }
-.dock-preview.same {
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--muted) 70%, transparent);
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
-}
 .dock-preview-badge {
   display: inline-flex;
   align-items: center;
@@ -894,11 +770,8 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
   font-size: 12.5px;
   font-weight: 550;
 }
-.dock-preview:not(.same) .dock-preview-badge svg {
+.dock-preview-badge svg {
   color: var(--accent);
-}
-.dock-preview.same .dock-preview-badge {
-  color: var(--muted);
 }
 :global(.dock-ghost) {
   position: fixed;
@@ -918,27 +791,8 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
 :global(.dock-ghost svg) {
   color: var(--accent);
 }
-.terminal-column {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  container-type: inline-size;
-  overflow: hidden;
-}
-.terminals {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  overflow: clip;
-}
 .shared-monitor {
   margin-top: 0;
-}
-.drawer-slot {
-  flex: none;
 }
 .selected::before {
   content: '';

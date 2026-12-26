@@ -10,6 +10,7 @@ import {
   PanelBottom,
   PanelLeft,
   PanelRight,
+  PanelTop,
   X,
 } from 'lucide-vue-next'
 import type { EditStatus } from '../composables/useExitProtection'
@@ -93,7 +94,9 @@ const dockTitle = computed(() =>
     ? t('切换到底部布局')
     : nextDock.value === 'left'
       ? t('切换到左侧布局')
-      : t('切换到右侧布局'),
+      : nextDock.value === 'top'
+        ? t('切换到顶部布局')
+        : t('切换到右侧布局'),
 )
 const followTitle = computed(() =>
   props.followCwd ? t('跟随终端目录（已开启）') : t('跟随终端目录（已关闭）'),
@@ -205,6 +208,7 @@ onBeforeUnmount(cancelDrag)
           <button type="button" class="drawer-btn" :aria-label="dockTitle" @click="emit('toggleDock')">
             <PanelBottom v-if="nextDock === 'bottom'" :size="13" aria-hidden="true" />
             <PanelLeft v-else-if="nextDock === 'left'" :size="13" aria-hidden="true" />
+            <PanelTop v-else-if="nextDock === 'top'" :size="13" aria-hidden="true" />
             <PanelRight v-else :size="13" aria-hidden="true" />
           </button>
         </AppTooltip>
@@ -256,6 +260,7 @@ onBeforeUnmount(cancelDrag)
 
 <style scoped>
 .sftp-drawer {
+  position: absolute;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -265,7 +270,7 @@ onBeforeUnmount(cancelDrag)
   container-type: size;
 }
 .sftp-drawer.dragging {
-  opacity: 0.55;
+  opacity: 0.52;
 }
 .drawer-head {
   flex: none;
@@ -273,7 +278,7 @@ onBeforeUnmount(cancelDrag)
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 32px;
+  height: 28px;
   padding: 0 6px 0 8px;
   border-bottom: 1px solid var(--group-divider);
   background: color-mix(in srgb, var(--panel) 55%, var(--canvas));

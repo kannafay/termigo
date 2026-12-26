@@ -84,7 +84,7 @@ const hostSessions = computed(() =>
       kind: tab.kind,
       host: tab.host,
       title: tab.title,
-      panes: tab.kind === 'terminal' ? tab.layout.geometry.panes.length : 1,
+      panes: tab.kind === 'terminal' ? tab.layout.terminalCount : 1,
       projectRoot: tab.kind === 'project' ? tab.project.root : undefined,
     })),
     active.value,
