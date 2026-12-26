@@ -69,6 +69,9 @@ func attachWindowState(app *application.App, window *application.WebviewWindow, 
 	window.OnWindowEvent(events.Common.WindowMaximise, onGeometry)
 	window.OnWindowEvent(events.Common.WindowUnMaximise, onGeometry)
 	window.OnWindowEvent(events.Common.WindowRestore, onGeometry)
+	window.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
+		applyFramelessFrame(window)
+	})
 	window.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
 		t.flush()
 	})
@@ -98,6 +101,9 @@ func (t *windowStateTracker) applyInitial() {
 		t.window.Center()
 	}
 
+	// Apply DWM frame margins and Win11 rounded corners before showing so a
+	// non-activated launch never renders with square corners and no shadow.
+	applyFramelessFrame(t.window)
 	// Show first so Wails marks the window/WebView active, then apply maximised state
 	// on top of the saved normal restore bounds.
 	t.window.Show()

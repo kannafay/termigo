@@ -187,6 +187,7 @@ func showWindow(window *application.WebviewWindow) {
 	if window == nil {
 		return
 	}
+	applyFramelessFrame(window)
 	window.Show()
 	if window.IsMinimised() {
 		window.UnMinimise()
