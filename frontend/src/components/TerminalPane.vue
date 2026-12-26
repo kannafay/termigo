@@ -747,16 +747,6 @@ onUnmounted(() => terminal?.dispose())
           @mousedown.capture.left="startSelection"
         />
       </ActionMenu>
-      <AppTooltip v-if="paneCount > 1" :text="t('关闭当前分屏')" side="left">
-        <button
-          type="button"
-          class="icon-btn pane-close"
-          :aria-label="t('关闭当前分屏')"
-          @click.stop="emit('close')"
-        >
-          <X :size="13" aria-hidden="true" />
-        </button>
-      </AppTooltip>
       <TerminalSearch v-if="searching" ref="searchBox" :terminal="terminal" @close="closeSearch" />
       <div v-if="logPath" class="log-pill popup popup-surface" data-state="open" role="status">
         <AppTooltip :text="logPath" side="top">
@@ -825,8 +815,16 @@ onUnmounted(() => terminal?.dispose())
   container-type: inline-size;
   padding-bottom: 10px;
 }
-.pane.broadcasting {
-  box-shadow: inset 0 2px var(--broadcast);
+.pane.broadcasting::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 2px solid var(--broadcast);
+  pointer-events: none;
+  z-index: 4;
 }
 .screen {
   position: relative;
@@ -845,31 +843,6 @@ onUnmounted(() => terminal?.dispose())
    rectangle fills unused columns and rows even while the mouse is moving. */
 .surface :deep(.xterm-selection) {
   display: none;
-}
-.pane-close {
-  position: absolute;
-  top: 6px;
-  right: 10px;
-  z-index: 4;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--panel) 86%, transparent);
-  color: var(--muted);
-  opacity: 0;
-}
-.pane:hover .pane-close,
-.pane-close:focus-visible {
-  opacity: 1;
-}
-.pane-close:hover {
-  color: var(--ink);
-  background: var(--button-hover);
-}
-@media (hover: none) {
-  .pane-close {
-    opacity: 1;
-  }
 }
 .log-pill {
   position: absolute;

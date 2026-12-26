@@ -627,8 +627,16 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
 .drawer-slot {
   flex: none;
 }
-.selected {
-  box-shadow: inset 0 2px var(--accent);
+.selected::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 2px solid var(--accent);
+  pointer-events: none;
+  z-index: 3;
 }
 .broadcast-bar {
   flex: none;

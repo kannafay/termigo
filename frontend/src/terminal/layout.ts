@@ -7,7 +7,9 @@ export type SplitSnapshot = number | { axis: Axis; ratio: number; first: SplitSn
 type Rect = { x: number; y: number; width: number; height: number }
 type Pane = Rect & { key: number }
 type Divider = Rect & { split: Split; size: number; min: number; max: number; available: number }
-const gap = 8
+const gap = 1
+const handleHitSize = 8
+const handleHitOffset = handleHitSize / 2
 const minimum = { width: 160, height: 104 }
 
 function replace(node: Section, key: number, next: Section | null): Section | null {
@@ -88,7 +90,16 @@ export function createPaneLayout(initial?: SplitSnapshot) {
       const desired = drag?.key === node.key ? drag.size : Math.round(available * node.ratio)
       const size = Math.max(min, Math.min(max, desired))
       const edge = rect[axis] + size
-      dividers.push({ ...rect, [axis]: edge, [extent]: gap, split: node, min, max, size, available })
+      dividers.push({
+        ...rect,
+        [axis]: edge - handleHitOffset,
+        [extent]: handleHitSize,
+        split: node,
+        min,
+        max,
+        size,
+        available,
+      })
       place(node.first, { ...rect, [extent]: size })
       place(node.second, { ...rect, [axis]: edge + gap, [extent]: available - size })
     }

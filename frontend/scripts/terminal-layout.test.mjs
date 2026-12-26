@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createPaneLayout } from '../src/terminal/layout.ts'
 
-function workspace(width = 808, height = 608) {
+function workspace(width = 801, height = 601) {
   const layout = createPaneLayout()
   layout.bounds = { x: 0, y: 0, width, height }
   return layout
@@ -13,14 +13,14 @@ test('nested splits preserve keys and closing a branch only expands its sibling'
   layout.split('x')
   layout.split('y')
   assert.deepEqual(layout.geometry.panes, [
-    { key: 0, x: 0, y: 0, width: 400, height: 608 },
-    { key: 1, x: 408, y: 0, width: 400, height: 300 },
-    { key: 2, x: 408, y: 308, width: 400, height: 300 },
+    { key: 0, x: 0, y: 0, width: 400, height: 601 },
+    { key: 1, x: 401, y: 0, width: 400, height: 300 },
+    { key: 2, x: 401, y: 301, width: 400, height: 300 },
   ])
   assert.equal(layout.current, 2)
   layout.close(1)
   assert.equal(layout.current, 2)
-  assert.equal(layout.geometry.panes[1].height, 608)
+  assert.equal(layout.geometry.panes[1].height, 601)
   layout.close(2)
   assert.equal(layout.current, 0)
   layout.close(0)
@@ -38,17 +38,17 @@ test('preview, cancel, resize and reset preserve the proportions across window s
   layout.preview = undefined
   assert.equal(divider().size, 400)
   layout.resize(divider(), 200)
-  layout.bounds = { ...layout.bounds, width: 208 }
+  layout.bounds = { ...layout.bounds, width: 201 }
   assert.equal(divider().size, 100)
   assert.equal(layout.canSplit('x'), false)
-  layout.bounds = { ...layout.bounds, width: 1008 }
+  layout.bounds = { ...layout.bounds, width: 1001 }
   assert.equal(divider().size, 250)
   layout.resize(divider())
   assert.equal(divider().size, 500)
 })
 
 test('ignore missing panes and enforce the minimum along each axis', () => {
-  const layout = workspace(328, 215)
+  const layout = workspace(321, 208)
   layout.split('x', 100)
   layout.split('x')
   layout.split('x')
@@ -56,7 +56,7 @@ test('ignore missing panes and enforce the minimum along each axis', () => {
   layout.close(100)
   assert.equal(layout.geometry.panes.length, 2)
   assert.equal(layout.current, 1)
-  layout.bounds = { ...layout.bounds, height: 216 }
+  layout.bounds = { ...layout.bounds, height: 209 }
   layout.split('y', 0)
   assert.equal(layout.current, 2)
   assert.deepEqual(
