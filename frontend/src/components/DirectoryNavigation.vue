@@ -10,13 +10,14 @@ import { wslUncPath } from '../terminal/cwd'
 import AppTooltip from './ui/AppTooltip.vue'
 import ProjectPath from './ProjectPath.vue'
 
-const { directory, label, host, wslDistro, projectRoot, offline } = defineProps<{
+const { directory, label, host, wslDistro, projectRoot, offline, embedded = false } = defineProps<{
   directory: ReturnType<typeof useDirectory>
   label: string
   host?: Host
   wslDistro?: string
   projectRoot?: string
   offline: boolean
+  embedded?: boolean
 }>()
 const address = defineModel<string>('address', { required: true })
 const emit = defineEmits<{ browse: [path: string]; retry: [] }>()
@@ -28,7 +29,7 @@ const displayedAddress = computed({
   set: (value: string) => (address.value = value),
 })
 
-const controls = computed(() => [
+const navControls = computed(() => [
   { icon: ArrowLeft, text: t('后退'), command: 'back' as const, run: back, disabled: !canBack.value },
   { icon: ArrowRight, text: t('前进'), command: 'forward' as const, run: forward, disabled: !canForward.value },
   { icon: ArrowUp, text: t('上一级'), command: 'up' as const, run: up, disabled: !current.value?.parent },
@@ -56,8 +57,17 @@ const controls = computed(() => [
           run: () => navigate(wslDistro ? wslUncPath(wslDistro) : ''),
         },
       ]),
-  { icon: RefreshCw, text: t('刷新'), command: 'refresh' as const, run: refresh, disabled: loading.value },
 ])
+
+const refreshControl = computed(() => ({
+  icon: RefreshCw,
+  text: t('刷新'),
+  command: 'refresh' as const,
+  run: refresh,
+  disabled: loading.value,
+}))
+
+const controls = computed(() => [...navControls.value, refreshControl.value])
 
 function navigateByKey(event: KeyboardEvent) {
   const command = matchShortcut(event, 'back', 'forward', 'up', 'refresh', 'address')
@@ -93,8 +103,9 @@ defineExpose({ navigateByKey })
 </script>
 
 <template>
-  <div class="toolbar">
+  <div class="toolbar" :class="{ embedded }">
     <AppTooltip
+      v-if="!embedded"
       :text="host ? host.name + '\n' + formatTarget(host) : wslDistro ? `WSL · ${wslDistro}` : t('本地')"
       :disabled="!host && !wslDistro"
     >
@@ -103,10 +114,9 @@ defineExpose({ navigateByKey })
         <span class="truncate">{{ host?.name ?? (wslDistro ? `WSL · ${wslDistro}` : t('本地')) }}</span>
       </h2>
     </AppTooltip>
-    <slot />
-    <template v-if="!offline">
+    <div v-if="embedded && !offline" class="nav-group">
       <AppTooltip
-        v-for="control in controls"
+        v-for="control in navControls"
         :key="control.text"
         :text="'command' in control && control.command ? shortcutHint(control.command, control.text) : control.text"
       >
@@ -116,10 +126,29 @@ defineExpose({ navigateByKey })
           :disabled="control.disabled"
           @click="control.run()"
         >
-          <component :is="control.icon" :class="{ 'loading-spin': loading && control.icon === RefreshCw }" />
+          <component :is="control.icon" />
         </button>
       </AppTooltip>
-    </template>
+    </div>
+    <div class="tool-group">
+      <slot />
+      <template v-if="!offline">
+        <AppTooltip
+          v-for="control in embedded ? [refreshControl] : controls"
+          :key="control.text"
+          :text="'command' in control && control.command ? shortcutHint(control.command, control.text) : control.text"
+        >
+          <button
+            class="icon-btn"
+            :aria-label="t('{0}，{1}', label, control.text)"
+            :disabled="control.disabled"
+            @click="control.run()"
+          >
+            <component :is="control.icon" :class="{ 'loading-spin': loading && control.icon === RefreshCw }" />
+          </button>
+        </AppTooltip>
+      </template>
+    </div>
   </div>
   <ProjectPath
     v-if="projectRoot && !editingPath && !offline"
@@ -156,6 +185,8 @@ defineExpose({ navigateByKey })
 <style scoped>
 .toolbar,
 .toolbar h2,
+.nav-group,
+.tool-group,
 .failure {
   display: flex;
   align-items: center;
@@ -166,6 +197,21 @@ defineExpose({ navigateByKey })
 .failure {
   flex: none;
   margin-inline: 14px;
+}
+.toolbar.embedded {
+  justify-content: space-between;
+  gap: 4px;
+  margin-inline: 10px;
+}
+.toolbar.embedded + .path {
+  margin-inline: 10px;
+  margin-block: 6px 8px;
+}
+.nav-group {
+  flex: none;
+}
+.tool-group {
+  flex: 0 1 auto;
 }
 .toolbar h2 {
   margin-right: auto;
@@ -217,6 +263,20 @@ h2 svg {
 }
 .failure button {
   flex: none;
+}
+@container (width < 420px) {
+  .toolbar:not(.embedded) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .toolbar:not(.embedded) h2 {
+    flex: 1 0 100%;
+    padding-right: 0;
+  }
+  .toolbar:not(.embedded) .tool-group {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 @container (width < 284px) {
   .toolbar {

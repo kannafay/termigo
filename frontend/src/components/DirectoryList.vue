@@ -133,7 +133,7 @@ const actions = computed(() => {
   }
   const terminalMenuItem = props.terminalAction
     ? {
-        label: props.terminalAction === 'sync' ? t('终端定位到这里') : t('在此处打开终端'),
+        label: props.terminalAction === 'sync' ? t('终端切换到此目录') : t('在此处打开终端'),
         icon: SquareTerminal,
         disabled: props.loading || props.blocked || !terminalTargetPath.value,
         run: () => terminalTargetPath.value && emit('terminal', terminalTargetPath.value),

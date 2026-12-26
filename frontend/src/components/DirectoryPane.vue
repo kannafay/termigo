@@ -33,6 +33,7 @@ const {
   projectWidth = 0,
   files,
   active = false,
+  embedded = false,
   terminalAction,
 } = defineProps<{
   remote?: { host: Host; id: string }
@@ -43,6 +44,7 @@ const {
   projectWidth?: number
   files?: ProjectFiles
   active?: boolean
+  embedded?: boolean
   terminalAction?: 'sync' | 'open'
 }>()
 const emit = defineEmits<{
@@ -316,6 +318,7 @@ onMounted(() => {
       :wsl-distro="wslDistro"
       :project-root="projectRoot"
       :offline="offline"
+      :embedded="embedded"
       @browse="browse"
       @retry="focus(); directory.retry()"
     >
@@ -364,12 +367,12 @@ onMounted(() => {
           </button>
         </AppTooltip>
         <AppTooltip
-          v-if="remote && projectRoot === undefined"
-          :text="effectiveTerminalAction === 'sync' ? t('终端定位到当前目录') : t('在当前目录打开终端')"
+          v-if="remote && projectRoot === undefined && !embedded"
+          :text="t('在当前目录打开终端')"
         >
           <button
             class="icon-btn"
-            :aria-label="effectiveTerminalAction === 'sync' ? t('终端定位到当前目录') : t('在当前目录打开终端')"
+            :aria-label="t('在当前目录打开终端')"
             :disabled="!current || loading"
             @click="current && emit('openTerminal', current.path)"
           >

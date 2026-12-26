@@ -250,6 +250,7 @@ onBeforeUnmount(cancelDrag)
         :initial-path="initialPath"
         :sync-path="syncPath"
         :active="active"
+        embedded
         terminal-action="sync"
         @navigate="onNavigate"
         @open-terminal="emit('syncToTerminal', $event)"
