@@ -26,6 +26,7 @@ import RemoteFileSearch from './RemoteFileSearch.vue'
 
 const {
   remote,
+  wslDistro,
   initialPath = '',
   syncPath,
   project,
@@ -34,6 +35,7 @@ const {
   active = false,
 } = defineProps<{
   remote?: { host: Host; id: string }
+  wslDistro?: string
   initialPath?: string
   syncPath?: { path: string; seq: number }
   project?: Project
@@ -216,8 +218,9 @@ function focusEditor() {
 }
 
 function editText(path: string, name: string) {
-  if (remote?.id && !loading.value && !error.value && !edit.value && !transfers.busy.value) {
-    emit('editText', { session: remote.id, path, name })
+  if (!loading.value && !error.value && !edit.value && !transfers.busy.value) {
+    if (remote && !remote.id) return
+    emit('editText', { session: remote?.id ?? '', path, name })
     focusEditor()
   }
 }
@@ -229,7 +232,7 @@ function browse(path: string) {
 }
 
 function open(entry: Entry) {
-  if (remote && current.value && entry.kind === 'file') {
+  if (current.value && entry.kind === 'file') {
     return editText(current.value.path, entry.name)
   }
   if (current.value) browse(childPath(current.value.path, entry, !!remote))
@@ -270,7 +273,7 @@ watch(
   () => syncPath?.seq,
   () => {
     const target = syncPath?.path
-    if (!target || !remote?.id || target === current.value?.path) return
+    if (!target || (remote && !remote.id) || target === current.value?.path) return
     void navigate(target)
   },
 )
@@ -305,6 +308,7 @@ onMounted(() => {
       :directory="directory"
       :label="label"
       :host="remote?.host"
+      :wsl-distro="wslDistro"
       :project-root="projectRoot"
       :offline="offline"
       @browse="browse"

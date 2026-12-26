@@ -30,8 +30,40 @@ func validName(name string) bool {
 
 type localFolder struct{ root *os.Root }
 
+func isWSLShareVolume(vol string) bool {
+	lower := strings.ToLower(vol)
+	var rest string
+	switch {
+	case strings.HasPrefix(lower, `\\wsl.localhost\`):
+		rest = vol[len(`\\wsl.localhost\`):]
+	case strings.HasPrefix(lower, `\\wsl$\`):
+		rest = vol[len(`\\wsl$\`):]
+	default:
+		return false
+	}
+	return rest != "" && validName(rest)
+}
+
+func isValidLocalDir(p string) bool {
+	if p == "" || !filepath.IsAbs(p) || strings.ContainsFunc(p, func(r rune) bool { return r < 32 }) {
+		return false
+	}
+	vol := filepath.VolumeName(p)
+	if len(vol) == 2 && vol[1] == ':' {
+		return true
+	}
+	return isWSLShareVolume(vol)
+}
+
+func extendedLocalPath(full string) string {
+	if strings.HasPrefix(full, `\\`) {
+		return `\\?\UNC\` + strings.TrimPrefix(full, `\\`)
+	}
+	return `\\?\` + full
+}
+
 func ChangeLocal(ctx context.Context, c Change) error {
-	if !filepath.IsAbs(c.Path) || len(filepath.VolumeName(c.Path)) != 2 || filepath.Clean(c.Path) != c.Path {
+	if !isValidLocalDir(c.Path) || filepath.Clean(c.Path) != c.Path {
 		return errors.New("无效的本地目录")
 	}
 	root, err := os.OpenRoot(c.Path)
@@ -71,11 +103,11 @@ func (d localFolder) rename(old, name string) error {
 func moveLocal(root *os.Root, old, name string) error {
 	// os.Rename replaces existing files on Windows. MoveFile fails if a
 	// different process created the destination in the meantime.
-	from, err := windows.UTF16PtrFromString(`\\?\` + filepath.Join(root.Name(), old))
+	from, err := windows.UTF16PtrFromString(extendedLocalPath(filepath.Join(root.Name(), old)))
 	if err != nil {
 		return err
 	}
-	to, err := windows.UTF16PtrFromString(`\\?\` + filepath.Join(root.Name(), name))
+	to, err := windows.UTF16PtrFromString(extendedLocalPath(filepath.Join(root.Name(), name)))
 	if err != nil {
 		return err
 	}
@@ -106,7 +138,7 @@ func Local(ctx context.Context, name string) (Directory, error) {
 		name = home
 	}
 
-	if !filepath.IsAbs(name) || len(filepath.VolumeName(name)) != 2 {
+	if !isValidLocalDir(name) {
 		return Directory{}, errors.New("请输入以盘符开头的本地目录")
 	}
 	current := filepath.Clean(name)

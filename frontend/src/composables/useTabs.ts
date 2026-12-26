@@ -35,7 +35,7 @@ export type Tab = {
   | { kind: 'project'; host: Host; project: Project; activity: Activity }
   | {
       kind: 'editor'
-      host: Host
+      host: Host | null
       file: { path: string; name: string }
       connection?: SftpConnection
       activity: Activity
@@ -252,7 +252,7 @@ export function useTabs() {
   }
 
   function openRemoteFile(
-    host: Host,
+    host: Host | null,
     file: { path: string; name: string },
     connection?: SftpConnection,
     afterTabKey?: number,
@@ -262,7 +262,7 @@ export function useTabs() {
         tab.kind === 'editor' &&
         tab.file.path === file.path &&
         tab.file.name === file.name &&
-        sameProjectHost(tab.host, host),
+        ((tab.host === null && host === null) || (!!tab.host && !!host && sameProjectHost(tab.host, host))),
     )
     if (existing) {
       active.value = existing.key

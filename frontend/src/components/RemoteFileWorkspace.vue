@@ -14,7 +14,7 @@ import {
   ServerOff,
   WrapText,
 } from 'lucide-vue-next'
-import { remotePath } from '../filePaths.ts'
+import { remotePath, windowsPath } from '../filePaths.ts'
 import { matchShortcut } from '../shortcuts'
 import { toast } from '../toast'
 import { Hosts, Sessions, type Host } from '../desktop'
@@ -50,7 +50,7 @@ function readBool(key: string, fallback: boolean): boolean {
 }
 
 const props = defineProps<{
-  host: Host
+  host: Host | null
   file: { path: string; name: string }
   connection?: SftpConnection
   active: boolean
@@ -61,8 +61,13 @@ const emit = defineEmits<{
   openSftp: [host: Host, path: string]
 }>()
 
-const connection = props.connection ?? createSftpConnection(Sessions, props.host)
-const { id, prompt, failure, cancel, connect } = connection
+const isLocal = props.host === null
+const connection = isLocal ? undefined : (props.connection ?? createSftpConnection(Sessions, props.host!))
+const id = connection ? connection.id : shallowRef('local')
+const prompt = connection ? connection.prompt : shallowRef(undefined)
+const failure = connection ? connection.failure : shallowRef('')
+const cancel = connection ? connection.cancel : () => {}
+const connect = connection ? connection.connect : async () => {}
 
 const transfers = useTransfers(Sessions, () => props.active)
 provide(transferKey, transfers)
@@ -70,9 +75,8 @@ watch(transfers.pending, (count) => emit('transfers', count), { flush: 'sync' })
 watch(
   id,
   (session) => {
-    transfers.remote.value = session
-      ? { id: session, path: props.file.path, blocked: false, refresh: () => {} }
-      : undefined
+    transfers.remote.value =
+      !isLocal && session ? { id: session, path: props.file.path, blocked: false, refresh: () => {} } : undefined
   },
   { immediate: true, flush: 'sync' },
 )
@@ -84,15 +88,23 @@ const focus = useEditorFocus(panel, editorRef)
 const target = computed<TextTarget | undefined>(() =>
   id.value ? { session: id.value, path: props.file.path, name: props.file.name } : undefined,
 )
-const fullPath = computed(() => remotePath(props.file.path, props.file.name))
-const hostLabel = computed(() => formatTarget(props.host, false))
+const fullPath = computed(() =>
+  isLocal ? windowsPath(props.file.path, props.file.name) : remotePath(props.file.path, props.file.name),
+)
+const hostLabel = computed(() => (props.host ? formatTarget(props.host, false) : t('本地')))
 const fileIcon = computed(() => projectFileIcon(props.file.name))
 
-const documents = {
-  ReadRemoteText: Sessions.ReadRemoteText,
-  SaveRemoteText: Sessions.SaveRemoteText,
-  recovery: { host: props.host, vault: Hosts, storage: localStorage },
-}
+const documents = isLocal
+  ? {
+      ReadRemoteText: (_session: string, dir: string, name: string) => Sessions.ReadLocalText(dir, name),
+      SaveRemoteText: (_session: string, edit: Parameters<typeof Sessions.SaveLocalText>[0]) =>
+        Sessions.SaveLocalText(edit),
+    }
+  : {
+      ReadRemoteText: Sessions.ReadRemoteText,
+      SaveRemoteText: Sessions.SaveRemoteText,
+      recovery: { host: props.host!, vault: Hosts, storage: localStorage },
+    }
 
 const remoteFile = useRemoteText(
   documents,
@@ -150,9 +162,9 @@ function onDetectedLanguage(detected: string) {
 }
 
 function openExternal() {
-  if (!id.value) return
+  if (!isLocal && !id.value) return
   external.value = {
-    session: id.value,
+    session: isLocal ? undefined : id.value,
     path: props.file.path,
     name: props.file.name,
     kind: 'file',
@@ -179,11 +191,11 @@ watch(source, (doc) => {
 })
 
 onMounted(() => {
-  connection.attach()
+  connection?.attach()
   if (props.active) focus()
 })
 onBeforeUnmount(() => {
-  connection.detach()
+  connection?.detach()
 })
 defineExpose({ focus })
 </script>
@@ -316,9 +328,10 @@ defineExpose({ focus })
         <div class="state-actions">
           <button type="button" class="button primary compact-btn" @click="openExternal">
             <Download :size="14" aria-hidden="true" />
-            {{ t('下载或用本地程序打开…') }}
+            {{ isLocal ? t('用本地程序打开…') : t('下载或用本地程序打开…') }}
           </button>
           <button
+            v-if="host"
             type="button"
             class="button compact-btn"
             @click="emit('openSftp', host, file.path)"
@@ -360,7 +373,7 @@ defineExpose({ focus })
     </div>
 
     <TransferQueue />
-    <SessionLogin :open="active && !!prompt" :host="host" :prompt="prompt" @submit="connect" @close="cancel" />
+    <SessionLogin v-if="host" :open="active && !!prompt" :host="host" :prompt="prompt" @submit="connect" @close="cancel" />
     <OpenWithDialog :target="external" @close="external = undefined" />
     <ConfirmDialog
       :open="!!confirm"

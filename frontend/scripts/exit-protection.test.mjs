@@ -226,4 +226,12 @@ test('remote file editor tabs deduplicate by host and path and protect unsaved d
   assert.equal(actions.confirming.value, true)
   assert.equal(actions.request.value.title, '关闭文件')
   assert.match(actions.description.value, /1 个文件/)
+
+  // Local editor tabs (host: null) also deduplicate cleanly without colliding with remote tabs.
+  openRemoteFile(null, { path: 'C:\\Users\\kanna', name: 'notes.md' })
+  assert.equal(tabs().length, 3)
+  const localKey = tabs()[2].key
+  openRemoteFile(null, { path: 'C:\\Users\\kanna', name: 'notes.md' })
+  assert.equal(tabs().length, 3)
+  assert.equal(active.value, localKey)
 })

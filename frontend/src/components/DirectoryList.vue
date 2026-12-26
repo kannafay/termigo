@@ -121,7 +121,7 @@ const actions = computed(() => {
   if (choosing.value) return [projectAction]
   return [
     ...(props.remote && !props.projectRoot && folder.value ? [projectAction] : []),
-    ...(props.remote && !folder.value
+    ...(!folder.value
       ? [
           {
             label: t('编辑文件'),
@@ -287,7 +287,7 @@ function sort(key: Column) {
   column.value = key
 }
 function open(entry?: Entry) {
-  if (entry?.kind === 'file' && props.remote && !locked.value) return emit('open', entry)
+  if (entry?.kind === 'file' && !locked.value) return emit('open', entry)
   if (entry && ['directory', 'drive', 'link'].includes(entry.kind)) emit('open', entry)
 }
 
@@ -507,7 +507,7 @@ watch([() => props.directory.path, column, reverse], () => {
   background: var(--accent-soft);
   border-radius: var(--control-radius);
 }
-.remote .file-row.file,
+.file-row.file,
 .file-row:is(.directory, .drive, .link) {
   cursor: pointer;
 }

@@ -67,6 +67,7 @@ type OpenResult struct {
 	JumpIndex   int         `json:"jumpIndex,omitempty"`
 	Fingerprint string      `json:"fingerprint"`
 	CanMonitor  bool        `json:"canMonitor,omitempty"`
+	WslDistro   string      `json:"wslDistro,omitempty"`
 }
 
 func jumpAt(jumps []host.Host, index int) *host.Host {
@@ -167,10 +168,14 @@ func (s *sshConnector) login(ctx context.Context, target *host.Host, login Login
 		return nil, result, err
 	}
 	canMonitor := false
-	if term, ok := t.(*terminal); ok && term.sshClient != nil {
-		canMonitor = true
+	wslDistro := ""
+	if term, ok := t.(*terminal); ok {
+		if term.sshClient != nil || term.local {
+			canMonitor = true
+		}
+		wslDistro = term.wslDistro
 	}
-	return t, OpenResult{Jump: jumpAt(jumps, 0), Jumps: jumps, CanMonitor: canMonitor}, nil
+	return t, OpenResult{Jump: jumpAt(jumps, 0), Jumps: jumps, CanMonitor: canMonitor, WslDistro: wslDistro}, nil
 }
 
 func loginFailure(ctx context.Context, jumps []host.Host, err error) (OpenResult, error) {

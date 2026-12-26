@@ -99,7 +99,24 @@ func (s *terminalService) openLocal(shell string, cols, rows int) (*terminal, er
 	if err != nil {
 		return nil, fmt.Errorf("启动终端失败: %w", err)
 	}
+	term.local = true
+	if distro := wslDistroFromSpec(program, args); distro != "" {
+		term.wslPath = program
+		term.wslDistro = distro
+	}
 	return term, nil
+}
+
+func wslDistroFromSpec(program string, args []string) string {
+	if !strings.EqualFold(filepath.Base(program), "wsl.exe") {
+		return ""
+	}
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "-d" && strings.TrimSpace(args[i+1]) != "" {
+			return args[i+1]
+		}
+	}
+	return ""
 }
 
 func (s *terminalService) openNative(h *host.Host, cols, rows, localPort int) (*terminal, error) {
@@ -228,6 +245,9 @@ type console interface {
 type terminal struct {
 	console      console
 	sshClient    *ssh.Client
+	local        bool
+	wslPath      string
+	wslDistro    string
 	kill         func() error
 	out          chan string
 	cancel       chan struct{}

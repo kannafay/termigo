@@ -27,7 +27,7 @@ const emit = defineEmits<{
   edits: [status: EditStatus]
   transfers: [count: number]
   project: [project: Project]
-  openEditor: [host: Host, file: { path: string; name: string }, connection: SftpConnection]
+  openEditor: [host: Host | null, file: { path: string; name: string }, connection?: SftpConnection]
   openTerminal: [host: Host, path: string]
 }>()
 const transfers = useTransfers(Sessions, () => props.active && !props.project)
@@ -91,7 +91,12 @@ onBeforeUnmount(() => observer.disconnect())
       :style="{ '--split': split + 'px' }"
       :inert="!active"
     >
-      <DirectoryPane v-if="!project" ref="local" @focusin="localFocused = true" />
+      <DirectoryPane
+        v-if="!project"
+        ref="local"
+        @focusin="localFocused = true"
+        @edit-text="(target) => emit('openEditor', null, { path: target.path, name: target.name })"
+      />
       <ResizeHandle
         v-if="!project && available > 0"
         :aria-label="t('调整文件面板大小')"

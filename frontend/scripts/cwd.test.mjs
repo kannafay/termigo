@@ -3,10 +3,13 @@ import test from 'node:test'
 import {
   combineStartupCommands,
   isPathInsideRoot,
+  localCdCommand,
   parseOsc7Path,
   parseTitlePath,
+  parseWindowsOsc7Path,
   shellCdCommand,
   shellQuotePosix,
+  wslUncPath,
 } from '../src/terminal/cwd.ts'
 
 test('POSIX shell quoting and cd commands safely handle spaces, quotes and metacharacters', () => {
@@ -34,4 +37,22 @@ test('isPathInsideRoot and combineStartupCommands work cleanly', () => {
   assert.equal(combineStartupCommands('/srv/app', 'ls -la'), `cd -- '/srv/app'\nls -la`)
   assert.equal(combineStartupCommands('/srv/app', ''), `cd -- '/srv/app'`)
   assert.equal(combineStartupCommands('', 'tmux a'), 'tmux a')
+})
+
+test('localCdCommand, wslUncPath and parseWindowsOsc7Path handle Windows shells and WSL', () => {
+  assert.equal(wslUncPath('Ubuntu'), '\\\\wsl.localhost\\Ubuntu')
+  assert.equal(wslUncPath('Ubuntu', '/etc/nginx/'), '\\\\wsl.localhost\\Ubuntu\\etc\\nginx')
+  assert.equal(wslUncPath('Ubuntu', '/'), '\\\\wsl.localhost\\Ubuntu')
+
+  assert.equal(localCdCommand("C:\\Users\\kanna's", 'powershell'), "Set-Location -LiteralPath 'C:\\Users\\kanna''s'")
+  assert.equal(localCdCommand('D:\\Work\\app', 'cmd'), 'cd /d "D:\\Work\\app"')
+  assert.equal(localCdCommand('D:\\Work\\my app', 'gitbash'), `cd -- '/d/Work/my app'`)
+  assert.equal(localCdCommand('C:\\Users\\kanna', 'wsl'), `cd -- '/mnt/c/Users/kanna'`)
+  assert.equal(localCdCommand('\\\\wsl.localhost\\Ubuntu\\etc\\nginx', 'wsl:Ubuntu'), `cd -- '/etc/nginx'`)
+  assert.equal(localCdCommand('\\\\wsl.localhost\\Ubuntu', 'wsl'), `cd -- '/'`)
+  assert.equal(localCdCommand('此电脑', 'powershell'), '')
+
+  assert.equal(parseWindowsOsc7Path('file:///C:/Users/kanna/my%20app/'), 'C:\\Users\\kanna\\my app')
+  assert.equal(parseWindowsOsc7Path('file:///C:/'), 'C:\\')
+  assert.equal(parseWindowsOsc7Path('file://host/root'), null)
 })

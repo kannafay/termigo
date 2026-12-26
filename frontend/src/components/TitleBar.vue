@@ -21,7 +21,7 @@ import {
 import type { Host } from '../desktop'
 import type { Tab } from '../composables/useTabs'
 import { defaultLocalShell, localShellName, localShells } from '../terminal/shells'
-import { remotePath } from '../filePaths'
+import { remotePath, windowsPath } from '../filePaths'
 import { hostIconColorStyle } from '../hosts/appearance'
 import { hostIconComponent } from './hostAppearance'
 import { projectFileIcon } from './projectFileIcon'
@@ -133,6 +133,29 @@ const labels = computed(() => {
     const iconStyle = liveHost ? hostIconColorStyle(liveHost.color, liveHost.icon) : undefined
     const duplicate = duplicates.has(title)
     const broadcasting = broadcast.isTabBroadcasting(key)
+    if (tab.kind === 'editor') {
+      const fullPath = host
+        ? remotePath(tab.file.path, tab.file.name)
+        : windowsPath(tab.file.path, tab.file.name)
+      const dirty = !!tab.activity.edits?.dirty
+      const scope = host ? (liveHost?.name ?? host.name) : t('本地')
+      const base = duplicate ? `${tab.file.name} · ${scope}` : tab.file.name
+      const label = dirty ? `• ${base}` : base
+      const detailTarget = host ? formatTarget(host) : t('本地')
+      return {
+        key,
+        host,
+        icon: projectFileIcon(tab.file.name),
+        iconStyle,
+        label,
+        defaultTitle: tab.file.name,
+        canRename: false,
+        duplicate,
+        broadcasting,
+        detail: `${fullPath} · ${detailTarget}`,
+        tooltip: `${fullPath}\n${detailTarget}`,
+      }
+    }
     if (!host) {
       const canRename = kind === 'terminal'
       const custom = canRename && !!tab.customTitle && title !== defaultTitle
@@ -152,25 +175,6 @@ const labels = computed(() => {
       }
     }
     const target = formatTarget(host)
-    if (tab.kind === 'editor') {
-      const fullPath = remotePath(tab.file.path, tab.file.name)
-      const dirty = !!tab.activity.edits?.dirty
-      const base = duplicate ? `${tab.file.name} · ${liveHost?.name ?? host.name}` : tab.file.name
-      const label = dirty ? `• ${base}` : base
-      return {
-        key,
-        host,
-        icon: projectFileIcon(tab.file.name),
-        iconStyle,
-        label,
-        defaultTitle: tab.file.name,
-        canRename: false,
-        duplicate,
-        broadcasting,
-        detail: `${fullPath} · ${target}`,
-        tooltip: `${fullPath}\n${target}`,
-      }
-    }
     if (tab.kind === 'project') {
       const { root } = tab.project
       const label = duplicate ? `${key} · ${title}` : title

@@ -8,7 +8,7 @@ import { message, rawMessage } from '../errors'
 import { formatBytePair, formatRate, formatUptime, metricSeverity } from '../terminal/monitor'
 import AppTooltip from './ui/AppTooltip.vue'
 
-const props = defineProps<{ sessionId: string; active: boolean }>()
+const props = defineProps<{ sessionId: string; active: boolean; local?: boolean; wsl?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 
 const barEl = useTemplateRef('barEl')
@@ -157,6 +157,13 @@ const cpuPct = computed(() => Math.max(0, Math.min(100, metrics.value?.cpuPercen
 const memPct = computed(() => Math.max(0, Math.min(100, metrics.value?.memPercent ?? 0)))
 const diskPct = computed(() => Math.max(0, Math.min(100, metrics.value?.diskPercent ?? 0)))
 const uptimeText = computed(() => formatUptime(metrics.value?.uptimeSeconds ?? 0))
+const hasLoad = computed(() => (metrics.value?.load1 ?? -1) >= 0)
+const diskLabelText = computed(() =>
+  metrics.value?.diskLabel ? t('磁盘 {0}', metrics.value.diskLabel) : t('根分区 /'),
+)
+const monitorTitle = computed(() =>
+  props.local ? (props.wsl ? t('WSL 资源') : t('本机资源')) : t('服务器资源'),
+)
 
 const showMeters = computed(() => barWidth.value >= 380)
 const showDisk = computed(() => barWidth.value >= 340)
@@ -169,7 +176,7 @@ const hiddenCount = computed(() => {
   let hidden = 0
   if (m.diskTotal > 0 && !showDisk.value) hidden++
   if (m.netRxPerSec >= 0 && !showNet.value) hidden++
-  if (!showLoad.value) hidden++
+  if (hasLoad.value && !showLoad.value) hidden++
   return hidden
 })
 </script>
@@ -203,7 +210,7 @@ const hiddenCount = computed(() => {
 
       <AppTooltip
         v-if="metrics.diskTotal > 0 && showDisk"
-        :text="t('根分区 /：{0}（{1}%）', formatBytePair(metrics.diskUsed, metrics.diskTotal), metrics.diskPercent.toFixed(1))"
+        :text="t('{0}：{1}（{2}%）', diskLabelText, formatBytePair(metrics.diskUsed, metrics.diskTotal), metrics.diskPercent.toFixed(1))"
         side="top"
       >
         <span class="metric" :data-level="metricSeverity(metrics.diskPercent)">
@@ -225,7 +232,7 @@ const hiddenCount = computed(() => {
       </AppTooltip>
 
       <AppTooltip
-        v-if="showLoad"
+        v-if="hasLoad && showLoad"
         :text="
           uptimeText
             ? t('平均负载：{0} / {1} / {2} · 运行 {3}', metrics.load1.toFixed(2), metrics.load5.toFixed(2), metrics.load15.toFixed(2), uptimeText)
@@ -243,7 +250,7 @@ const hiddenCount = computed(() => {
     </template>
     <template v-else>
       <Activity :size="13" class="m-icon" aria-hidden="true" />
-      <span class="m-muted">{{ t('正在采集服务器资源…') }}</span>
+      <span class="m-muted">{{ local ? t('正在采集本机资源…') : t('正在采集服务器资源…') }}</span>
     </template>
 
     <div class="m-actions">
@@ -276,7 +283,7 @@ const hiddenCount = computed(() => {
           >
             <div class="pop-body">
               <div class="pop-head">
-                <span class="pop-title">{{ t('服务器资源') }}</span>
+                <span class="pop-title">{{ monitorTitle }}</span>
                 <span v-if="uptimeText" class="pop-uptime">{{ t('运行 {0}', uptimeText) }}</span>
               </div>
               <div class="pop-card">
@@ -303,7 +310,7 @@ const hiddenCount = computed(() => {
                 </div>
                 <div v-if="metrics.diskTotal > 0" class="pop-row stacked" :data-level="metricSeverity(metrics.diskPercent)">
                   <div class="pop-line">
-                    <span class="pop-label"><HardDrive :size="13" aria-hidden="true" />{{ t('根分区 /') }}</span>
+                    <span class="pop-label"><HardDrive :size="13" aria-hidden="true" />{{ diskLabelText }}</span>
                     <span class="pop-right">
                       <span class="pop-val">{{ formatBytePair(metrics.diskUsed, metrics.diskTotal) }}</span>
                       <span class="pop-sub">{{ Math.round(metrics.diskPercent) }}%</span>
@@ -320,7 +327,7 @@ const hiddenCount = computed(() => {
                     <span class="pop-val">↑{{ formatRate(metrics.netTxPerSec) }}</span>
                   </span>
                 </div>
-                <div class="pop-row">
+                <div v-if="hasLoad" class="pop-row">
                   <span class="pop-label"><Gauge :size="13" aria-hidden="true" />{{ t('平均负载') }}</span>
                   <span class="pop-val">
                     {{ metrics.load1.toFixed(2) }}<span class="m-sep">/</span>{{ metrics.load5.toFixed(2) }}<span class="m-sep">/</span>{{ metrics.load15.toFixed(2) }}

@@ -42,7 +42,14 @@ import { dismissPasswordPrompt, isPasswordPromptDismissed } from '../hosts/passw
 import { bindTerminalInput, selectText } from '../terminal/input'
 import { createPasswordCapture } from '../terminal/passwordCapture'
 import { createStartupRunner } from '../terminal/startup'
-import { combineStartupCommands, parseOsc7Path, parseTitlePath, shellCdCommand } from '../terminal/cwd'
+import {
+  combineStartupCommands,
+  localCdCommand,
+  parseOsc7Path,
+  parseTitlePath,
+  parseWindowsOsc7Path,
+  shellCdCommand,
+} from '../terminal/cwd'
 import { serverMonitorEnabled, toggleServerMonitor } from '../terminal/monitor'
 import { createTerminalResizer } from '../terminal/resize'
 import { ScrollbarAddon } from '../terminal/scrollbar'
@@ -74,7 +81,7 @@ const emit = defineEmits<{
   connected: [host: Host]
   openSftp: [host: Host, path: string]
   hostsUpdated: [hosts: Host[]]
-  state: [info: { sessionId: string; connected: boolean; canMonitor: boolean; cwd: string }]
+  state: [info: { sessionId: string; connected: boolean; canMonitor: boolean; cwd: string; wslDistro: string }]
 }>()
 const broadcast = useBroadcastContext()
 const hostStatus = useHostStatus()
@@ -127,6 +134,7 @@ let fit: FitAddon
 let observer: ResizeObserver
 const id = shallowRef('')
 const canMonitor = shallowRef(false)
+const wslDistro = shallowRef('')
 const currentCwd = shallowRef(props.initialPath ?? '')
 const snippetSession = shallowRef('')
 let input: ReturnType<typeof bindTerminalInput>
@@ -323,6 +331,7 @@ function finish() {
   snippetSession.value = ''
   logPath.value = ''
   canMonitor.value = false
+  wslDistro.value = ''
   id.value = ''
   resizer.resetSession()
   if (old) void Sessions.Close(old).catch(fail)
@@ -495,6 +504,7 @@ async function start(automatic = false) {
     lastJumps = result.jumps?.length ? result.jumps : undefined
     const key = result.id
     canMonitor.value = !!result.canMonitor
+    wslDistro.value = result.wslDistro ?? ''
     id.value = key
     if (props.host) awaitingOutput.value = true
     if (key && props.host) emit('connected', props.host)
@@ -582,7 +592,7 @@ watch(terminalColors, (colors) => {
 })
 
 function changeDirectory(path: string) {
-  const cmd = shellCdCommand(path)
+  const cmd = props.host ? shellCdCommand(path) : localCdCommand(path, props.shell)
   if (!id.value || !cmd) return false
   writeSession(id.value, `${cmd}\r`)
   focusActivePane()
@@ -590,9 +600,9 @@ function changeDirectory(path: string) {
 }
 
 watch(
-  [id, canMonitor, currentCwd],
-  ([sessionId, monitor, cwd]) => {
-    emit('state', { sessionId, connected: !!sessionId, canMonitor: monitor, cwd })
+  [id, canMonitor, currentCwd, wslDistro],
+  ([sessionId, monitor, cwd, distro]) => {
+    emit('state', { sessionId, connected: !!sessionId, canMonitor: monitor, cwd, wslDistro: distro })
   },
   { immediate: true },
 )
@@ -622,11 +632,12 @@ onMounted(() => {
   terminal.open(surface.value!)
   terminal.loadAddon(new ScrollbarAddon())
   terminal.parser.registerOscHandler(7, (data) => {
-    const dir = parseOsc7Path(data)
+    const dir = props.host || wslDistro.value ? parseOsc7Path(data) : parseWindowsOsc7Path(data)
     if (dir) currentCwd.value = dir
     return false
   })
   terminal.onTitleChange((title) => {
+    if (!props.host && !wslDistro.value) return
     const dir = parseTitlePath(title)
     if (dir) currentCwd.value = dir
   })

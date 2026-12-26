@@ -39,7 +39,7 @@ import TerminalSftpDrawer from './TerminalSftpDrawer.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 
-type PaneState = { sessionId: string; connected: boolean; canMonitor: boolean; cwd: string }
+type PaneState = { sessionId: string; connected: boolean; canMonitor: boolean; cwd: string; wslDistro: string }
 
 const followStorageKey = 'terminalSftpFollow'
 
@@ -76,7 +76,7 @@ const emit = defineEmits<{
   openSftp: [host: Host, path: string]
   openProject: [host: Host]
   openProjectDirect: [host: Host, project: Project]
-  openEditor: [host: Host, file: { path: string; name: string }, connection: SftpConnection]
+  openEditor: [host: Host | null, file: { path: string; name: string }, connection?: SftpConnection]
   edits: [status: EditStatus]
   transfers: [count: number]
   hostsUpdated: [hosts: Host[]]
@@ -99,17 +99,22 @@ const drawerHeightPref = shallowRef(260)
 const drawerPreview = shallowRef<number>()
 
 const focusedState = computed<PaneState>(
-  () => paneStates[props.layout.current] ?? { sessionId: '', connected: false, canMonitor: false, cwd: '' },
+  () => paneStates[props.layout.current] ?? { sessionId: '', connected: false, canMonitor: false, cwd: '', wslDistro: '' },
 )
-const monitorSessionId = computed(() => {
+const monitorSession = computed(() => {
   // Prefer a stable connected pane so switching focus between split panes of the
-  // same host never resets or re-polls the shared server monitor bar.
+  // same host never resets or re-polls the shared monitor bar.
   for (const pane of props.layout.geometry.panes) {
     const state = paneStates[pane.key]
-    if (state?.canMonitor && state.sessionId) return state.sessionId
+    if (state?.canMonitor && state.sessionId) return state
   }
-  return ''
+  return undefined
 })
+const monitorSessionId = computed(() => monitorSession.value?.sessionId ?? '')
+const drawerWslDistro = computed(() => focusedState.value.wslDistro || monitorSession.value?.wslDistro || '')
+const drawerTitleLabel = computed(() =>
+  props.host ? t('远程文件') : drawerWslDistro.value ? t('WSL 文件') : t('本地文件'),
+)
 const hasSplits = computed(() => props.layout.geometry.panes.length > 1)
 
 watch(
@@ -248,7 +253,6 @@ function updatePaneState(paneKey: number, state: PaneState) {
 }
 
 function toggleSftpDrawer() {
-  if (!props.host) return
   if (!sftpMounted.value) {
     sftpMounted.value = true
     sftpOpen.value = true
@@ -258,7 +262,6 @@ function toggleSftpDrawer() {
 }
 
 function openSftpAtCwd() {
-  if (!props.host) return
   sftpMounted.value = true
   sftpOpen.value = true
 }
@@ -337,13 +340,12 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
     <div class="workspace-bar" role="toolbar" :aria-label="t('终端快捷操作')">
       <div class="bar-context">
         <span
-          v-if="host"
           class="bar-dot"
           :data-connected="focusedState.connected ? '' : undefined"
           aria-hidden="true"
         />
         <span class="bar-target truncate">{{ contextLabel }}</span>
-        <AppTooltip v-if="host && focusedState.cwd" :text="t('点击在文件栏打开 {0}', focusedState.cwd)" side="bottom">
+        <AppTooltip v-if="focusedState.cwd" :text="t('点击在文件栏打开 {0}', focusedState.cwd)" side="bottom">
           <button type="button" class="cwd-pill" @click="openSftpAtCwd">
             <Folder :size="12" aria-hidden="true" />
             <span class="truncate">{{ focusedState.cwd }}</span>
@@ -352,12 +354,11 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
       </div>
       <div class="bar-actions">
         <button
-          v-if="host"
           type="button"
           class="bar-btn"
           :class="{ active: sftpOpen }"
           :aria-pressed="sftpOpen"
-          :aria-label="t('切换内嵌 SFTP 文件栏')"
+          :aria-label="host ? t('切换内嵌 SFTP 文件栏') : t('切换本地文件栏')"
           @click="toggleSftpDrawer"
         >
           <FolderOpen :size="14" aria-hidden="true" />
@@ -384,7 +385,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
           <span class="bar-label">{{ t('片段') }}</span>
         </button>
         <button
-          v-if="host && monitorSessionId"
+          v-if="monitorSessionId"
           type="button"
           class="bar-btn"
           :class="{ active: serverMonitorEnabled }"
@@ -507,16 +508,18 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
           />
         </div>
         <ServerMonitorBar
-          v-if="host && serverMonitorEnabled && monitorSessionId"
+          v-if="serverMonitorEnabled && monitorSessionId"
           class="shared-monitor"
           :session-id="monitorSessionId"
           :active="active"
+          :local="!host"
+          :wsl="!!drawerWslDistro"
           @close="setServerMonitor(false)"
         />
       </div>
 
       <ResizeHandle
-        v-if="host && sftpOpen"
+        v-if="sftpOpen"
         class="drawer-resize"
         :split="sftpDock === 'bottom' ? 'y' : 'x'"
         :reverse="sftpDock !== 'left'"
@@ -530,11 +533,12 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
       />
 
       <TerminalSftpDrawer
-        v-if="host && sftpMounted"
+        v-if="sftpMounted"
         v-show="sftpOpen"
         class="drawer-slot"
         :style="drawerStyle"
         :host="host"
+        :wsl-distro="drawerWslDistro || undefined"
         :active="active && sftpOpen"
         :dock="sftpDock"
         :dragging="dockDragging"
@@ -542,9 +546,9 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
         :cwd="focusedState.cwd"
         @toggle-dock="toggleSftpDock"
         @toggle-follow="toggleSftpFollow"
-        @popout="(path) => emit('openSftp', host!, path)"
-        @open-project="(project) => emit('openProjectDirect', host!, project)"
-        @open-editor="(file, conn) => emit('openEditor', host!, file, conn)"
+        @popout="(path) => host && emit('openSftp', host, path)"
+        @open-project="(project) => host && emit('openProjectDirect', host, project)"
+        @open-editor="(file, conn) => emit('openEditor', host, file, conn)"
         @sync-to-terminal="syncTerminalToPath"
         @dock-drag-start="onDockDragStart"
         @dock-drag-move="onDockDragMove"
@@ -578,7 +582,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
           aria-hidden="true"
         >
           <FolderOpen :size="13" aria-hidden="true" />
-          <span>{{ t('远程文件') }}</span>
+          <span>{{ drawerTitleLabel }}</span>
         </div>
       </Teleport>
     </div>

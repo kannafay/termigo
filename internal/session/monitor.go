@@ -19,6 +19,7 @@ type ServerMetrics struct {
 	DiskUsed      uint64  `json:"diskUsed"`
 	DiskTotal     uint64  `json:"diskTotal"`
 	DiskPercent   float64 `json:"diskPercent"`
+	DiskLabel     string  `json:"diskLabel,omitempty"`
 	NetRxPerSec   float64 `json:"netRxPerSec"`
 	NetTxPerSec   float64 `json:"netTxPerSec"`
 	Load1         float64 `json:"load1"`
@@ -37,7 +38,7 @@ type monitorState struct {
 	at       time.Time
 }
 
-const monitorScript = `sh -c '
+const monitorScriptBody = `
 LC_ALL=C
 printf "===CPU===\n"
 head -n 1 /proc/stat 2>/dev/null || true
@@ -51,16 +52,18 @@ printf "===NET===\n"
 cat /proc/net/dev 2>/dev/null || true
 printf "===UPTIME===\n"
 cat /proc/uptime 2>/dev/null || true
-'`
+`
 
-// Metrics samples CPU, memory, root disk, network throughput and load average
-// on demand by reusing the terminal's authenticated built-in SSH transport.
+const monitorScript = "sh -c '" + monitorScriptBody + "'"
+
+// Metrics samples CPU, memory, root/system disk, network throughput and load
+// average on demand for built-in SSH, WSL, and local Windows terminals.
 func (s *terminalService) Metrics(ctx context.Context, id string) (ServerMetrics, error) {
 	t := s.sessions.terminal(id)
 	if t == nil {
 		return ServerMetrics{}, errors.New("会话已关闭")
 	}
-	if t.sshClient == nil {
+	if t.sshClient == nil && !t.local {
 		return ServerMetrics{}, errors.New("仅已保存凭据的内置 SSH 会话支持资源监控")
 	}
 	if !t.monitorMu.TryLock() {
@@ -68,11 +71,31 @@ func (s *terminalService) Metrics(ctx context.Context, id string) (ServerMetrics
 	}
 	defer t.monitorMu.Unlock()
 
-	raw, err := runMonitorScript(ctx, t.sshClient)
-	if err != nil {
-		return ServerMetrics{}, err
+	if t.sshClient != nil {
+		raw, err := runMonitorScript(ctx, t.sshClient)
+		if err != nil {
+			return ServerMetrics{}, err
+		}
+		metrics, nextState, err := parseServerMetrics(raw, t.monitorState, time.Now())
+		if err != nil {
+			return ServerMetrics{}, err
+		}
+		t.monitorState = nextState
+		return metrics, nil
 	}
-	metrics, nextState, err := parseServerMetrics(raw, t.monitorState, time.Now())
+	if t.wslDistro != "" {
+		raw, err := runWSLMonitorScript(ctx, t.wslPath, t.wslDistro)
+		if err != nil {
+			return ServerMetrics{}, err
+		}
+		metrics, nextState, err := parseServerMetrics(raw, t.monitorState, time.Now())
+		if err != nil {
+			return ServerMetrics{}, err
+		}
+		t.monitorState = nextState
+		return metrics, nil
+	}
+	metrics, nextState, err := collectLocalMetrics(t.monitorState, time.Now())
 	if err != nil {
 		return ServerMetrics{}, err
 	}
@@ -108,6 +131,7 @@ func parseServerMetrics(raw string, prev monitorState, now time.Time) (ServerMet
 		CPUPercent:  -1,
 		NetRxPerSec: -1,
 		NetTxPerSec: -1,
+		Load1:       -1,
 	}
 	next := monitorState{at: now}
 	valid := false

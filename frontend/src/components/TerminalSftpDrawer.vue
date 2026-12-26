@@ -17,12 +17,15 @@ import type { Project, SftpConnection } from '../composables/sftpConnection'
 import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
 import { nextSftpDock, type SftpDock } from '../terminal/dock'
+import { wslUncPath } from '../terminal/cwd'
 import AppTooltip from './ui/AppTooltip.vue'
+import DirectoryPane from './DirectoryPane.vue'
 import SftpRemote from './SftpRemote.vue'
 import TransferQueue from './TransferQueue.vue'
 
 const props = defineProps<{
-  host: Host
+  host: Host | null
+  wslDistro?: string
   active: boolean
   dock: SftpDock
   dragging?: boolean
@@ -34,7 +37,7 @@ const emit = defineEmits<{
   toggleFollow: []
   popout: [path: string]
   openProject: [project: Project]
-  openEditor: [file: { path: string; name: string }, connection: SftpConnection]
+  openEditor: [file: { path: string; name: string }, connection?: SftpConnection]
   syncToTerminal: [path: string]
   dockDragStart: [point: { x: number; y: number }]
   dockDragMove: [point: { x: number; y: number }]
@@ -49,26 +52,40 @@ const transfers = useTransfers(Sessions, () => props.active)
 provide(transferKey, transfers)
 watch(transfers.pending, (count) => emit('transfers', count), { flush: 'sync' })
 
-const currentRemotePath = shallowRef(props.cwd || '')
-const initialPath = props.cwd || undefined
+function resolveDrawerPath(cwd: string): string {
+  if (props.host) return cwd
+  if (props.wslDistro) {
+    if (cwd.startsWith('/')) return wslUncPath(props.wslDistro, cwd)
+    return cwd || wslUncPath(props.wslDistro)
+  }
+  return cwd
+}
+
+const initialPath = resolveDrawerPath(props.cwd || '')
+const currentRemotePath = shallowRef(initialPath)
 const syncPath = shallowRef<{ path: string; seq: number }>()
 let syncSeq = 0
-let lastSyncedCwd = props.cwd || ''
+let lastSyncedCwd = initialPath
 
 watch(
-  [() => props.cwd, () => props.followCwd, () => props.active],
-  ([cwd, follow, active]) => {
-    if (!follow || !active || !cwd || cwd === lastSyncedCwd) return
-    lastSyncedCwd = cwd
-    syncPath.value = { path: cwd, seq: ++syncSeq }
+  [() => props.cwd, () => props.wslDistro, () => props.followCwd, () => props.active],
+  ([cwd, , follow, active]) => {
+    const resolved = resolveDrawerPath(cwd)
+    if (!follow || !active || !resolved || resolved === lastSyncedCwd) return
+    lastSyncedCwd = resolved
+    syncPath.value = { path: resolved, seq: ++syncSeq }
   },
   { immediate: true },
 )
 
 function onNavigate(path: string) {
   currentRemotePath.value = path
-  if (path === props.cwd) lastSyncedCwd = path
+  if (path === resolveDrawerPath(props.cwd)) lastSyncedCwd = path
 }
+
+const drawerLabel = computed(() =>
+  props.host ? t('远程文件') : props.wslDistro ? t('WSL 文件') : t('本地文件'),
+)
 
 const nextDock = computed(() => nextSftpDock(props.dock))
 const dockTitle = computed(() =>
@@ -145,7 +162,7 @@ onBeforeUnmount(cancelDrag)
 </script>
 
 <template>
-  <aside class="sftp-drawer" :class="{ dragging }" :data-dock="dock" :aria-label="t('远程文件')">
+  <aside class="sftp-drawer" :class="{ dragging }" :data-dock="dock" :aria-label="drawerLabel">
     <div
       class="drawer-head"
       :class="{ dragging }"
@@ -158,7 +175,7 @@ onBeforeUnmount(cancelDrag)
       <div class="drawer-title">
         <GripVertical :size="12" class="drawer-grip" aria-hidden="true" />
         <FolderOpen :size="14" class="drawer-icon" aria-hidden="true" />
-        <span>{{ t('远程文件') }}</span>
+        <span>{{ drawerLabel }}</span>
       </div>
       <div class="drawer-actions">
         <AppTooltip :text="followTitle" side="bottom">
@@ -191,7 +208,7 @@ onBeforeUnmount(cancelDrag)
             <PanelRight v-else :size="13" aria-hidden="true" />
           </button>
         </AppTooltip>
-        <AppTooltip :text="t('在独立 SFTP 页签中打开')" side="bottom">
+        <AppTooltip v-if="host" :text="t('在独立 SFTP 页签中打开')" side="bottom">
           <button
             type="button"
             class="drawer-btn"
@@ -210,6 +227,7 @@ onBeforeUnmount(cancelDrag)
     </div>
     <div class="drawer-body">
       <SftpRemote
+        v-if="host"
         :host="host"
         :active="active"
         :initial-path="initialPath"
@@ -221,6 +239,15 @@ onBeforeUnmount(cancelDrag)
         @open-editor="(file, conn) => emit('openEditor', file, conn)"
         @open-terminal="(_, path) => emit('syncToTerminal', path)"
         @navigate="onNavigate"
+      />
+      <DirectoryPane
+        v-else
+        :wsl-distro="wslDistro"
+        :initial-path="initialPath"
+        :sync-path="syncPath"
+        :active="active"
+        @navigate="onNavigate"
+        @edit-text="(target) => emit('openEditor', { path: target.path, name: target.name })"
       />
     </div>
     <TransferQueue />

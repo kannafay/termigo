@@ -17,6 +17,61 @@ export function shellCdCommand(dir: string): string {
   return `cd -- ${shellQuotePosix(clean)}`
 }
 
+export function wslUncPath(distro: string, posixPath = ''): string {
+  const cleanDistro = distro.trim()
+  if (!cleanDistro || /[\\/:"<>|?*]/.test(cleanDistro)) return ''
+  const base = `\\\\wsl.localhost\\${cleanDistro}`
+  const clean = normalizePosixPath(posixPath)
+  if (!clean || clean === '/') return base
+  return base + clean.replaceAll('/', '\\')
+}
+
+export function localCdCommand(dir: string, shell = ''): string {
+  if (!dir || dir === '此电脑' || forbiddenPathControl.test(dir)) return ''
+  const isWsl = shell === 'wsl' || shell.startsWith('wsl:')
+  const isGitBash = shell === 'gitbash'
+  const isCmd = shell === 'cmd'
+
+  const wslMatch = /^\\\\(?:wsl\.localhost|wsl\$)\\[^\\]+(?:\\(.*))?$/i.exec(dir)
+  if (wslMatch) {
+    if (isWsl) {
+      const rest = (wslMatch[1] ?? '').replaceAll('\\', '/')
+      const posix = normalizePosixPath('/' + rest)
+      return posix ? `cd -- ${shellQuotePosix(posix)}` : ''
+    }
+    if (isCmd) {
+      if (dir.includes('"')) return ''
+      return `pushd "${dir}"`
+    }
+    if (isGitBash) return ''
+    return `Set-Location -LiteralPath '${dir.replaceAll("'", "''")}'`
+  }
+
+  const driveMatch = /^([A-Za-z]):(?:\\(.*))?$/.exec(dir)
+  if (driveMatch) {
+    const drive = driveMatch[1]!.toLowerCase()
+    const rest = (driveMatch[2] ?? '').replaceAll('\\', '/').replace(/^\/+|\/+$/g, '')
+    if (isWsl) {
+      const posix = rest ? `/mnt/${drive}/${rest}` : `/mnt/${drive}`
+      return `cd -- ${shellQuotePosix(posix)}`
+    }
+    if (isGitBash) {
+      const posix = rest ? `/${drive}/${rest}` : `/${drive}`
+      return `cd -- ${shellQuotePosix(posix)}`
+    }
+    if (isCmd) {
+      if (dir.includes('"')) return ''
+      return `cd /d "${dir}"`
+    }
+    return `Set-Location -LiteralPath '${dir.replaceAll("'", "''")}'`
+  }
+
+  if (isWsl || isGitBash) {
+    return shellCdCommand(dir)
+  }
+  return ''
+}
+
 // Parse OSC 7 payload: file://hostname/encoded/path
 export function parseOsc7Path(data: string): string | null {
   if (!data || !/^file:\/\//i.test(data)) return null
@@ -25,6 +80,23 @@ export function parseOsc7Path(data: string): string | null {
     if (parsed.protocol !== 'file:') return null
     const decoded = decodeURIComponent(parsed.pathname)
     return normalizePosixPath(decoded)
+  } catch {
+    return null
+  }
+}
+
+// Parse Windows OSC 7 payload such as file:///C:/Users/kanna
+export function parseWindowsOsc7Path(data: string): string | null {
+  if (!data || !/^file:\/\//i.test(data)) return null
+  try {
+    const parsed = new URL(data)
+    if (parsed.protocol !== 'file:') return null
+    const decoded = decodeURIComponent(parsed.pathname)
+    const match = /^\/([A-Za-z]:\/.*)$/.exec(decoded)
+    if (!match) return null
+    const win = match[1]!.replaceAll('/', '\\').replace(/\\+$/, '')
+    if (forbiddenPathControl.test(win)) return null
+    return win.length === 2 ? win + '\\' : win
   } catch {
     return null
   }

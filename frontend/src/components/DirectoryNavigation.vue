@@ -6,13 +6,15 @@ import { matchShortcut, shortcutHint } from '../shortcuts'
 import type { Host } from '../desktop'
 import type { useDirectory } from '../composables/useDirectory'
 import { formatTarget } from '../composables/useHosts'
+import { wslUncPath } from '../terminal/cwd'
 import AppTooltip from './ui/AppTooltip.vue'
 import ProjectPath from './ProjectPath.vue'
 
-const { directory, label, host, projectRoot, offline } = defineProps<{
+const { directory, label, host, wslDistro, projectRoot, offline } = defineProps<{
   directory: ReturnType<typeof useDirectory>
   label: string
   host?: Host
+  wslDistro?: string
   projectRoot?: string
   offline: boolean
 }>()
@@ -45,7 +47,15 @@ const controls = computed(() => [
         },
       ]
     : []),
-  ...(projectRoot ? [] : [{ icon: House, text: t('主目录'), run: () => navigate('') }]),
+  ...(projectRoot
+    ? []
+    : [
+        {
+          icon: House,
+          text: t('主目录'),
+          run: () => navigate(wslDistro ? wslUncPath(wslDistro) : ''),
+        },
+      ]),
   { icon: RefreshCw, text: t('刷新'), command: 'refresh' as const, run: refresh, disabled: loading.value },
 ])
 
@@ -85,12 +95,12 @@ defineExpose({ navigateByKey })
 <template>
   <div class="toolbar">
     <AppTooltip
-      :text="host ? host.name + '\n' + formatTarget(host) : t('本地')"
-      :disabled="!host"
+      :text="host ? host.name + '\n' + formatTarget(host) : wslDistro ? `WSL · ${wslDistro}` : t('本地')"
+      :disabled="!host && !wslDistro"
     >
       <h2>
         <component :is="host ? Server : Monitor" />
-        <span class="truncate">{{ host?.name ?? t('本地') }}</span>
+        <span class="truncate">{{ host?.name ?? (wslDistro ? `WSL · ${wslDistro}` : t('本地')) }}</span>
       </h2>
     </AppTooltip>
     <slot />

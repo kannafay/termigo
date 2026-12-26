@@ -102,6 +102,14 @@ func (s *fileService) ChangeRemote(ctx context.Context, id string, change files.
 	})
 }
 
+func (s *fileService) ReadLocalText(ctx context.Context, dir, name string) (files.TextDocument, error) {
+	return files.ReadLocalText(ctx, dir, name)
+}
+
+func (s *fileService) SaveLocalText(ctx context.Context, edit files.TextEdit) (string, error) {
+	return files.SaveLocalText(ctx, edit)
+}
+
 func (s *fileService) ReadRemoteText(ctx context.Context, id, dir, name string) (files.TextDocument, error) {
 	return readRemote(ctx, s.sessions.file(id), 60*time.Second, func(ctx context.Context, client *sftp.Client) (files.TextDocument, error) {
 		return files.ReadText(ctx, client, dir, name, func() {})
