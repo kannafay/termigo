@@ -34,6 +34,7 @@ import {
 } from '../terminal/layout'
 import { serverMonitorEnabled, setServerMonitor, toggleServerMonitor } from '../terminal/monitor'
 import { localShellName } from '../terminal/shells'
+import { toast } from '../toast'
 import ServerMonitorBar from './ServerMonitorBar.vue'
 import TerminalPane from './TerminalPane.vue'
 import TerminalSftpDrawer from './TerminalSftpDrawer.vue'
@@ -294,7 +295,7 @@ function toggleSftpFollow() {
 function syncTerminalToPath(path: string) {
   const pane = focusedPaneRef()
   if (pane?.changeDirectory(path)) return
-  if (props.host) emit('openSftp', props.host, path)
+  toast.warning(t('当前终端未连接，无法切换目录'))
 }
 
 function measureArea() {

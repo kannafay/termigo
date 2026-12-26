@@ -523,7 +523,11 @@ async function start(automatic = false) {
     resizer.resetSession(key, openCols, openRows)
     resizer.expectRepaint()
     resizer.schedule()
-    const startupCommand = combineStartupCommands(props.initialPath, props.host?.startupCommand)
+    const startupCommand = props.host
+      ? combineStartupCommands(props.initialPath, props.host.startupCommand)
+      : props.initialPath
+        ? localCdCommand(props.initialPath, props.shell)
+        : ''
     const shouldCapturePassword =
       !!props.host?.id &&
       !props.host.hasSecret &&
@@ -535,7 +539,7 @@ async function start(automatic = false) {
     startupRunner = startupCommand
       ? createStartupRunner({
           command: startupCommand,
-          authenticated: !!props.host?.hasSecret,
+          authenticated: !props.host || !!props.host.hasSecret,
           send: (payload) => {
             if (!disposed && id.value === key) writeSession(key, payload)
           },

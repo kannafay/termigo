@@ -104,7 +104,7 @@ export function useTabs() {
         skipForwards,
         shell: localShell,
         customTitle: !!custom && custom !== fallbackTitle,
-        initialPath: host && initialPath ? initialPath : undefined,
+        initialPath: initialPath || undefined,
       },
       index,
     )
@@ -138,7 +138,7 @@ export function useTabs() {
     files(host, index > 0 ? index : tabs.value.length, path)
   }
 
-  function openTerminalAt(host: Host, path = '', afterTabKey?: number) {
+  function openTerminalAt(host: Host | null, path = '', afterTabKey?: number) {
     const index = afterTabKey === undefined ? tabs.value.length : tabs.value.findIndex((t) => t.key === afterTabKey) + 1
     open(host, index > 0 ? index : tabs.value.length, false, undefined, path)
   }

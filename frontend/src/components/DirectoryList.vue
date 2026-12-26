@@ -22,13 +22,14 @@ import {
   Link2,
   LockKeyhole,
   Pencil,
+  SquareTerminal,
   Trash2,
   Upload,
   X,
 } from 'lucide-vue-next'
 import type { Directory, Entry } from '../desktop'
 import { canEdit, type FileAction } from '../composables/fileActions'
-import { sortedEntries, type Column } from '../composables/useDirectory'
+import { childPath, sortedEntries, type Column } from '../composables/useDirectory'
 import { transferable, useFileSelection } from '../composables/useFileSelection'
 import { useFileDrop } from '../composables/useFileDrop'
 import { transferKey } from '../composables/useTransfers'
@@ -44,11 +45,13 @@ const props = defineProps<{
   blocked: boolean
   projectRoot?: string
   canOpenProject: boolean
+  terminalAction?: 'sync' | 'open'
 }>()
 const emit = defineEmits<{
   open: [entry: Entry]
   openWith: [entry: Entry]
   project: [entry?: Entry]
+  terminal: [path: string]
   edit: [action: FileAction, items: Entry[], index: number]
   compress: [names: string[]]
   extract: [entry: Entry]
@@ -96,6 +99,16 @@ const isArchive = computed(() => {
   const name = singleFile.value?.name.toLowerCase() ?? ''
   return /\.(tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar|zip)$/.test(name)
 })
+const terminalTargetPath = computed(() => {
+  if (choosing.value || !props.terminalAction) return ''
+  if (selected.value.length === 1) {
+    const item = selected.value[0]!
+    if (item.kind === 'directory' || item.kind === 'drive') {
+      return childPath(props.directory.path, item, props.remote)
+    }
+  }
+  return props.directory.path !== '此电脑' ? props.directory.path : ''
+})
 const locked = computed(
   () => props.loading || props.blocked || busy.value || props.directory.path === '此电脑',
 )
@@ -118,9 +131,18 @@ const actions = computed(() => {
     disabled: !props.canOpenProject || !folder.value,
     run: () => folder.value && emit('project', folder.value),
   }
+  const terminalMenuItem = props.terminalAction
+    ? {
+        label: props.terminalAction === 'sync' ? t('终端定位到这里') : t('在此处打开终端'),
+        icon: SquareTerminal,
+        disabled: props.loading || props.blocked || !terminalTargetPath.value,
+        run: () => terminalTargetPath.value && emit('terminal', terminalTargetPath.value),
+      }
+    : undefined
   if (choosing.value) return [projectAction]
   return [
     ...(props.remote && !props.projectRoot && folder.value ? [projectAction] : []),
+    ...(terminalMenuItem && !singleFile.value ? [terminalMenuItem] : []),
     ...(!folder.value
       ? [
           {
@@ -138,6 +160,7 @@ const actions = computed(() => {
       disabled: locked.value || selected.value.length !== 1 || !transferable(selected.value[0]!),
       run: () => selected.value[0] && emit('openWith', selected.value[0]),
     },
+    ...(terminalMenuItem && singleFile.value ? [terminalMenuItem] : []),
     ...(!props.projectRoot && singleFile.value && ready.value
       ? [
           {

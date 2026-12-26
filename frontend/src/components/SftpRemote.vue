@@ -113,6 +113,7 @@ onBeforeUnmount(() => {
     :sync-path="syncPath"
     :project="project"
     :project-width="projectWidth"
+    :terminal-action="project ? undefined : embedded ? 'sync' : 'open'"
     @project="openProject"
     @open-terminal="emit('openTerminal', host, $event)"
     @navigate="(lastPath = $event), emit('navigate', $event)"

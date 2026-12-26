@@ -250,7 +250,9 @@ onBeforeUnmount(cancelDrag)
         :initial-path="initialPath"
         :sync-path="syncPath"
         :active="active"
+        terminal-action="sync"
         @navigate="onNavigate"
+        @open-terminal="emit('syncToTerminal', $event)"
         @edit-text="(target) => emit('openEditor', { path: target.path, name: target.name })"
       />
     </div>

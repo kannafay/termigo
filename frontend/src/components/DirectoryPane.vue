@@ -33,6 +33,7 @@ const {
   projectWidth = 0,
   files,
   active = false,
+  terminalAction,
 } = defineProps<{
   remote?: { host: Host; id: string }
   wslDistro?: string
@@ -42,6 +43,7 @@ const {
   projectWidth?: number
   files?: ProjectFiles
   active?: boolean
+  terminalAction?: 'sync' | 'open'
 }>()
 const emit = defineEmits<{
   navigate: [path: string]
@@ -50,6 +52,9 @@ const emit = defineEmits<{
   openTerminal: [path: string]
 }>()
 const projectRoot = project?.root
+const effectiveTerminalAction = computed(() =>
+  projectRoot !== undefined ? undefined : (terminalAction ?? (remote ? 'open' : undefined)),
+)
 const editor = useTemplateRef('editor')
 const offline = computed(() => !!files && !remote?.id)
 const selectedFile = computed(() => files?.selected.value)
@@ -358,10 +363,13 @@ onMounted(() => {
             <Search />
           </button>
         </AppTooltip>
-        <AppTooltip v-if="remote && projectRoot === undefined" :text="t('在当前目录打开终端')">
+        <AppTooltip
+          v-if="remote && projectRoot === undefined"
+          :text="effectiveTerminalAction === 'sync' ? t('终端定位到当前目录') : t('在当前目录打开终端')"
+        >
           <button
             class="icon-btn"
-            :aria-label="t('在当前目录打开终端')"
+            :aria-label="effectiveTerminalAction === 'sync' ? t('终端定位到当前目录') : t('在当前目录打开终端')"
             :disabled="!current || loading"
             @click="current && emit('openTerminal', current.path)"
           >
@@ -427,7 +435,9 @@ onMounted(() => {
             @open-with="openWith(current?.path, $event)"
             :project-root="projectRoot"
             :can-open-project="!!canOpenProject"
+            :terminal-action="effectiveTerminalAction"
             @project="openProject"
+            @terminal="emit('openTerminal', $event)"
             @open="open"
             @edit="beginEdit"
             @compress="openCompress"

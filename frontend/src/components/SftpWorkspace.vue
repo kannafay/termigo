@@ -28,7 +28,7 @@ const emit = defineEmits<{
   transfers: [count: number]
   project: [project: Project]
   openEditor: [host: Host | null, file: { path: string; name: string }, connection?: SftpConnection]
-  openTerminal: [host: Host, path: string]
+  openTerminal: [host: Host | null, path: string]
 }>()
 const transfers = useTransfers(Sessions, () => props.active && !props.project)
 provide(transferKey, transfers)
@@ -94,7 +94,9 @@ onBeforeUnmount(() => observer.disconnect())
       <DirectoryPane
         v-if="!project"
         ref="local"
+        terminal-action="open"
         @focusin="localFocused = true"
+        @open-terminal="emit('openTerminal', null, $event)"
         @edit-text="(target) => emit('openEditor', null, { path: target.path, name: target.name })"
       />
       <ResizeHandle
