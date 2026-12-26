@@ -213,6 +213,23 @@ const paneGhostLabel = computed(() => {
   return terminalCount.value > 1 ? t('分屏 {0}', paneDisplayIndex.value.get(key) ?? key + 1) : t('终端')
 })
 
+const paneGhostStyle = computed<Record<string, string>>(() => {
+  const pt = paneGhostPoint.value
+  if (!pt) return {}
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const flipX = pt.x + 150 > vw
+  const flipY = pt.y + 48 > vh
+  return {
+    ...(flipX
+      ? { right: `${Math.round(Math.max(8, vw - (pt.x - 14)))}px` }
+      : { left: `${Math.round(Math.max(8, pt.x + 14))}px` }),
+    ...(flipY
+      ? { bottom: `${Math.round(Math.max(8, vh - (pt.y - 14)))}px` }
+      : { top: `${Math.round(Math.max(8, pt.y + 14))}px` }),
+  }
+})
+
 watch(
   [() => props.active, totalPaneCount],
   ([active, count]) => {
@@ -559,7 +576,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             <div
               v-if="draggingPaneKey !== null && paneGhostPoint"
               class="dock-ghost popup-surface"
-              :style="{ left: paneGhostPoint.x + 14 + 'px', top: paneGhostPoint.y + 14 + 'px' }"
+              :style="paneGhostStyle"
               aria-hidden="true"
             >
               <FolderOpen v-if="draggingPaneKey === FILES_PANE_KEY" :size="13" aria-hidden="true" />
@@ -785,6 +802,8 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
   color: var(--ink);
   font-size: 12px;
   font-weight: 550;
+  width: max-content;
+  white-space: nowrap;
   pointer-events: none;
   opacity: 0.94;
 }
