@@ -24,7 +24,7 @@ import type { Host } from '../desktop'
 import type { EditStatus } from '../composables/useExitProtection'
 import type { Project, SftpConnection } from '../composables/sftpConnection'
 import { formatTarget } from '../composables/useHosts'
-import { confirmCloseTab, splitActions } from '../composables/useTabActions'
+import { confirmCloseTab, setConfirmCloseTab, splitActions } from '../composables/useTabActions'
 import { useBroadcastContext } from '../composables/useBroadcast'
 import { nextSftpDock, parseSftpDock, sftpDockStorageKey, type SftpDock } from '../terminal/dock'
 import {
@@ -336,8 +336,12 @@ function close(key: number, force = false) {
   else props.layout.close(key)
 }
 
-function confirmClosePane() {
+function confirmClosePane(dontAsk = false) {
   if (pendingClosePane.value === null) return
+  if (dontAsk) {
+    setConfirmCloseTab(false)
+    toast.info(t('已关闭确认提示，可在「设置 → 通用」中重新开启'))
+  }
   close(pendingClosePane.value, true)
 }
 
@@ -598,6 +602,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
       :title="t('关闭当前分屏')"
       :description="t('关闭该分屏？将断开当前终端会话。')"
       :confirm-label="t('关闭当前分屏')"
+      :dont-ask-label="t('不再提醒')"
       @close="pendingClosePane = null"
       @confirm="confirmClosePane"
     />

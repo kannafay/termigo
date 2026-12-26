@@ -84,7 +84,13 @@ export function useTabActions(
   shouldConfirmClose: () => boolean = () => confirmCloseTab.value,
 ) {
   const confirming = shallowRef(false)
-  const request = shallowRef({ title: '', description: '', confirmLabel: '', keys: [] as number[] })
+  const request = shallowRef({
+    title: '',
+    description: '',
+    confirmLabel: '',
+    keys: [] as number[],
+    canSuppress: false,
+  })
 
   const affected = computed(() => tabs().filter((tab) => request.value.keys.includes(tab.key)))
   const impact = computed(() => closeImpact(affected.value))
@@ -114,6 +120,7 @@ export function useTabActions(
       description: baseDescription,
       confirmLabel: title,
       keys: [key],
+      canSuppress: confirmSession && !tabImpact.needsConfirmation,
     }
     confirming.value = true
   }
@@ -142,7 +149,13 @@ export function useTabActions(
         right: t('关闭「{0}」右边的 {1} 个会话？', label, total),
         all: t('关闭全部 {0} 个会话？', total),
       }
-      request.value = { title: titles[scope], description: descriptions[scope], confirmLabel: t('关闭会话'), keys }
+      request.value = {
+        title: titles[scope],
+        description: descriptions[scope],
+        confirmLabel: t('关闭会话'),
+        keys,
+        canSuppress: false,
+      }
       confirming.value = true
     }
 
@@ -173,8 +186,11 @@ export function useTabActions(
     ]
   }
 
-  function confirmClose() {
+  function confirmClose(dontAsk = false) {
     if (!confirming.value || impact.value.blocked) return
+    if (dontAsk && request.value.canSuppress && !impact.value.needsConfirmation) {
+      setConfirmCloseTab(false)
+    }
     confirming.value = false
     close(request.value.keys)
   }

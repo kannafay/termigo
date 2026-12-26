@@ -4,7 +4,7 @@ import { setImmediate } from 'node:timers/promises'
 import { effectScope, shallowRef, watch } from 'vue'
 import { closeImpact, useExitProtection, watchEdits } from '../src/composables/useExitProtection.ts'
 import { useRemoteText } from '../src/composables/useRemoteText.ts'
-import { useTabActions } from '../src/composables/useTabActions.ts'
+import { confirmCloseTab, setConfirmCloseTab, useTabActions } from '../src/composables/useTabActions.ts'
 import { useTabs } from '../src/composables/useTabs.ts'
 import { useTransfers } from '../src/composables/useTransfers.ts'
 
@@ -271,4 +271,21 @@ test('tab close confirmation protects terminal, split and SFTP tabs while clean 
   actions.closeOne(editorKey)
   assert.equal(actions.confirming.value, false)
   assert.equal(tabs().length, 1)
+
+  // Checking "不再提醒" disables future session close confirmations, but never bypasses unsaved edits.
+  setConfirmCloseTab(true)
+  t.after(() => setConfirmCloseTab(true))
+  const sftpTab = tabs()[0]
+  sftpTab.activity.edits = { dirty: 1, saving: false }
+  actions.closeOne(sftpTab.key)
+  assert.equal(actions.request.value.canSuppress, false)
+  actions.confirmClose(true)
+  assert.equal(confirmCloseTab.value, true)
+
+  open(null)
+  const cleanTerm = tabs()[0]
+  actions.closeOne(cleanTerm.key)
+  assert.equal(actions.request.value.canSuppress, true)
+  actions.confirmClose(true)
+  assert.equal(confirmCloseTab.value, false)
 })

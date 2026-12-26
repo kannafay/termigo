@@ -27,6 +27,7 @@ import { hostIconComponent } from './hostAppearance'
 import { projectFileIcon } from './projectFileIcon'
 import { shellIcon } from './shellIcon'
 import { useTabActions } from '../composables/useTabActions'
+import { toast } from '../toast'
 import { useTabDrag } from '../composables/useTabDrag'
 import { useTabScroll } from '../composables/useTabScroll'
 import { useBroadcastContext } from '../composables/useBroadcast'
@@ -75,6 +76,13 @@ const { actions, confirming, request, impact, description, closeOne, confirmClos
   (host) => emit('project', host),
   queueRename,
 )
+function onConfirmTabClose(dontAsk: boolean) {
+  const suppress = dontAsk && request.value.canSuppress && !impact.value.needsConfirmation
+  confirmClose(dontAsk)
+  if (suppress) {
+    toast.info(t('已关闭确认提示，可在「设置 → 通用」中重新开启'))
+  }
+}
 const dialogOpen = useCoveredByDialog()
 const broadcast = useBroadcastContext()
 const brand = useTemplateRef('brand')
@@ -515,8 +523,9 @@ watch([labels, editingKey], measureSessions, { flush: 'post' })
     :description="description"
     :confirm-disabled="impact.blocked"
     :confirm-label="impact.dirty ? t('放弃修改并关闭') : request.confirmLabel || t('关闭会话')"
+    :dont-ask-label="request.canSuppress && !impact.needsConfirmation ? t('不再提醒') : undefined"
     @close="confirming = false"
-    @confirm="confirmClose"
+    @confirm="onConfirmTabClose"
   />
 </template>
 

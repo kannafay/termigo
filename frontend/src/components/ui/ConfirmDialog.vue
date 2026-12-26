@@ -1,21 +1,31 @@
 <script setup lang="ts">
 import { t } from '../../i18n.ts'
-import type { Component } from 'vue'
+import { shallowRef, watch, type Component } from 'vue'
 import { CircleAlert } from 'lucide-vue-next'
+import AppCheckbox from './AppCheckbox.vue'
 import AppDialog from './AppDialog.vue'
 
-defineProps<{
+const props = defineProps<{
   open: boolean
   title: string
   icon?: Component
   description: string
   confirmLabel: string
   confirmDisabled?: boolean
+  dontAskLabel?: string
   primary?: boolean
   busy?: boolean
   error?: string
 }>()
-defineEmits<{ close: []; confirm: [] }>()
+defineEmits<{ close: []; confirm: [dontAsk: boolean] }>()
+
+const dontAsk = shallowRef(false)
+watch(
+  () => props.open,
+  (visible) => {
+    if (visible) dontAsk.value = false
+  },
+)
 </script>
 
 <template>
@@ -30,12 +40,13 @@ defineEmits<{ close: []; confirm: [] }>()
     @close="$emit('close')"
   >
     <div class="actions">
+      <AppCheckbox v-if="dontAskLabel" v-model="dontAsk" class="dont-ask">{{ dontAskLabel }}</AppCheckbox>
       <button class="button" data-autofocus :disabled="busy" @click="$emit('close')">{{ t('取消') }}</button>
       <button
         class="button"
         :class="primary ? 'primary' : 'delete'"
         :disabled="busy || confirmDisabled"
-        @click="$emit('confirm')"
+        @click="$emit('confirm', dontAsk)"
       >
         {{ busy ? t('处理中…') : confirmLabel }}
       </button>
@@ -44,6 +55,11 @@ defineEmits<{ close: []; confirm: [] }>()
 </template>
 
 <style scoped>
+.dont-ask {
+  margin-right: auto;
+  justify-content: flex-start;
+  padding-inline: 2px 4px;
+}
 .button[data-autofocus]:focus {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
