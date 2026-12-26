@@ -10,6 +10,7 @@ import {
   Download,
   FileText,
   FolderOpen,
+  GripVertical,
   Highlighter,
   LoaderCircle,
   Radio,
@@ -65,6 +66,7 @@ import ScrollArea from './ui/ScrollArea.vue'
 const props = defineProps<{
   tabKey: number
   paneKey: number
+  paneIndex?: number
   paneCount: number
   title: string
   host: Host | null
@@ -72,6 +74,7 @@ const props = defineProps<{
   initialPath?: string
   active: boolean
   focused: boolean
+  dragging?: boolean
   skipForwards: boolean
   paneActions: () => (Action & { command?: ShortcutId })[]
   autoReconnect: boolean
@@ -81,6 +84,10 @@ const emit = defineEmits<{
   connected: [host: Host]
   openSftp: [host: Host, path: string]
   hostsUpdated: [hosts: Host[]]
+  paneDragStart: [point: { x: number; y: number }]
+  paneDragMove: [point: { x: number; y: number }]
+  paneDragEnd: [point: { x: number; y: number }]
+  paneDragCancel: []
   state: [info: { sessionId: string; connected: boolean; canMonitor: boolean; cwd: string; wslDistro: string }]
 }>()
 const broadcast = useBroadcastContext()
@@ -708,8 +715,68 @@ watch(terminalFont, (font) => {
   terminal.options = font
   resizer.schedule()
 })
+let paneDrag:
+  | { id: number; handle: HTMLElement; startX: number; startY: number; moved: boolean }
+  | undefined
+
+function onPaneDragEscape(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  cancelPaneDrag()
+}
+
+function cancelPaneDrag() {
+  const current = paneDrag
+  if (!current) return
+  paneDrag = undefined
+  window.removeEventListener('blur', cancelPaneDrag)
+  window.removeEventListener('keydown', onPaneDragEscape, true)
+  if (current.handle.hasPointerCapture(current.id)) current.handle.releasePointerCapture(current.id)
+  if (current.moved) emit('paneDragCancel')
+}
+
+function startPaneDrag(event: PointerEvent) {
+  if (!event.isPrimary || event.button !== 0 || paneDrag || props.paneCount <= 1) return
+  if ((event.target as Element | null)?.closest('.pane-head-actions')) return
+  event.preventDefault()
+  const handle = event.currentTarget as HTMLElement
+  handle.setPointerCapture(event.pointerId)
+  paneDrag = {
+    id: event.pointerId,
+    handle,
+    startX: event.clientX,
+    startY: event.clientY,
+    moved: false,
+  }
+  window.addEventListener('blur', cancelPaneDrag)
+  window.addEventListener('keydown', onPaneDragEscape, true)
+}
+
+function movePaneDrag(event: PointerEvent) {
+  const current = paneDrag
+  if (!current || event.pointerId !== current.id) return
+  if (!current.moved) {
+    if (Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < 6) return
+    current.moved = true
+    emit('paneDragStart', { x: event.clientX, y: event.clientY })
+    return
+  }
+  emit('paneDragMove', { x: event.clientX, y: event.clientY })
+}
+
+function endPaneDrag(event: PointerEvent) {
+  const current = paneDrag
+  if (!current || event.pointerId !== current.id) return
+  paneDrag = undefined
+  window.removeEventListener('blur', cancelPaneDrag)
+  window.removeEventListener('keydown', onPaneDragEscape, true)
+  if (current.handle.hasPointerCapture(current.id)) current.handle.releasePointerCapture(current.id)
+  if (current.moved) emit('paneDragEnd', { x: event.clientX, y: event.clientY })
+}
+
 onBeforeUnmount(() => {
   disposed = true
+  cancelPaneDrag()
   hostStatus?.clear(statusKey)
   unregisterBroadcast?.()
   highlighter?.dispose()
@@ -728,10 +795,37 @@ onUnmounted(() => terminal?.dispose())
 <template>
   <div
     class="pane"
-    :class="{ broadcasting }"
+    :class="{ broadcasting, dragging }"
     :style="{ backgroundColor: terminalColors.background }"
     @mousedown.left.self.prevent="focusActivePane"
   >
+    <div
+      v-if="paneCount > 1"
+      class="pane-head"
+      :class="{ focused, dragging }"
+      @pointerdown="startPaneDrag"
+      @pointermove="movePaneDrag"
+      @pointerup="endPaneDrag"
+      @pointercancel="cancelPaneDrag"
+      @lostpointercapture="cancelPaneDrag"
+    >
+      <div class="pane-head-title">
+        <GripVertical :size="12" class="pane-grip" aria-hidden="true" />
+        <span class="pane-dot" :data-connected="id && !ended ? '' : undefined" aria-hidden="true" />
+        <span class="pane-name truncate">{{ t('分屏 {0}', paneIndex ?? paneKey + 1) }}</span>
+        <span v-if="currentCwd" class="pane-cwd truncate">{{ currentCwd }}</span>
+      </div>
+      <div class="pane-head-actions">
+        <button
+          type="button"
+          class="pane-close-btn"
+          :aria-label="t('关闭当前分屏')"
+          @click.stop="emit('close')"
+        >
+          <X :size="12" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
     <div class="screen" @mousedown.left.self.prevent="focusActivePane">
       <ActionMenu context :label="t('终端操作')" :items="actions">
         <div
@@ -808,6 +902,82 @@ onUnmounted(() => terminal?.dispose())
   overflow: clip;
   container-type: inline-size;
   padding-bottom: 10px;
+}
+.pane.dragging {
+  opacity: 0.52;
+}
+.pane-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 26px;
+  padding: 0 6px 0 8px;
+  background: color-mix(in srgb, var(--panel) 55%, var(--canvas));
+  border-bottom: 1px solid var(--group-divider);
+  cursor: grab;
+  touch-action: none;
+}
+.pane-head.dragging {
+  cursor: grabbing;
+}
+.pane-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.pane-head.focused .pane-head-title {
+  color: var(--ink);
+}
+.pane-grip {
+  flex: none;
+  color: var(--placeholder);
+}
+.pane-head:hover .pane-grip,
+.pane-head.dragging .pane-grip {
+  color: var(--muted);
+}
+.pane-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.pane-dot[data-connected] {
+  background: var(--status-connected);
+}
+.pane-name {
+  font-weight: 540;
+  white-space: nowrap;
+}
+.pane-cwd {
+  color: var(--muted);
+  font: 11px/1.2 var(--mono);
+  min-width: 0;
+}
+.pane-head-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  cursor: default;
+}
+.pane-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.pane-close-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
 }
 .pane.broadcasting::after {
   content: '';

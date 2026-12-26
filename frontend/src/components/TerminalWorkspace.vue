@@ -3,6 +3,7 @@ import { t } from '../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, reactive, shallowRef, useTemplateRef, watch } from 'vue'
 import {
   Activity,
+  ArrowLeftRight,
   Columns2,
   FileText,
   Folder,
@@ -11,9 +12,11 @@ import {
   PanelBottom,
   PanelLeft,
   PanelRight,
+  PanelTop,
   Radio,
   Rows2,
   Search,
+  SquareTerminal,
   SquareX,
   X,
 } from 'lucide-vue-next'
@@ -30,7 +33,12 @@ import {
   sftpDockStorageKey,
   type SftpDock,
 } from '../terminal/dock'
-import type { PaneLayout } from '../terminal/layout'
+import {
+  resolvePaneDropTarget,
+  type PaneDropPosition,
+  type PaneLayout,
+  type Rect,
+} from '../terminal/layout'
 import { serverMonitorEnabled, setServerMonitor, toggleServerMonitor } from '../terminal/monitor'
 import { localShellName } from '../terminal/shells'
 import ServerMonitorBar from './ServerMonitorBar.vue'
@@ -116,6 +124,72 @@ const drawerTitleLabel = computed(() =>
   props.host ? t('远程文件') : drawerWslDistro.value ? t('WSL 文件') : t('本地文件'),
 )
 const hasSplits = computed(() => props.layout.geometry.panes.length > 1)
+// Keep DOM order stable by pane key so rearranging splits never remounts live terminals.
+const renderedPanes = computed(() =>
+  props.layout.bounds.width ? [...props.layout.geometry.panes].sort((a, b) => a.key - b.key) : [],
+)
+const paneDisplayIndex = computed(() => {
+  const map = new Map<number, number>()
+  props.layout.geometry.panes.forEach((pane, idx) => map.set(pane.key, idx + 1))
+  return map
+})
+
+const draggingPaneKey = shallowRef<number | null>(null)
+const paneDropTarget = shallowRef<{ targetKey: number; position: PaneDropPosition; preview: Rect } | null>(null)
+const paneGhostPoint = shallowRef<{ x: number; y: number } | null>(null)
+
+function resolvePaneDrag(sourceKey: number, point: { x: number; y: number }) {
+  const rect = area.value?.getBoundingClientRect()
+  if (!rect) return null
+  return resolvePaneDropTarget(
+    { x: point.x - rect.left, y: point.y - rect.top },
+    props.layout.geometry.panes,
+    sourceKey,
+  )
+}
+
+function onPaneDragStart(paneKey: number, point: { x: number; y: number }) {
+  draggingPaneKey.value = paneKey
+  paneGhostPoint.value = point
+  paneDropTarget.value = resolvePaneDrag(paneKey, point)
+}
+
+function onPaneDragMove(paneKey: number, point: { x: number; y: number }) {
+  if (draggingPaneKey.value !== paneKey) return
+  paneGhostPoint.value = point
+  paneDropTarget.value = resolvePaneDrag(paneKey, point)
+}
+
+function onPaneDragEnd(paneKey: number, point: { x: number; y: number }) {
+  const target = resolvePaneDrag(paneKey, point) ?? paneDropTarget.value
+  draggingPaneKey.value = null
+  paneDropTarget.value = null
+  paneGhostPoint.value = null
+  if (target) props.layout.movePane(paneKey, target.targetKey, target.position)
+}
+
+function onPaneDragCancel() {
+  draggingPaneKey.value = null
+  paneDropTarget.value = null
+  paneGhostPoint.value = null
+}
+
+const paneDropLabel = computed(() => {
+  const pos = paneDropTarget.value?.position
+  if (!pos) return ''
+  if (pos === 'swap') return t('交换位置')
+  if (pos === 'left') return t('移到左侧')
+  if (pos === 'right') return t('移到右侧')
+  if (pos === 'top') return t('移到上方')
+  return t('移到下方')
+})
+
+watch(
+  [() => props.active, hasSplits],
+  ([active, splits]) => {
+    if (!active || !splits) onPaneDragCancel()
+  },
+)
 
 watch(
   () => props.layout.geometry.panes.map((p) => p.key),
@@ -469,12 +543,13 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
       <div class="terminal-column">
         <div ref="area" class="terminals">
           <TerminalPane
-            v-for="pane in layout.bounds.width ? layout.geometry.panes : []"
+            v-for="pane in renderedPanes"
             :key="pane.key"
             ref="panes"
             :style="position(pane)"
             :tab-key="tabKey"
             :pane-key="pane.key"
+            :pane-index="paneDisplayIndex.get(pane.key)"
             :pane-count="layout.geometry.panes.length"
             :title="title"
             :host="host"
@@ -482,6 +557,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             :initial-path="pane.key === 0 ? initialPath : undefined"
             :active="active"
             :focused="layout.current === pane.key"
+            :dragging="draggingPaneKey === pane.key"
             :skip-forwards="skipForwards || pane.key !== 0"
             :pane-actions="() => splitActions(layout, pane.key)"
             :auto-reconnect="autoReconnect"
@@ -491,12 +567,17 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             @connected="emit('connected', $event)"
             @open-sftp="(h, p) => emit('openSftp', h, p)"
             @hosts-updated="emit('hostsUpdated', $event)"
+            @pane-drag-start="onPaneDragStart(pane.key, $event)"
+            @pane-drag-move="onPaneDragMove(pane.key, $event)"
+            @pane-drag-end="onPaneDragEnd(pane.key, $event)"
+            @pane-drag-cancel="onPaneDragCancel"
             @state="updatePaneState(pane.key, $event)"
             @close="close(pane.key)"
           />
           <ResizeHandle
             v-for="divider in layout.geometry.dividers"
             :key="'split-' + divider.split.key"
+            class="split-resize"
             :split="divider.split.axis"
             :style="position(divider)"
             :size="divider.size"
@@ -506,6 +587,32 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             @preview="layout.preview = $event === undefined ? undefined : { key: divider.split.key, size: $event }"
             @change="layout.resize(divider, $event)"
           />
+          <div
+            v-if="draggingPaneKey !== null && paneDropTarget"
+            class="dock-preview"
+            :style="position(paneDropTarget.preview)"
+            aria-hidden="true"
+          >
+            <span class="dock-preview-badge">
+              <ArrowLeftRight v-if="paneDropTarget.position === 'swap'" :size="14" aria-hidden="true" />
+              <PanelLeft v-else-if="paneDropTarget.position === 'left'" :size="14" aria-hidden="true" />
+              <PanelRight v-else-if="paneDropTarget.position === 'right'" :size="14" aria-hidden="true" />
+              <PanelTop v-else-if="paneDropTarget.position === 'top'" :size="14" aria-hidden="true" />
+              <PanelBottom v-else :size="14" aria-hidden="true" />
+              {{ paneDropLabel }}
+            </span>
+          </div>
+          <Teleport to="body">
+            <div
+              v-if="draggingPaneKey !== null && paneGhostPoint"
+              class="dock-ghost popup-surface"
+              :style="{ left: paneGhostPoint.x + 14 + 'px', top: paneGhostPoint.y + 14 + 'px' }"
+              aria-hidden="true"
+            >
+              <SquareTerminal :size="13" aria-hidden="true" />
+              <span>{{ t('分屏 {0}', paneDisplayIndex.get(draggingPaneKey) ?? draggingPaneKey + 1) }}</span>
+            </div>
+          </Teleport>
         </div>
         <ServerMonitorBar
           v-if="serverMonitorEnabled && monitorSessionId"
@@ -734,6 +841,9 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
 }
 .drawer-resize {
   z-index: 4;
+}
+.split-resize {
+  z-index: 5;
 }
 .dock-preview {
   position: absolute;

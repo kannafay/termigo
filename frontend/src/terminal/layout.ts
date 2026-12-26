@@ -1,11 +1,12 @@
 import { computed, reactive, ref, shallowRef } from 'vue'
 
 export type Axis = 'x' | 'y'
+export type PaneDropPosition = 'swap' | 'left' | 'right' | 'top' | 'bottom'
 type Section = number | Split
 type Split = { key: number; axis: Axis; ratio: number; first: Section; second: Section }
 export type SplitSnapshot = number | { axis: Axis; ratio: number; first: SplitSnapshot; second: SplitSnapshot }
-type Rect = { x: number; y: number; width: number; height: number }
-type Pane = Rect & { key: number }
+export type Rect = { x: number; y: number; width: number; height: number }
+export type PaneRect = Rect & { key: number }
 type Divider = Rect & { split: Split; size: number; min: number; max: number; available: number }
 const gap = 1
 const handleHitSize = 8
@@ -18,6 +19,62 @@ function replace(node: Section, key: number, next: Section | null): Section | nu
   const second = replace(node.second, key, next)
   if (first === null || second === null) return first ?? second
   return { ...node, first, second }
+}
+
+function swapLeaves(node: Section, a: number, b: number): Section {
+  if (typeof node === 'number') {
+    if (node === a) return b
+    if (node === b) return a
+    return node
+  }
+  return { ...node, first: swapLeaves(node.first, a, b), second: swapLeaves(node.second, a, b) }
+}
+
+export function resolvePaneDropTarget(
+  point: { x: number; y: number },
+  panes: readonly PaneRect[],
+  sourceKey: number,
+): { targetKey: number; position: PaneDropPosition; preview: Rect } | null {
+  const target = panes.find(
+    (p) =>
+      point.x >= p.x &&
+      point.x <= p.x + p.width &&
+      point.y >= p.y &&
+      point.y <= p.y + p.height,
+  )
+  if (!target || target.key === sourceKey || target.width <= 0 || target.height <= 0) return null
+  const nx = (point.x - target.x) / target.width
+  const ny = (point.y - target.y) / target.height
+  const edge = 0.28
+  let position: PaneDropPosition = 'swap'
+  if (nx < edge || nx > 1 - edge || ny < edge || ny > 1 - edge) {
+    const candidates: Array<{ pos: PaneDropPosition; dist: number }> = [
+      { pos: 'left', dist: nx },
+      { pos: 'right', dist: 1 - nx },
+      { pos: 'top', dist: ny },
+      { pos: 'bottom', dist: 1 - ny },
+    ]
+    candidates.sort((a, b) => a.dist - b.dist)
+    position = candidates[0]!.pos
+  }
+  const pad = 4
+  const inner: Rect = {
+    x: target.x + pad,
+    y: target.y + pad,
+    width: Math.max(24, target.width - pad * 2),
+    height: Math.max(24, target.height - pad * 2),
+  }
+  let preview = inner
+  if (position === 'left') preview = { ...inner, width: Math.round(inner.width / 2) }
+  else if (position === 'right') {
+    const w = Math.round(inner.width / 2)
+    preview = { ...inner, x: inner.x + inner.width - w, width: w }
+  } else if (position === 'top') preview = { ...inner, height: Math.round(inner.height / 2) }
+  else if (position === 'bottom') {
+    const h = Math.round(inner.height / 2)
+    preview = { ...inner, y: inner.y + inner.height - h, height: h }
+  }
+  return { targetKey: target.key, position, preview }
 }
 
 function measure(node: Section): { width: number; height: number } {
@@ -71,7 +128,7 @@ export function createPaneLayout(initial?: SplitSnapshot) {
 
   // Keep the Vue children flat. Reparenting a live terminal would close its PTY.
   const geometry = computed(() => {
-    const panes: Pane[] = []
+    const panes: PaneRect[] = []
     const dividers: Divider[] = []
     function place(node: Section, rect: Rect) {
       if (typeof node === 'number') {
@@ -134,6 +191,27 @@ export function createPaneLayout(initial?: SplitSnapshot) {
     else if (divider.available) divider.split.ratio = size / divider.available
   }
 
+  function movePane(sourceKey: number, targetKey: number, position: PaneDropPosition) {
+    if (sourceKey === targetKey) return
+    const panes = geometry.value.panes
+    if (!panes.some((p) => p.key === sourceKey) || !panes.some((p) => p.key === targetKey)) return
+    preview.value = undefined
+    if (position === 'swap') {
+      root.value = swapLeaves(root.value, sourceKey, targetKey)
+      current.value = sourceKey
+      return
+    }
+    const without = replace(root.value, sourceKey, null)
+    if (without === null) return
+    const axis: Axis = position === 'left' || position === 'right' ? 'x' : 'y'
+    const first = position === 'left' || position === 'top' ? sourceKey : targetKey
+    const second = position === 'left' || position === 'top' ? targetKey : sourceKey
+    const updated = replace(without, targetKey, { key: next++, axis, ratio: 0.5, first, second })
+    if (updated === null) return
+    root.value = updated
+    current.value = sourceKey
+  }
+
   function snapshot(): SplitSnapshot {
     let leaf = 0
     function encode(node: Section): SplitSnapshot {
@@ -144,7 +222,7 @@ export function createPaneLayout(initial?: SplitSnapshot) {
     return encode(root.value)
   }
 
-  return reactive({ current, bounds, geometry, preview, canSplit, split, close, resize, snapshot })
+  return reactive({ current, bounds, geometry, preview, canSplit, split, close, resize, movePane, snapshot })
 }
 
 export type PaneLayout = ReturnType<typeof createPaneLayout>

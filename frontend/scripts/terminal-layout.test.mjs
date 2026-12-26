@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createPaneLayout } from '../src/terminal/layout.ts'
+import { createPaneLayout, resolvePaneDropTarget } from '../src/terminal/layout.ts'
 
 function workspace(width = 801, height = 601) {
   const layout = createPaneLayout()
@@ -63,4 +63,58 @@ test('ignore missing panes and enforce the minimum along each axis', () => {
     layout.geometry.panes.map((p) => p.key),
     [0, 2, 1],
   )
+})
+
+test('movePane swaps panes and rearranges stacked splits into side-by-side splits without losing keys', () => {
+  const layout = workspace(801, 601)
+  layout.split('y')
+  assert.deepEqual(
+    layout.geometry.panes.map((p) => [p.key, p.x, p.y, p.width, p.height]),
+    [
+      [0, 0, 0, 801, 300],
+      [1, 0, 301, 801, 300],
+    ],
+  )
+
+  // Drag bottom pane (1) to center of top pane (0) -> swaps positions.
+  layout.movePane(1, 0, 'swap')
+  assert.deepEqual(
+    layout.geometry.panes.map((p) => [p.key, p.x, p.y]),
+    [
+      [1, 0, 0],
+      [0, 0, 301],
+    ],
+  )
+  assert.equal(layout.current, 1)
+
+  // Drag pane 0 to right of pane 1 -> converts stacked split into side-by-side split.
+  layout.movePane(0, 1, 'right')
+  assert.deepEqual(
+    layout.geometry.panes.map((p) => [p.key, p.x, p.y, p.width, p.height]),
+    [
+      [1, 0, 0, 400, 601],
+      [0, 401, 0, 400, 601],
+    ],
+  )
+  assert.equal(layout.current, 0)
+
+  // Drag pane 0 to left of pane 1 -> places pane 0 on the left.
+  layout.movePane(0, 1, 'left')
+  assert.deepEqual(
+    layout.geometry.panes.map((p) => p.key),
+    [0, 1],
+  )
+})
+
+test('resolvePaneDropTarget resolves center swap, 4 directional edges, and ignores source pane', () => {
+  const panes = [
+    { key: 0, x: 0, y: 0, width: 400, height: 600 },
+    { key: 1, x: 401, y: 0, width: 400, height: 600 },
+  ]
+  assert.equal(resolvePaneDropTarget({ x: 200, y: 300 }, panes, 0), null)
+  assert.equal(resolvePaneDropTarget({ x: 600, y: 300 }, panes, 0)?.position, 'swap')
+  assert.equal(resolvePaneDropTarget({ x: 440, y: 300 }, panes, 0)?.position, 'left')
+  assert.equal(resolvePaneDropTarget({ x: 760, y: 300 }, panes, 0)?.position, 'right')
+  assert.equal(resolvePaneDropTarget({ x: 600, y: 60 }, panes, 0)?.position, 'top')
+  assert.equal(resolvePaneDropTarget({ x: 600, y: 540 }, panes, 0)?.position, 'bottom')
 })

@@ -1367,4 +1367,9 @@ export const english = {
   'WSL 文件': 'WSL files',
   '本地文件': 'Local files',
   '切换本地文件栏': 'Toggle local files drawer',
+  '交换位置': 'Swap panes',
+  '移到左侧': 'Move left',
+  '移到右侧': 'Move right',
+  '移到上方': 'Move above',
+  '移到下方': 'Move below',
 } as const
