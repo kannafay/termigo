@@ -185,7 +185,7 @@ const hiddenCount = computed(() => {
         <span class="metric" :data-level="metrics.cpuPercent >= 0 ? metricSeverity(metrics.cpuPercent) : 'normal'">
           <Cpu :size="13" class="m-icon" aria-hidden="true" />
           <span class="m-val">{{ cpuText }}</span>
-          <span v-if="showMeters" class="meter" aria-hidden="true"><span class="fill" :style="{ width: cpuPct + '%' }" /></span>
+          <span v-if="showMeters" class="meter" aria-hidden="true"><span class="fill" :style="{ width: cpuPct + '%', minWidth: cpuPct > 0 ? '3px' : '0' }" /></span>
         </span>
       </AppTooltip>
 
@@ -197,7 +197,7 @@ const hiddenCount = computed(() => {
         <span class="metric" :data-level="metricSeverity(metrics.memPercent)">
           <MemoryStick :size="13" class="m-icon" aria-hidden="true" />
           <span class="m-val">{{ formatBytePair(metrics.memUsed, metrics.memTotal) }}</span>
-          <span v-if="showMeters" class="meter" aria-hidden="true"><span class="fill" :style="{ width: memPct + '%' }" /></span>
+          <span v-if="showMeters" class="meter" aria-hidden="true"><span class="fill" :style="{ width: memPct + '%', minWidth: memPct > 0 ? '3px' : '0' }" /></span>
         </span>
       </AppTooltip>
 
@@ -209,7 +209,7 @@ const hiddenCount = computed(() => {
         <span class="metric" :data-level="metricSeverity(metrics.diskPercent)">
           <HardDrive :size="13" class="m-icon" aria-hidden="true" />
           <span class="m-val">{{ Math.round(metrics.diskPercent) }}%</span>
-          <span v-if="showMeters" class="meter" aria-hidden="true"><span class="fill" :style="{ width: diskPct + '%' }" /></span>
+          <span v-if="showMeters" class="meter" aria-hidden="true"><span class="fill" :style="{ width: diskPct + '%', minWidth: diskPct > 0 ? '3px' : '0' }" /></span>
         </span>
       </AppTooltip>
 
@@ -274,41 +274,58 @@ const hiddenCount = computed(() => {
             @mouseenter="onPopoverEnter"
             @mouseleave="onHoverLeave"
           >
-            <div class="pop-head">
-              <span class="pop-title">{{ t('服务器资源') }}</span>
-              <span v-if="uptimeText" class="pop-uptime">{{ t('运行 {0}', uptimeText) }}</span>
-            </div>
-            <div class="pop-card">
-              <div class="pop-row" :data-level="metrics.cpuPercent >= 0 ? metricSeverity(metrics.cpuPercent) : 'normal'">
-                <span class="pop-label"><Cpu :size="13" aria-hidden="true" />CPU</span>
-                <span class="pop-right">
-                  <span class="pop-val">{{ cpuText }}</span>
-                  <span class="pop-meter" aria-hidden="true"><span class="fill" :style="{ width: cpuPct + '%' }" /></span>
-                </span>
+            <div class="pop-body">
+              <div class="pop-head">
+                <span class="pop-title">{{ t('服务器资源') }}</span>
+                <span v-if="uptimeText" class="pop-uptime">{{ t('运行 {0}', uptimeText) }}</span>
               </div>
-              <div v-if="metrics.memTotal > 0" class="pop-row" :data-level="metricSeverity(metrics.memPercent)">
-                <span class="pop-label"><MemoryStick :size="13" aria-hidden="true" />{{ t('内存') }}</span>
-                <span class="pop-right">
-                  <span class="pop-val">{{ formatBytePair(metrics.memUsed, metrics.memTotal) }}</span>
-                  <span class="pop-sub">{{ metrics.memPercent.toFixed(0) }}%</span>
-                </span>
-              </div>
-              <div v-if="metrics.diskTotal > 0" class="pop-row" :data-level="metricSeverity(metrics.diskPercent)">
-                <span class="pop-label"><HardDrive :size="13" aria-hidden="true" />{{ t('根分区 /') }}</span>
-                <span class="pop-right">
-                  <span class="pop-val">{{ formatBytePair(metrics.diskUsed, metrics.diskTotal) }}</span>
-                  <span class="pop-sub">{{ Math.round(metrics.diskPercent) }}%</span>
-                </span>
-              </div>
-              <div v-if="metrics.netRxPerSec >= 0" class="pop-row">
-                <span class="pop-label"><ArrowDownUp :size="13" aria-hidden="true" />{{ t('网络') }}</span>
-                <span class="pop-val">↓{{ formatRate(metrics.netRxPerSec) }} ↑{{ formatRate(metrics.netTxPerSec) }}</span>
-              </div>
-              <div class="pop-row">
-                <span class="pop-label"><Gauge :size="13" aria-hidden="true" />{{ t('平均负载') }}</span>
-                <span class="pop-val">
-                  {{ metrics.load1.toFixed(2) }}<span class="m-sep">/</span>{{ metrics.load5.toFixed(2) }}<span class="m-sep">/</span>{{ metrics.load15.toFixed(2) }}
-                </span>
+              <div class="pop-card">
+                <div class="pop-row stacked" :data-level="metrics.cpuPercent >= 0 ? metricSeverity(metrics.cpuPercent) : 'normal'">
+                  <div class="pop-line">
+                    <span class="pop-label"><Cpu :size="13" aria-hidden="true" />CPU</span>
+                    <span class="pop-val">{{ cpuText }}</span>
+                  </div>
+                  <span class="pop-meter" aria-hidden="true">
+                    <span class="fill" :style="{ width: cpuPct + '%', minWidth: cpuPct > 0 ? '4px' : '0' }" />
+                  </span>
+                </div>
+                <div v-if="metrics.memTotal > 0" class="pop-row stacked" :data-level="metricSeverity(metrics.memPercent)">
+                  <div class="pop-line">
+                    <span class="pop-label"><MemoryStick :size="13" aria-hidden="true" />{{ t('内存') }}</span>
+                    <span class="pop-right">
+                      <span class="pop-val">{{ formatBytePair(metrics.memUsed, metrics.memTotal) }}</span>
+                      <span class="pop-sub">{{ Math.round(metrics.memPercent) }}%</span>
+                    </span>
+                  </div>
+                  <span class="pop-meter" aria-hidden="true">
+                    <span class="fill" :style="{ width: memPct + '%', minWidth: memPct > 0 ? '4px' : '0' }" />
+                  </span>
+                </div>
+                <div v-if="metrics.diskTotal > 0" class="pop-row stacked" :data-level="metricSeverity(metrics.diskPercent)">
+                  <div class="pop-line">
+                    <span class="pop-label"><HardDrive :size="13" aria-hidden="true" />{{ t('根分区 /') }}</span>
+                    <span class="pop-right">
+                      <span class="pop-val">{{ formatBytePair(metrics.diskUsed, metrics.diskTotal) }}</span>
+                      <span class="pop-sub">{{ Math.round(metrics.diskPercent) }}%</span>
+                    </span>
+                  </div>
+                  <span class="pop-meter" aria-hidden="true">
+                    <span class="fill" :style="{ width: diskPct + '%', minWidth: diskPct > 0 ? '4px' : '0' }" />
+                  </span>
+                </div>
+                <div v-if="metrics.netRxPerSec >= 0" class="pop-row">
+                  <span class="pop-label"><ArrowDownUp :size="13" aria-hidden="true" />{{ t('网络') }}</span>
+                  <span class="pop-net">
+                    <span class="pop-val">↓{{ formatRate(metrics.netRxPerSec) }}</span>
+                    <span class="pop-val">↑{{ formatRate(metrics.netTxPerSec) }}</span>
+                  </span>
+                </div>
+                <div class="pop-row">
+                  <span class="pop-label"><Gauge :size="13" aria-hidden="true" />{{ t('平均负载') }}</span>
+                  <span class="pop-val">
+                    {{ metrics.load1.toFixed(2) }}<span class="m-sep">/</span>{{ metrics.load5.toFixed(2) }}<span class="m-sep">/</span>{{ metrics.load15.toFixed(2) }}
+                  </span>
+                </div>
               </div>
             </div>
           </PopoverContent>
@@ -376,8 +393,7 @@ const hiddenCount = computed(() => {
 .m-error {
   color: var(--label);
 }
-.meter,
-.pop-meter {
+.meter {
   width: 28px;
   height: 4px;
   border-radius: 999px;
@@ -386,7 +402,12 @@ const hiddenCount = computed(() => {
   flex-shrink: 0;
 }
 .pop-meter {
-  width: 44px;
+  display: block;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  overflow: hidden;
 }
 .fill {
   display: block;
@@ -446,24 +467,29 @@ const hiddenCount = computed(() => {
 .m-more-count {
   font: 550 11px/1 var(--mono);
 }
-.monitor-popover {
-  width: 276px;
-  padding: 10px;
+:global(.monitor-popover) {
+  z-index: 60;
+  outline: none;
+  transform-origin: var(--reka-popover-content-transform-origin);
+  --popup-scale: 0.96;
+}
+.pop-body {
+  width: 288px;
+  padding: 12px;
   display: grid;
   gap: 8px;
-  z-index: 60;
 }
 .pop-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-inline: 4px;
+  padding-inline: 2px;
 }
 .pop-title {
   color: var(--ink);
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 560;
 }
 .pop-uptime {
   color: var(--muted);
@@ -480,16 +506,28 @@ const hiddenCount = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  padding: 7px 12px;
+}
+.pop-row.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding-block: 8px;
+}
+.pop-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
-  min-height: 32px;
-  padding: 6px 10px;
 }
 .pop-row + .pop-row::before {
   content: '';
   position: absolute;
   top: 0;
-  left: 10px;
-  right: 10px;
+  left: 12px;
+  right: 12px;
   height: 0;
   border-top: 1px solid var(--group-divider);
   pointer-events: none;
@@ -510,6 +548,12 @@ const hiddenCount = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+.pop-net {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
 .pop-val {
