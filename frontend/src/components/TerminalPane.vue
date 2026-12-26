@@ -43,7 +43,7 @@ import { bindTerminalInput, selectText } from '../terminal/input'
 import { createPasswordCapture } from '../terminal/passwordCapture'
 import { createStartupRunner } from '../terminal/startup'
 import { combineStartupCommands, parseOsc7Path, parseTitlePath, shellCdCommand } from '../terminal/cwd'
-import { serverMonitorEnabled, setServerMonitor, toggleServerMonitor } from '../terminal/monitor'
+import { serverMonitorEnabled, toggleServerMonitor } from '../terminal/monitor'
 import { ScrollbarAddon } from '../terminal/scrollbar'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -51,7 +51,6 @@ import TerminalSearch from './TerminalSearch.vue'
 import CommandSnippets from './CommandSnippets.vue'
 import HighlightRules from './HighlightRules.vue'
 import SavePasswordDialog from './SavePasswordDialog.vue'
-import ServerMonitorBar from './ServerMonitorBar.vue'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
@@ -74,7 +73,7 @@ const emit = defineEmits<{
   connected: [host: Host]
   openSftp: [host: Host, path: string]
   hostsUpdated: [hosts: Host[]]
-  state: [info: { connected: boolean; canMonitor: boolean; cwd: string }]
+  state: [info: { sessionId: string; connected: boolean; canMonitor: boolean; cwd: string }]
 }>()
 const broadcast = useBroadcastContext()
 const hostStatus = useHostStatus()
@@ -610,7 +609,7 @@ function changeDirectory(path: string) {
 watch(
   [id, canMonitor, currentCwd],
   ([sessionId, monitor, cwd]) => {
-    emit('state', { connected: !!sessionId, canMonitor: monitor, cwd })
+    emit('state', { sessionId, connected: !!sessionId, canMonitor: monitor, cwd })
   },
   { immediate: true },
 )
@@ -748,6 +747,16 @@ onUnmounted(() => terminal?.dispose())
           @mousedown.capture.left="startSelection"
         />
       </ActionMenu>
+      <AppTooltip v-if="paneCount > 1" :text="t('关闭当前分屏')" side="left">
+        <button
+          type="button"
+          class="icon-btn pane-close"
+          :aria-label="t('关闭当前分屏')"
+          @click.stop="emit('close')"
+        >
+          <X :size="13" aria-hidden="true" />
+        </button>
+      </AppTooltip>
       <TerminalSearch v-if="searching" ref="searchBox" :terminal="terminal" @close="closeSearch" />
       <div v-if="logPath" class="log-pill popup popup-surface" data-state="open" role="status">
         <AppTooltip :text="logPath" side="top">
@@ -761,12 +770,6 @@ onUnmounted(() => terminal?.dispose())
     </div>
     <CommandSnippets :open="!!snippetSession" @close="snippetSession = ''" @insert="insertSnippet" />
     <HighlightRules :open="highlightOpen" @close="highlightOpen = false" />
-    <ServerMonitorBar
-      v-if="canMonitor && serverMonitorEnabled && id"
-      :session-id="id"
-      :active="active"
-      @close="setServerMonitor(false)"
-    />
     <div v-if="statusVisible" class="ended" role="status">
       <div class="ended-message">
         <LoaderCircle v-if="pending || isConnecting" :size="14" class="status-spin loading-spin" aria-hidden="true" />
@@ -822,9 +825,6 @@ onUnmounted(() => terminal?.dispose())
   container-type: inline-size;
   padding-bottom: 10px;
 }
-.pane:has(> .monitor-bar) {
-  padding-bottom: 0;
-}
 .pane.broadcasting {
   box-shadow: inset 0 2px var(--broadcast);
 }
@@ -845,6 +845,31 @@ onUnmounted(() => terminal?.dispose())
    rectangle fills unused columns and rows even while the mouse is moving. */
 .surface :deep(.xterm-selection) {
   display: none;
+}
+.pane-close {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  z-index: 4;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 86%, transparent);
+  color: var(--muted);
+  opacity: 0;
+}
+.pane:hover .pane-close,
+.pane-close:focus-visible {
+  opacity: 1;
+}
+.pane-close:hover {
+  color: var(--ink);
+  background: var(--button-hover);
+}
+@media (hover: none) {
+  .pane-close {
+    opacity: 1;
+  }
 }
 .log-pill {
   position: absolute;

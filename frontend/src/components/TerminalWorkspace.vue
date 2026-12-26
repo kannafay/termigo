@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, onBeforeUnmount, onMounted, reactive, shallowRef, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, shallowRef, useTemplateRef, watch } from 'vue'
 import {
   Activity,
   Columns2,
@@ -11,6 +11,7 @@ import {
   Radio,
   Rows2,
   Search,
+  SquareX,
   X,
 } from 'lucide-vue-next'
 import type { Host } from '../desktop'
@@ -20,14 +21,15 @@ import { formatTarget } from '../composables/useHosts'
 import { splitActions } from '../composables/useTabActions'
 import { useBroadcastContext } from '../composables/useBroadcast'
 import type { PaneLayout } from '../terminal/layout'
-import { serverMonitorEnabled, toggleServerMonitor } from '../terminal/monitor'
+import { serverMonitorEnabled, setServerMonitor, toggleServerMonitor } from '../terminal/monitor'
 import { localShellName } from '../terminal/shells'
+import ServerMonitorBar from './ServerMonitorBar.vue'
 import TerminalPane from './TerminalPane.vue'
 import TerminalSftpDrawer from './TerminalSftpDrawer.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 
-type PaneState = { connected: boolean; canMonitor: boolean; cwd: string }
+type PaneState = { sessionId: string; connected: boolean; canMonitor: boolean; cwd: string }
 type SftpDock = 'right' | 'bottom'
 
 const dockStorageKey = 'terminalSftpDock'
@@ -88,7 +90,27 @@ const drawerHeightPref = shallowRef(260)
 const drawerPreview = shallowRef<number>()
 
 const focusedState = computed<PaneState>(
-  () => paneStates[props.layout.current] ?? { connected: false, canMonitor: false, cwd: '' },
+  () => paneStates[props.layout.current] ?? { sessionId: '', connected: false, canMonitor: false, cwd: '' },
+)
+const monitorSessionId = computed(() => {
+  // Prefer a stable connected pane so switching focus between split panes of the
+  // same host never resets or re-polls the shared server monitor bar.
+  for (const pane of props.layout.geometry.panes) {
+    const state = paneStates[pane.key]
+    if (state?.canMonitor && state.sessionId) return state.sessionId
+  }
+  return ''
+})
+const hasSplits = computed(() => props.layout.geometry.panes.length > 1)
+
+watch(
+  () => props.layout.geometry.panes.map((p) => p.key),
+  (keys) => {
+    const alive = new Set(keys)
+    for (const key of Object.keys(paneStates)) {
+      if (!alive.has(Number(key))) delete paneStates[Number(key)]
+    }
+  },
 )
 const contextLabel = computed(() =>
   props.host ? formatTarget(props.host, false) : localShellName(props.shell),
@@ -272,7 +294,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
           <span class="bar-label">{{ t('片段') }}</span>
         </button>
         <button
-          v-if="host && focusedState.canMonitor"
+          v-if="host && monitorSessionId"
           type="button"
           class="bar-btn"
           :class="{ active: serverMonitorEnabled }"
@@ -304,6 +326,16 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             @click="layout.split('y', layout.current)"
           >
             <Rows2 :size="14" aria-hidden="true" />
+          </button>
+        </AppTooltip>
+        <AppTooltip v-if="hasSplits" :text="t('关闭当前分屏')" side="bottom">
+          <button
+            type="button"
+            class="bar-icon"
+            :aria-label="t('关闭当前分屏')"
+            @click="close(layout.current)"
+          >
+            <SquareX :size="14" aria-hidden="true" />
           </button>
         </AppTooltip>
         <AppTooltip :text="t('广播输入')" side="bottom">
@@ -343,44 +375,53 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
     </div>
 
     <div ref="bodyEl" class="workspace-body" :data-dock="sftpDock">
-      <div ref="area" class="terminals">
-        <TerminalPane
-          v-for="pane in layout.bounds.width ? layout.geometry.panes : []"
-          :key="pane.key"
-          ref="panes"
-          :style="position(pane)"
-          :tab-key="tabKey"
-          :pane-key="pane.key"
-          :pane-count="layout.geometry.panes.length"
-          :title="title"
-          :host="host"
-          :shell="shell"
-          :initial-path="pane.key === 0 ? initialPath : undefined"
+      <div class="terminal-column">
+        <div ref="area" class="terminals">
+          <TerminalPane
+            v-for="pane in layout.bounds.width ? layout.geometry.panes : []"
+            :key="pane.key"
+            ref="panes"
+            :style="position(pane)"
+            :tab-key="tabKey"
+            :pane-key="pane.key"
+            :pane-count="layout.geometry.panes.length"
+            :title="title"
+            :host="host"
+            :shell="shell"
+            :initial-path="pane.key === 0 ? initialPath : undefined"
+            :active="active"
+            :focused="layout.current === pane.key"
+            :skip-forwards="skipForwards || pane.key !== 0"
+            :pane-actions="() => splitActions(layout, pane.key)"
+            :auto-reconnect="autoReconnect"
+            :class="{ selected: layout.current === pane.key && layout.geometry.panes.length > 1 }"
+            @pointerdown.capture="layout.current = pane.key"
+            @focusin="layout.current = pane.key"
+            @connected="emit('connected', $event)"
+            @open-sftp="(h, p) => emit('openSftp', h, p)"
+            @hosts-updated="emit('hostsUpdated', $event)"
+            @state="updatePaneState(pane.key, $event)"
+            @close="close(pane.key)"
+          />
+          <ResizeHandle
+            v-for="divider in layout.geometry.dividers"
+            :key="'split-' + divider.split.key"
+            :split="divider.split.axis"
+            :style="position(divider)"
+            :size="divider.size"
+            :min="divider.min"
+            :max="divider.max"
+            :aria-label="divider.split.axis === 'x' ? t('调整左右分屏') : t('调整上下分屏')"
+            @preview="layout.preview = $event === undefined ? undefined : { key: divider.split.key, size: $event }"
+            @change="layout.resize(divider, $event)"
+          />
+        </div>
+        <ServerMonitorBar
+          v-if="host && serverMonitorEnabled && monitorSessionId"
+          class="shared-monitor"
+          :session-id="monitorSessionId"
           :active="active"
-          :focused="layout.current === pane.key"
-          :skip-forwards="skipForwards || pane.key !== 0"
-          :pane-actions="() => splitActions(layout, pane.key)"
-          :auto-reconnect="autoReconnect"
-          :class="{ selected: layout.current === pane.key && layout.geometry.panes.length > 1 }"
-          @pointerdown.capture="layout.current = pane.key"
-          @focusin="layout.current = pane.key"
-          @connected="emit('connected', $event)"
-          @open-sftp="(h, p) => emit('openSftp', h, p)"
-          @hosts-updated="emit('hostsUpdated', $event)"
-          @state="updatePaneState(pane.key, $event)"
-          @close="close(pane.key)"
-        />
-        <ResizeHandle
-          v-for="divider in layout.geometry.dividers"
-          :key="'split-' + divider.split.key"
-          :split="divider.split.axis"
-          :style="position(divider)"
-          :size="divider.size"
-          :min="divider.min"
-          :max="divider.max"
-          :aria-label="divider.split.axis === 'x' ? t('调整左右分屏') : t('调整上下分屏')"
-          @preview="layout.preview = $event === undefined ? undefined : { key: divider.split.key, size: $event }"
-          @change="layout.resize(divider, $event)"
+          @close="setServerMonitor(false)"
         />
       </div>
 
@@ -564,12 +605,24 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
 .workspace-body[data-dock='bottom'] {
   flex-direction: column;
 }
+.terminal-column {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  overflow: hidden;
+}
 .terminals {
   position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
   overflow: clip;
+}
+.shared-monitor {
+  margin-top: 0;
 }
 .drawer-slot {
   flex: none;

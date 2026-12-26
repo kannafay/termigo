@@ -12,7 +12,7 @@ const emit = defineEmits<{ close: [] }>()
 
 const metrics = shallowRef<ServerMetrics>()
 const error = shallowRef('')
-const loading = shallowRef(false)
+const manualRefreshing = shallowRef(false)
 let timer: number | undefined
 let disposed = false
 let generation = 0
@@ -28,8 +28,10 @@ async function poll(manual = false) {
   stopPolling()
   const run = ++generation
   const sid = props.sessionId
-  loading.value = true
-  if (manual) error.value = ''
+  if (manual) {
+    manualRefreshing.value = true
+    error.value = ''
+  }
   try {
     const data = await Sessions.Metrics(sid)
     if (disposed || run !== generation || sid !== props.sessionId) return
@@ -47,7 +49,7 @@ async function poll(manual = false) {
       timer = window.setTimeout(() => void poll(), 5000)
     }
   } finally {
-    if (run === generation) loading.value = false
+    if (run === generation) manualRefreshing.value = false
   }
 }
 
@@ -156,10 +158,10 @@ const uptimeText = computed(() => formatUptime(metrics.value?.uptimeSeconds ?? 0
         type="button"
         class="m-btn"
         :aria-label="t('刷新资源数据')"
-        :disabled="loading"
+        :disabled="manualRefreshing"
         @click="poll(true)"
       >
-        <RefreshCw :size="12" :class="{ spin: loading }" aria-hidden="true" />
+        <RefreshCw :size="12" :class="{ spin: manualRefreshing }" aria-hidden="true" />
       </button>
       <button type="button" class="m-btn" :aria-label="t('隐藏资源监控栏')" @click="emit('close')">
         <X :size="12" aria-hidden="true" />

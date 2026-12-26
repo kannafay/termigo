@@ -28,7 +28,6 @@ import {
 } from 'lucide-vue-next'
 import type { Directory, Entry } from '../desktop'
 import { canEdit, type FileAction } from '../composables/fileActions'
-import { symbolicPermissions } from '../composables/filePermissions'
 import { sortedEntries, type Column } from '../composables/useDirectory'
 import { transferable, useFileSelection } from '../composables/useFileSelection'
 import { useFileDrop } from '../composables/useFileDrop'
@@ -271,11 +270,6 @@ function size(entry: Entry) {
   const power = Math.min(units.length - 1, Math.floor(Math.log2(Math.max(1, entry.size)) / 10))
   return Number((entry.size / 1024 ** power).toFixed(1)) + ' ' + units[power]
 }
-function tooltip(entry: Entry) {
-  const mode = entry.permissions
-  const permissions = mode ? t('权限 {0}  {1}', mode, symbolicPermissions(Number.parseInt(mode, 8))) : ''
-  return [entry.name, size(entry), permissions, modified(entry)].filter(Boolean).join('\n')
-}
 function icon(entry: Entry) {
   switch (entry.kind) {
     case 'directory':
@@ -369,37 +363,32 @@ watch([() => props.directory.path, column, reverse], () => {
             <FolderOpen :size="26" />
             {{ choosing ? t('没有子目录') : t('此目录为空') }}
           </div>
-          <AppTooltip
+          <div
             v-for="{ entry, index, start: top } in visible"
             :key="entry.name"
-            :text="tooltip(entry)"
-            :disabled="contextOpen || optionsOpen || !!dragging || over !== undefined"
+            :id="id + '-' + index"
+            role="option"
+            class="line file-row"
+            :class="[entry.kind, { cursor: cursor === index, receiving: over === entry.name }]"
+            :style="{ top: top + 'px', height: rowHeight + 'px' }"
+            :aria-selected="selection.has(entry.name)"
+            :aria-posinset="index + 1"
+            :aria-setsize="entries.length"
+            :draggable="ready && transferable(entry)"
+            :data-folder="entry.kind === 'directory' ? entry.name : undefined"
+            :data-file-drop-target="external && entry.kind === 'directory' ? '' : undefined"
+            @dragstart="drag($event, index)"
+            @click="choose(index, !choosing && $event.shiftKey, !choosing && $event.ctrlKey)"
+            @dblclick="open(entry)"
           >
-            <div
-              :id="id + '-' + index"
-              role="option"
-              class="line file-row"
-              :class="[entry.kind, { cursor: cursor === index, receiving: over === entry.name }]"
-              :style="{ top: top + 'px', height: rowHeight + 'px' }"
-              :aria-selected="selection.has(entry.name)"
-              :aria-posinset="index + 1"
-              :aria-setsize="entries.length"
-              :draggable="ready && transferable(entry)"
-              :data-folder="entry.kind === 'directory' ? entry.name : undefined"
-              :data-file-drop-target="external && entry.kind === 'directory' ? '' : undefined"
-              @dragstart="drag($event, index)"
-              @click="choose(index, !choosing && $event.shiftKey, !choosing && $event.ctrlKey)"
-              @dblclick="open(entry)"
-            >
-              <span class="name">
-                <component :is="icon(entry)" />
-                <bdi class="truncate">{{ entry.name }}</bdi>
-              </span>
-              <span v-if="!choosing" class="size">{{ size(entry) }}</span>
-              <span v-if="remote && !choosing" class="permissions">{{ entry.permissions ?? '—' }}</span>
-              <span class="modified">{{ modified(entry) }}</span>
-            </div>
-          </AppTooltip>
+            <span class="name">
+              <component :is="icon(entry)" />
+              <bdi class="truncate">{{ entry.name }}</bdi>
+            </span>
+            <span v-if="!choosing" class="size">{{ size(entry) }}</span>
+            <span v-if="remote && !choosing" class="permissions">{{ entry.permissions ?? '—' }}</span>
+            <span class="modified">{{ modified(entry) }}</span>
+          </div>
         </div>
       </ActionMenu>
     </ScrollArea>
