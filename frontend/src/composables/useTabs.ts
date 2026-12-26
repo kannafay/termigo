@@ -7,6 +7,7 @@ import type { Project } from './sftpConnection'
 import { createPaneLayout, type PaneLayout, type SplitSnapshot } from '../terminal/layout.ts'
 import { defaultLocalShell, localShellName } from '../terminal/shells.ts'
 import { sameJumpChain } from '../hosts/jumpChain.ts'
+import { pickHostTabToActivate } from '../hosts/sessions.ts'
 import type { SessionPreset } from '../workspace/presets.ts'
 
 type Activity = { edits?: EditStatus; transfers: number }
@@ -24,6 +25,7 @@ export type Tab = {
   | {
       kind: 'terminal'
       layout: PaneLayout
+      activity: Activity
       skipForwards: boolean
       shell?: string
       customTitle?: boolean
@@ -91,6 +93,7 @@ export function useTabs() {
         host,
         title: custom || fallbackTitle,
         layout: createPaneLayout(layoutSnapshot),
+        activity: createActivity(),
         skipForwards,
         shell: localShell,
         customTitle: !!custom && custom !== fallbackTitle,
@@ -217,6 +220,30 @@ export function useTabs() {
     }
   }
 
+  function openProjectForHost(host: Host, project: Project, afterTabKey?: number) {
+    if (!project.root) return
+    const existing = tabs.value.find(
+      (tab) => tab.kind === 'project' && tab.project.root === project.root && sameProjectHost(tab.host, host),
+    )
+    if (existing) {
+      active.value = existing.key
+      return
+    }
+    const index =
+      afterTabKey === undefined ? tabs.value.length : tabs.value.findIndex((t) => t.key === afterTabKey) + 1
+    insert(
+      {
+        key: next++,
+        kind: 'project',
+        host,
+        title: remoteName(project.root),
+        project,
+        activity: createActivity(),
+      },
+      index > 0 ? index : tabs.value.length,
+    )
+  }
+
   function setTarget(key: number, host: Host | null) {
     tabs.value = tabs.value.map((tab) =>
       tab.key === key && tab.kind === 'sftp' ? { ...tab, host, title: fileTitle(host) } : tab,
@@ -255,6 +282,53 @@ export function useTabs() {
     tabs.value = updated
   }
 
+  function openOrFocusHost(host: Host, forceNew = false) {
+    if (!forceNew && host.id) {
+      const targetKey = pickHostTabToActivate(tabs.value, host.id, active.value)
+      if (targetKey !== null) {
+        active.value = targetKey
+        return true
+      }
+    }
+    const alreadyOpen = !!host.id && tabs.value.some((tab) => tab.kind === 'terminal' && tab.host?.id === host.id)
+    open(host, tabs.value.length, alreadyOpen)
+    return false
+  }
+
+  function syncHosts(hosts: readonly Host[]) {
+    if (!tabs.value.length) return
+    const byId = new Map(hosts.map((item) => [item.id, item]))
+    let changed = false
+    const nextTabs = tabs.value.map((tab) => {
+      if (!tab.host?.id) return tab
+      const live = byId.get(tab.host.id)
+      if (!live) return tab
+      const nextTitle =
+        tab.kind === 'terminal' ? live.name : tab.kind === 'sftp' ? fileTitle(live) : tab.title
+      const cosmeticChanged =
+        tab.host.name !== live.name ||
+        tab.host.icon !== live.icon ||
+        tab.host.color !== live.color ||
+        tab.host.group !== live.group ||
+        tab.host.favorite !== live.favorite
+      if (!cosmeticChanged && tab.title === nextTitle) return tab
+      changed = true
+      return {
+        ...tab,
+        title: nextTitle,
+        host: {
+          ...tab.host,
+          name: live.name,
+          icon: live.icon,
+          color: live.color,
+          group: live.group,
+          favorite: live.favorite,
+        },
+      }
+    })
+    if (changed) tabs.value = nextTabs
+  }
+
   function close(keys: number | readonly number[]) {
     const closing = new Set(typeof keys === 'number' ? [keys] : keys)
     const current = tabs.value
@@ -273,12 +347,15 @@ export function useTabs() {
     tabs,
     workspaces,
     open,
+    openOrFocusHost,
+    syncHosts,
     files,
     openSftpAt,
     openTerminalAt,
     restorePreset,
     chooseProject,
     openProject,
+    openProjectForHost,
     setTarget,
     rename,
     close,

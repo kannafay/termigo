@@ -42,7 +42,7 @@ import { dismissPasswordPrompt, isPasswordPromptDismissed } from '../hosts/passw
 import { bindTerminalInput, selectText } from '../terminal/input'
 import { createPasswordCapture } from '../terminal/passwordCapture'
 import { createStartupRunner } from '../terminal/startup'
-import { combineStartupCommands, parseOsc7Path, parseTitlePath } from '../terminal/cwd'
+import { combineStartupCommands, parseOsc7Path, parseTitlePath, shellCdCommand } from '../terminal/cwd'
 import { serverMonitorEnabled, setServerMonitor, toggleServerMonitor } from '../terminal/monitor'
 import { ScrollbarAddon } from '../terminal/scrollbar'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
@@ -74,6 +74,7 @@ const emit = defineEmits<{
   connected: [host: Host]
   openSftp: [host: Host, path: string]
   hostsUpdated: [hosts: Host[]]
+  state: [info: { connected: boolean; canMonitor: boolean; cwd: string }]
 }>()
 const broadcast = useBroadcastContext()
 const hostStatus = useHostStatus()
@@ -209,7 +210,6 @@ function focusActivePane() {
   if (searching.value) searchBox.value?.focus()
   else terminal.focus()
 }
-defineExpose({ focus: focusActivePane })
 
 function search() {
   if (searching.value) searchBox.value?.focus()
@@ -599,6 +599,30 @@ watch(terminalColors, (colors) => {
   terminal.options.theme = colors
 })
 
+function changeDirectory(path: string) {
+  const cmd = shellCdCommand(path)
+  if (!id.value || !cmd) return false
+  writeSession(id.value, `${cmd}\r`)
+  focusActivePane()
+  return true
+}
+
+watch(
+  [id, canMonitor, currentCwd],
+  ([sessionId, monitor, cwd]) => {
+    emit('state', { connected: !!sessionId, canMonitor: monitor, cwd })
+  },
+  { immediate: true },
+)
+
+defineExpose({
+  focus: focusActivePane,
+  search,
+  openSnippets: () => {
+    if (id.value) openSnippets()
+  },
+  changeDirectory,
+})
 onMounted(() => {
   terminal = new Terminal({
     ...terminalFont.value,
@@ -809,7 +833,7 @@ onUnmounted(() => terminal?.dispose())
   flex: 1;
   min-height: 0;
   /* FitAddon already leaves space at the right edge for the floating thumb. */
-  padding: 18px 0 0 21px;
+  padding: 12px 0 0 18px;
 }
 .surface {
   height: 100%;

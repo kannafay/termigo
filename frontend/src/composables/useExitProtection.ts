@@ -23,10 +23,11 @@ export function closeImpact(tabs: readonly Tab[], busy = false) {
   let transfers = 0
   let blocked = busy
   for (const tab of tabs) {
-    if (tab.kind === 'terminal') continue
-    dirty += tab.activity.edits?.dirty ?? 0
-    transfers += tab.activity.transfers
-    if (tab.activity.edits?.saving) blocked = true
+    const activity = tab.activity
+    if (!activity) continue
+    dirty += activity.edits?.dirty ?? 0
+    transfers += activity.transfers
+    if (activity.edits?.saving) blocked = true
   }
   function describe(message: string) {
     const lines = [message]

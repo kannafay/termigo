@@ -452,7 +452,7 @@ export function useHostDrag(options: HostDragOptions) {
   function startHostDrag(event: PointerEvent, host: Host) {
     if (!event.isPrimary || event.button !== 0 || pending || !options.enabled()) return
     const target = event.target as Element | null
-    if (!target || target.closest('.icon-btn, .more, [role="menu"]')) return
+    if (!target || target.closest('.icon-btn, .more, .host-sessions, [role="menu"]')) return
     const row = event.currentTarget as HTMLElement
     const library = row.closest<HTMLElement>('.library')
     if (!library) return

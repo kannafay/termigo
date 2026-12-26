@@ -16,13 +16,14 @@ import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 import { useCoveredByDialog } from './ui/dialogLayer'
 
-const { host, active, project, projectWidth, initialPath, syncPath } = defineProps<{
+const { host, active, project, projectWidth, initialPath, syncPath, embedded = false } = defineProps<{
   host: Host
   active: boolean
   project?: Project
   projectWidth: number
   initialPath?: string
   syncPath?: { path: string; seq: number }
+  embedded?: boolean
 }>()
 const emit = defineEmits<{
   activate: []
@@ -30,6 +31,7 @@ const emit = defineEmits<{
   edits: [status: EditStatus]
   project: [project: Project]
   openTerminal: [host: Host, path: string]
+  navigate: [path: string]
 }>()
 const connection = project?.connection ?? createSftpConnection(Sessions, host)
 const { id, prompt, failure, cancel, connect } = connection
@@ -115,7 +117,7 @@ onBeforeUnmount(() => {
     :project-width="projectWidth"
     @project="openProject"
     @open-terminal="emit('openTerminal', host, $event)"
-    @navigate="lastPath = $event"
+    @navigate="(lastPath = $event), emit('navigate', $event)"
     @edit-text="editFile"
   >
     <template #offline>
@@ -132,7 +134,7 @@ onBeforeUnmount(() => {
       <strong>{{ formatTarget(host) }}</strong>
       <p>{{ failure || (prompt ? t('等待验证') : t('正在连接…')) }}</p>
       <div v-if="failure" class="choices">
-        <button v-if="!project" class="button" @click="$emit('change')">{{ t('更换主机') }}</button>
+        <button v-if="!project && !embedded" class="button" @click="$emit('change')">{{ t('更换主机') }}</button>
         <button class="button primary" @click="connect()"><RefreshCw :size="14" />{{ t('重新连接') }}</button>
       </div>
     </div>

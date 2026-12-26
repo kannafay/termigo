@@ -39,6 +39,7 @@ import { useAppShortcuts } from './composables/useAppShortcuts'
 import { discardOpenDrafts, refreshDraftRecovery } from './composables/useDraftRecovery'
 import { provideBroadcast } from './composables/useBroadcast'
 import { provideHostStatus } from './composables/useHostStatus'
+import { groupTabsByHost } from './hosts/sessions'
 import { Hosts, Sessions, type Host } from './desktop'
 
 const TerminalWorkspace = defineAsyncComponent(() => import('./components/TerminalWorkspace.vue'))
@@ -48,12 +49,15 @@ const {
   tabs,
   workspaces,
   open,
+  openOrFocusHost,
+  syncHosts,
   files,
   openSftpAt,
   openTerminalAt,
   restorePreset,
   chooseProject,
   openProject,
+  openProjectForHost,
   setTarget,
   rename,
   close,
@@ -63,12 +67,27 @@ const {
 const hostStore = useHosts(Hosts)
 const { hosts, load, groups, restore, reorderGroups, reorderHosts, busy, error, loadError } = hostStore
 const home = useTemplateRef('home')
+const titleBar = useTemplateRef('titleBar')
 const recent = useRecentConnections(hosts)
 const library = useTemplateRef('library')
 const panes = useTemplateRef('panes')
 const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
 const autoReconnect = shallowRef(localStorage.getItem('autoReconnect') === 'true')
-const selected = computed(() => tabs.value.find((t) => t.key === active.value)?.host?.id)
+const activeTab = computed(() => tabs.value.find((t) => t.key === active.value))
+const selected = computed(() => activeTab.value?.host?.id)
+const hostSessions = computed(() =>
+  groupTabsByHost(
+    tabs.value.map((tab) => ({
+      key: tab.key,
+      kind: tab.kind,
+      host: tab.host,
+      title: tab.title,
+      panes: tab.kind === 'terminal' ? tab.layout.geometry.panes.length : 1,
+      projectRoot: tab.kind === 'project' ? tab.project.root : undefined,
+    })),
+    active.value,
+  ),
+)
 const broadcast = provideBroadcast()
 const hostStatus = provideHostStatus()
 const sshImportOpen = shallowRef(false)
@@ -154,10 +173,31 @@ function onReset(scope: ResetScope) {
   }
 }
 
+function openHost(host: Host, forceNew = false) {
+  const switched = openOrFocusHost(host, forceNew)
+  if (switched) void nextTick(() => panes.value?.find((pane) => pane?.$props.active)?.focus())
+}
+
+function closeTabFromSidebar(key: number) {
+  if (titleBar.value) titleBar.value.closeTab(key)
+  else close(key)
+}
+
 function selectTab(key: number) {
   if (key && key === active.value) panes.value?.find((pane) => pane?.$props.active)?.focus()
   active.value = key
 }
+
+watch(hosts, (items) => {
+  if (items) syncHosts(items)
+})
+
+watch(activeTab, (tab) => {
+  const hostId = tab?.host?.id
+  if (!hostId || !sidebar.value) return
+  const live = hosts.value?.find((item) => item.id === hostId)
+  library.value?.revealHost(hostId, live?.group ?? tab.host?.group ?? '')
+})
 
 function reopen(host: Host) {
   dismiss()
@@ -207,6 +247,7 @@ onMounted(async () => {
 <template>
   <div class="contents" :style="{ '--rail': width + 'px' }">
     <TitleBar
+      ref="titleBar"
       :tabs="tabs"
       :active="active"
       :sidebar="sidebar"
@@ -231,11 +272,15 @@ onMounted(async () => {
         :groups="groups"
         :selected="selected"
         :statuses="hostStatus.statuses.value"
+        :sessions="hostSessions"
         :mode="mode"
         :busy="busy"
         :update-available="!!updates.offered.value"
         :error="loadError || (!modal ? error : '')"
-        @connect="open"
+        @connect="openHost($event, false)"
+        @new-session="openHost($event, true)"
+        @select-tab="selectTab"
+        @close-tab="closeTabFromSidebar"
         @files="files"
         @project="chooseProject"
         @create="show('editor', $event)"
@@ -302,6 +347,10 @@ onMounted(async () => {
             :active="active === tab.key"
             @connected="recent.record"
             @open-sftp="(h, p) => openSftpAt(h, p, tab.key)"
+            @open-project="chooseProject"
+            @open-project-direct="(h, p) => openProjectForHost(h, p, tab.key)"
+            @edits="tab.activity.edits = $event"
+            @transfers="tab.activity.transfers = $event"
             @hosts-updated="restore"
             @close="close(tab.key)"
           />

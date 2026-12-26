@@ -299,6 +299,8 @@ const preferenceStorageKeys = [
   'fontSize',
   'terminalHighlights',
   'serverMonitorBar',
+  'terminalSftpDock',
+  'terminalSftpFollow',
   'shortcuts',
   'autoUpdate',
   'downloadUpdates',

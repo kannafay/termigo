@@ -22,6 +22,7 @@ import { emptyHost, formatTarget } from '../composables/useHosts'
 import { useHostDrag } from '../composables/useHostDrag'
 import { hostBadgeStyle } from '../hosts/appearance'
 import { parseCollapsedGroups } from '../hosts/order'
+import type { HostSessionItem } from '../hosts/sessions'
 import type { HostStatusSummary } from '../hosts/status'
 import { hostIconComponent } from './hostAppearance'
 import type { Host, HostOrder } from '../desktop'
@@ -35,6 +36,7 @@ const props = defineProps<{
   groups: string[]
   selected?: string
   statuses?: Record<string, HostStatusSummary>
+  sessions?: Record<string, HostSessionItem[]>
   mode: string
   updateAvailable: boolean
   busy?: boolean
@@ -52,6 +54,9 @@ const emit = defineEmits<{
   remove: [host: Host]
   favorite: [host: Host]
   connect: [host: Host]
+  newSession: [host: Host]
+  selectTab: [key: number]
+  closeTab: [key: number]
   files: [host: Host]
   project: [host: Host]
   importSsh: []
@@ -262,11 +267,20 @@ function reveal(group: string, favorite = false) {
     target?.scrollIntoView({ block: 'nearest' })
   })
 }
+function revealHost(hostId: string, group: string) {
+  if (!hostId || needle.value) return
+  if (group && hiddenGroups.delete(group)) persistCollapsed()
+  void nextTick(() => {
+    const scope = groupSections.value?.find((el) => el.dataset.groupSection === group)
+    const row = scope?.querySelector<HTMLElement>(`[data-host-id="${CSS.escape(hostId)}"]`)
+    row?.scrollIntoView({ block: 'nearest' })
+  })
+}
 function resetCollapsed() {
   hiddenGroups.clear()
   hiddenMatches.clear()
 }
-defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal, resetCollapsed })
+defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal, revealHost, resetCollapsed })
 </script>
 
 <template>
@@ -404,9 +418,13 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal,
                     :host="host"
                     :selected="selected === host.id"
                     :status="statuses?.[host.id]"
+                    :sessions="sessions?.[host.id]"
                     :in-favorites="value === 'favorites'"
                     :dragging="drag.dragging.value"
                     @connect="emit('connect', host)"
+                    @new-session="emit('newSession', host)"
+                    @select-tab="emit('selectTab', $event)"
+                    @close-tab="emit('closeTab', $event)"
                     @files="emit('files', host)"
                     @project="emit('project', host)"
                     @edit="emit('edit', host)"

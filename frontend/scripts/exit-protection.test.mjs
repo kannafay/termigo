@@ -167,3 +167,35 @@ test('clean single tabs close directly, restart and update confirmations cannot 
   assert.equal(exit.pending.value, 'quit')
   assert.deepEqual(finished, ['update'])
 })
+
+test('terminal tabs protect embedded SFTP activity, focus existing host sessions, and sync host edits', (t) => {
+  const { openOrFocusHost, syncHosts, files, tabs, active, actions } = setup(t)
+  const server = { id: 'H1', name: 'Old Name', address: '10.0.0.1', port: 22, user: 'root', group: 'Prod', favorite: false, auth: '', identityFile: '' }
+  assert.equal(openOrFocusHost(server, false), false)
+  assert.equal(tabs().length, 1)
+  const termKey = tabs()[0].key
+
+  // Re-clicking same host focuses existing tab instead of duplicating.
+  active.value = 0
+  assert.equal(openOrFocusHost(server, false), true)
+  assert.equal(active.value, termKey)
+  assert.equal(tabs().length, 1)
+
+  // Opening a second parallel session sets skipForwards to avoid port collisions.
+  assert.equal(openOrFocusHost(server, true), false)
+  assert.equal(tabs().length, 2)
+  assert.equal(tabs()[1].skipForwards, true)
+
+  // Live host rename updates both terminal and SFTP tab titles immediately.
+  files(server)
+  syncHosts([{ ...server, name: 'Renamed API', icon: 'debian', color: 'blue' }])
+  assert.equal(tabs()[0].title, 'Renamed API')
+  assert.equal(tabs()[0].host.icon, 'debian')
+  assert.equal(tabs()[2].title, 'SFTP · Renamed API')
+
+  // Embedded SFTP drawer unsaved edits inside a terminal tab trigger close protection.
+  tabs()[0].activity.edits = { dirty: 1, saving: false }
+  actions.closeOne(termKey)
+  assert.equal(actions.confirming.value, true)
+  assert.match(actions.description.value, /1 个文件/)
+})

@@ -1,14 +1,53 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
-import { Radio, X } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, reactive, shallowRef, useTemplateRef } from 'vue'
+import {
+  Activity,
+  Columns2,
+  FileText,
+  Folder,
+  FolderCode,
+  FolderOpen,
+  Radio,
+  Rows2,
+  Search,
+  X,
+} from 'lucide-vue-next'
 import type { Host } from '../desktop'
+import type { EditStatus } from '../composables/useExitProtection'
+import type { Project } from '../composables/sftpConnection'
+import { formatTarget } from '../composables/useHosts'
 import { splitActions } from '../composables/useTabActions'
 import { useBroadcastContext } from '../composables/useBroadcast'
 import type { PaneLayout } from '../terminal/layout'
+import { serverMonitorEnabled, toggleServerMonitor } from '../terminal/monitor'
+import { localShellName } from '../terminal/shells'
 import TerminalPane from './TerminalPane.vue'
+import TerminalSftpDrawer from './TerminalSftpDrawer.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
+
+type PaneState = { connected: boolean; canMonitor: boolean; cwd: string }
+type SftpDock = 'right' | 'bottom'
+
+const dockStorageKey = 'terminalSftpDock'
+const followStorageKey = 'terminalSftpFollow'
+
+function readDock(): SftpDock {
+  try {
+    return localStorage.getItem(dockStorageKey) === 'bottom' ? 'bottom' : 'right'
+  } catch {
+    return 'right'
+  }
+}
+
+function readFollow(): boolean {
+  try {
+    return localStorage.getItem(followStorageKey) !== 'false'
+  } catch {
+    return true
+  }
+}
 
 const props = defineProps<{
   tabKey: number
@@ -25,11 +64,35 @@ const emit = defineEmits<{
   close: []
   connected: [host: Host]
   openSftp: [host: Host, path: string]
+  openProject: [host: Host]
+  openProjectDirect: [host: Host, project: Project]
+  edits: [status: EditStatus]
+  transfers: [count: number]
   hostsUpdated: [hosts: Host[]]
 }>()
+
 const broadcast = useBroadcastContext()
+const bodyEl = useTemplateRef('bodyEl')
 const area = useTemplateRef('area')
 const panes = useTemplateRef('panes')
+const paneStates = reactive<Record<number, PaneState>>({})
+
+const sftpMounted = shallowRef(false)
+const sftpOpen = shallowRef(false)
+const sftpDock = shallowRef<SftpDock>(readDock())
+const sftpFollow = shallowRef(readFollow())
+const bodyWidth = shallowRef(0)
+const bodyHeight = shallowRef(0)
+const drawerWidthPref = shallowRef(360)
+const drawerHeightPref = shallowRef(260)
+const drawerPreview = shallowRef<number>()
+
+const focusedState = computed<PaneState>(
+  () => paneStates[props.layout.current] ?? { connected: false, canMonitor: false, cwd: '' },
+)
+const contextLabel = computed(() =>
+  props.host ? formatTarget(props.host, false) : localShellName(props.shell),
+)
 const broadcasting = computed(() => broadcast.isTabBroadcasting(props.tabKey))
 const broadcastLabel = computed(() =>
   broadcast.mode.value === 'tab'
@@ -37,33 +100,237 @@ const broadcastLabel = computed(() =>
     : t('广播中 · {0} 个会话', broadcast.activeCount.value),
 )
 
-function measure() {
+const minDrawerWidth = 240
+const maxDrawerWidth = computed(() => Math.max(minDrawerWidth, Math.floor(bodyWidth.value - 260)))
+const drawerWidth = computed(() =>
+  Math.min(maxDrawerWidth.value, Math.max(minDrawerWidth, drawerPreview.value ?? drawerWidthPref.value)),
+)
+
+const minDrawerHeight = 160
+const maxDrawerHeight = computed(() => Math.max(minDrawerHeight, Math.floor(bodyHeight.value - 180)))
+const drawerHeight = computed(() =>
+  Math.min(maxDrawerHeight.value, Math.max(minDrawerHeight, drawerPreview.value ?? drawerHeightPref.value)),
+)
+
+const drawerStyle = computed(() =>
+  sftpDock.value === 'right'
+    ? { width: `${drawerWidth.value}px`, height: '100%' }
+    : { width: '100%', height: `${drawerHeight.value}px` },
+)
+
+const canSplitX = computed(() => props.layout.canSplit('x', props.layout.current))
+const canSplitY = computed(() => props.layout.canSplit('y', props.layout.current))
+
+function focusedPaneRef() {
+  return panes.value?.find((pane) => pane?.$props.paneKey === props.layout.current)
+}
+
+function updatePaneState(paneKey: number, state: PaneState) {
+  paneStates[paneKey] = state
+}
+
+function toggleSftpDrawer() {
+  if (!props.host) return
+  if (!sftpMounted.value) {
+    sftpMounted.value = true
+    sftpOpen.value = true
+  } else {
+    sftpOpen.value = !sftpOpen.value
+  }
+}
+
+function openSftpAtCwd() {
+  if (!props.host) return
+  sftpMounted.value = true
+  sftpOpen.value = true
+}
+
+function toggleSftpDock() {
+  sftpDock.value = sftpDock.value === 'right' ? 'bottom' : 'right'
+  drawerPreview.value = undefined
+  try {
+    localStorage.setItem(dockStorageKey, sftpDock.value)
+  } catch {
+    // Ignore storage write errors.
+  }
+}
+
+function toggleSftpFollow() {
+  sftpFollow.value = !sftpFollow.value
+  try {
+    localStorage.setItem(followStorageKey, String(sftpFollow.value))
+  } catch {
+    // Ignore storage write errors.
+  }
+}
+
+function changeDrawerSize(size?: number) {
+  drawerPreview.value = undefined
+  if (sftpDock.value === 'right') {
+    drawerWidthPref.value = size ?? 360
+  } else {
+    drawerHeightPref.value = size ?? 260
+  }
+}
+
+function syncTerminalToPath(path: string) {
+  const pane = focusedPaneRef()
+  if (pane?.changeDirectory(path)) return
+  if (props.host) emit('openSftp', props.host, path)
+}
+
+function measureArea() {
   const el = area.value
   if (!el?.clientWidth || !el.clientHeight) return
   const { width, height } = props.layout.bounds
   if (el.clientWidth !== width || el.clientHeight !== height)
     props.layout.bounds = { x: 0, y: 0, width: el.clientWidth, height: el.clientHeight }
 }
-const observer = new ResizeObserver(measure)
+
+function measureBody() {
+  const el = bodyEl.value
+  if (!el) return
+  bodyWidth.value = el.clientWidth
+  bodyHeight.value = el.clientHeight
+}
+
+const areaObserver = new ResizeObserver(measureArea)
+const bodyObserver = new ResizeObserver(measureBody)
 onMounted(() => {
-  measure()
-  observer.observe(area.value!)
+  measureBody()
+  measureArea()
+  if (bodyEl.value) bodyObserver.observe(bodyEl.value)
+  if (area.value) areaObserver.observe(area.value)
 })
-onBeforeUnmount(() => observer.disconnect())
+onBeforeUnmount(() => {
+  bodyObserver.disconnect()
+  areaObserver.disconnect()
+})
 
 function position(box: { x: number; y: number; width: number; height: number }) {
   return { left: box.x + 'px', top: box.y + 'px', width: box.width + 'px', height: box.height + 'px' }
 }
 
 function close(key: number) {
+  delete paneStates[key]
   if (props.layout.geometry.panes.length === 1) emit('close')
   else props.layout.close(key)
 }
+
 defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.focus() })
 </script>
 
 <template>
   <div class="terminal-workspace" :inert="!active">
+    <div class="workspace-bar" role="toolbar" :aria-label="t('终端快捷操作')">
+      <div class="bar-context">
+        <span
+          v-if="host"
+          class="bar-dot"
+          :data-connected="focusedState.connected ? '' : undefined"
+          aria-hidden="true"
+        />
+        <span class="bar-target truncate">{{ contextLabel }}</span>
+        <AppTooltip v-if="host && focusedState.cwd" :text="t('点击在文件栏打开 {0}', focusedState.cwd)" side="bottom">
+          <button type="button" class="cwd-pill" @click="openSftpAtCwd">
+            <Folder :size="12" aria-hidden="true" />
+            <span class="truncate">{{ focusedState.cwd }}</span>
+          </button>
+        </AppTooltip>
+      </div>
+      <div class="bar-actions">
+        <button
+          v-if="host"
+          type="button"
+          class="bar-btn"
+          :class="{ active: sftpOpen }"
+          :aria-pressed="sftpOpen"
+          :aria-label="t('切换内嵌 SFTP 文件栏')"
+          @click="toggleSftpDrawer"
+        >
+          <FolderOpen :size="14" aria-hidden="true" />
+          <span class="bar-label">{{ t('文件') }}</span>
+        </button>
+        <button
+          v-if="host"
+          type="button"
+          class="bar-btn"
+          :aria-label="t('打开远程项目')"
+          @click="emit('openProject', host)"
+        >
+          <FolderCode :size="14" aria-hidden="true" />
+          <span class="bar-label">{{ t('项目') }}</span>
+        </button>
+        <button
+          type="button"
+          class="bar-btn"
+          :disabled="!focusedState.connected"
+          :aria-label="t('命令片段')"
+          @click="focusedPaneRef()?.openSnippets()"
+        >
+          <FileText :size="14" aria-hidden="true" />
+          <span class="bar-label">{{ t('片段') }}</span>
+        </button>
+        <button
+          v-if="host && focusedState.canMonitor"
+          type="button"
+          class="bar-btn"
+          :class="{ active: serverMonitorEnabled }"
+          :aria-pressed="serverMonitorEnabled"
+          :aria-label="t('资源监控栏')"
+          @click="toggleServerMonitor()"
+        >
+          <Activity :size="14" aria-hidden="true" />
+          <span class="bar-label">{{ t('监控') }}</span>
+        </button>
+        <span class="bar-sep" aria-hidden="true" />
+        <AppTooltip :text="t('向右分屏')" side="bottom">
+          <button
+            type="button"
+            class="bar-icon"
+            :disabled="!canSplitX"
+            :aria-label="t('向右分屏')"
+            @click="layout.split('x', layout.current)"
+          >
+            <Columns2 :size="14" aria-hidden="true" />
+          </button>
+        </AppTooltip>
+        <AppTooltip :text="t('向下分屏')" side="bottom">
+          <button
+            type="button"
+            class="bar-icon"
+            :disabled="!canSplitY"
+            :aria-label="t('向下分屏')"
+            @click="layout.split('y', layout.current)"
+          >
+            <Rows2 :size="14" aria-hidden="true" />
+          </button>
+        </AppTooltip>
+        <AppTooltip :text="t('广播输入')" side="bottom">
+          <button
+            type="button"
+            class="bar-icon"
+            :class="{ warn: broadcasting }"
+            :aria-pressed="broadcasting"
+            :aria-label="t('广播输入')"
+            @click="broadcast.openDialog(tabKey)"
+          >
+            <Radio :size="14" aria-hidden="true" />
+          </button>
+        </AppTooltip>
+        <AppTooltip :text="t('搜索终端')" side="bottom">
+          <button
+            type="button"
+            class="bar-icon"
+            :aria-label="t('搜索终端')"
+            @click="focusedPaneRef()?.search()"
+          >
+            <Search :size="14" aria-hidden="true" />
+          </button>
+        </AppTooltip>
+      </div>
+    </div>
+
     <div v-if="broadcasting" class="broadcast-bar" role="status">
       <Radio class="broadcast-icon" :size="14" aria-hidden="true" />
       <span class="broadcast-label">{{ broadcastLabel }}</span>
@@ -74,43 +341,84 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
         </button>
       </AppTooltip>
     </div>
-    <div ref="area" class="terminals">
-      <TerminalPane
-        v-for="pane in layout.bounds.width ? layout.geometry.panes : []"
-        :key="pane.key"
-        ref="panes"
-        :style="position(pane)"
-        :tab-key="tabKey"
-        :pane-key="pane.key"
-        :pane-count="layout.geometry.panes.length"
-        :title="title"
-        :host="host"
-        :shell="shell"
-        :initial-path="pane.key === 0 ? initialPath : undefined"
-        :active="active"
-        :focused="layout.current === pane.key"
-        :skip-forwards="skipForwards || pane.key !== 0"
-        :pane-actions="() => splitActions(layout, pane.key)"
-        :auto-reconnect="autoReconnect"
-        :class="{ selected: layout.current === pane.key && layout.geometry.panes.length > 1 }"
-        @pointerdown.capture="layout.current = pane.key"
-        @focusin="layout.current = pane.key"
-        @connected="emit('connected', $event)"
-        @open-sftp="(h, p) => emit('openSftp', h, p)"
-        @hosts-updated="emit('hostsUpdated', $event)"
-        @close="close(pane.key)"
-      />
+
+    <div ref="bodyEl" class="workspace-body" :data-dock="sftpDock">
+      <div ref="area" class="terminals">
+        <TerminalPane
+          v-for="pane in layout.bounds.width ? layout.geometry.panes : []"
+          :key="pane.key"
+          ref="panes"
+          :style="position(pane)"
+          :tab-key="tabKey"
+          :pane-key="pane.key"
+          :pane-count="layout.geometry.panes.length"
+          :title="title"
+          :host="host"
+          :shell="shell"
+          :initial-path="pane.key === 0 ? initialPath : undefined"
+          :active="active"
+          :focused="layout.current === pane.key"
+          :skip-forwards="skipForwards || pane.key !== 0"
+          :pane-actions="() => splitActions(layout, pane.key)"
+          :auto-reconnect="autoReconnect"
+          :class="{ selected: layout.current === pane.key && layout.geometry.panes.length > 1 }"
+          @pointerdown.capture="layout.current = pane.key"
+          @focusin="layout.current = pane.key"
+          @connected="emit('connected', $event)"
+          @open-sftp="(h, p) => emit('openSftp', h, p)"
+          @hosts-updated="emit('hostsUpdated', $event)"
+          @state="updatePaneState(pane.key, $event)"
+          @close="close(pane.key)"
+        />
+        <ResizeHandle
+          v-for="divider in layout.geometry.dividers"
+          :key="'split-' + divider.split.key"
+          :split="divider.split.axis"
+          :style="position(divider)"
+          :size="divider.size"
+          :min="divider.min"
+          :max="divider.max"
+          :aria-label="divider.split.axis === 'x' ? t('调整左右分屏') : t('调整上下分屏')"
+          @preview="layout.preview = $event === undefined ? undefined : { key: divider.split.key, size: $event }"
+          @change="layout.resize(divider, $event)"
+        />
+      </div>
+
       <ResizeHandle
-        v-for="divider in layout.geometry.dividers"
-        :key="'split-' + divider.split.key"
-        :split="divider.split.axis"
-        :style="position(divider)"
-        :size="divider.size"
-        :min="divider.min"
-        :max="divider.max"
-        :aria-label="divider.split.axis === 'x' ? t('调整左右分屏') : t('调整上下分屏')"
-        @preview="layout.preview = $event === undefined ? undefined : { key: divider.split.key, size: $event }"
-        @change="layout.resize(divider, $event)"
+        v-if="host && sftpOpen"
+        :split="sftpDock === 'right' ? 'x' : 'y'"
+        reverse
+        :size="sftpDock === 'right' ? drawerWidth : drawerHeight"
+        :min="sftpDock === 'right' ? minDrawerWidth : minDrawerHeight"
+        :max="sftpDock === 'right' ? maxDrawerWidth : maxDrawerHeight"
+        :style="
+          sftpDock === 'right'
+            ? { right: drawerWidth - 4 + 'px', top: '0', width: '8px', height: '100%' }
+            : { bottom: drawerHeight - 4 + 'px', left: '0', width: '100%', height: '8px' }
+        "
+        :aria-label="t('调整文件栏大小')"
+        @preview="drawerPreview = $event"
+        @change="changeDrawerSize"
+      />
+
+      <TerminalSftpDrawer
+        v-if="host && sftpMounted"
+        v-show="sftpOpen"
+        class="drawer-slot"
+        :style="drawerStyle"
+        :host="host"
+        :active="active && sftpOpen"
+        :dock="sftpDock"
+        :follow-cwd="sftpFollow"
+        :cwd="focusedState.cwd"
+        @toggle-dock="toggleSftpDock"
+        @toggle-follow="toggleSftpFollow"
+        @popout="(path) => emit('openSftp', host!, path)"
+        @open-project="(project) => emit('openProjectDirect', host!, project)"
+        @sync-to-terminal="syncTerminalToPath"
+        @edits="emit('edits', $event)"
+        @transfers="emit('transfers', $event)"
+        @close="sftpOpen = false"
       />
     </div>
   </div>
@@ -127,11 +435,144 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
 .terminal-workspace[inert] {
   visibility: hidden;
 }
-.terminals {
+.workspace-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px 0 16px;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--group-divider);
+  container-type: inline-size;
+}
+.bar-context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.bar-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.bar-dot[data-connected] {
+  background: var(--status-connected);
+}
+.bar-target {
+  color: var(--muted);
+  font: 12px/1.2 var(--mono);
+  min-width: 0;
+}
+.cwd-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 260px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--group-surface);
+  color: var(--label);
+  font: 11.5px/1 var(--mono);
+}
+.cwd-pill:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.cwd-pill svg {
+  flex: none;
+  color: var(--muted);
+}
+.bar-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.bar-btn,
+.bar-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--label);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.bar-btn {
+  gap: 5px;
+  padding: 0 8px;
+}
+.bar-icon {
+  width: 26px;
+  color: var(--muted);
+}
+.bar-btn:enabled:hover,
+.bar-icon:enabled:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.bar-btn.active,
+.bar-icon.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.bar-btn.active:enabled:hover,
+.bar-icon.active:enabled:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.bar-icon.warn {
+  background: var(--broadcast-soft);
+  color: var(--broadcast);
+}
+.bar-sep {
+  width: 0;
+  height: 14px;
+  margin-inline: 4px;
+  border-left: 1px solid var(--group-divider);
+}
+@container (width < 660px) {
+  .bar-label {
+    display: none;
+  }
+  .bar-btn {
+    width: 26px;
+    padding: 0;
+  }
+}
+@container (width < 460px) {
+  .cwd-pill {
+    display: none;
+  }
+}
+.workspace-body {
   position: relative;
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+.workspace-body[data-dock='bottom'] {
+  flex-direction: column;
+}
+.terminals {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow: clip;
+}
+.drawer-slot {
+  flex: none;
 }
 .selected {
   box-shadow: inset 0 2px var(--accent);
@@ -171,6 +612,13 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
   height: 22px;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .bar-btn,
+  .bar-icon,
+  .cwd-pill {
+    transition:
+      background-color 110ms var(--ease),
+      color 110ms var(--ease);
+  }
   .pane {
     transition:
       box-shadow 120ms var(--ease),

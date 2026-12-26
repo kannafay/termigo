@@ -113,7 +113,13 @@ const labels = computed(() => {
   return props.tabs.map((tab) => {
     const { key, host, title, kind } = tab
     const liveHost = host ? (host.id && hostById.get(host.id)) || host : null
-    const defaultTitle = !host && kind === 'terminal' ? localShellName(tab.shell) : title
+    const liveTitle =
+      liveHost && kind === 'terminal'
+        ? liveHost.name
+        : liveHost && kind === 'sftp'
+          ? `SFTP · ${liveHost.name}`
+          : title
+    const defaultTitle = !host && kind === 'terminal' ? localShellName(tab.shell) : liveTitle
     const icon =
       kind === 'sftp'
         ? FolderOpen
@@ -162,19 +168,19 @@ const labels = computed(() => {
         tooltip: `${root || title}\n${target}`,
       }
     }
-    const label = duplicate ? `${key} · ${target}` : title
+    const label = duplicate ? `${key} · ${target}` : liveTitle
     return {
       key,
       host,
       icon,
       iconStyle,
       label,
-      defaultTitle: title,
+      defaultTitle: liveTitle,
       canRename: false,
       duplicate,
       broadcasting,
-      detail: `${title} · ${target}`,
-      tooltip: `${title}\n${target}`,
+      detail: `${liveTitle} · ${target}`,
+      tooltip: `${liveTitle}\n${target}`,
     }
   })
 })
@@ -225,6 +231,7 @@ function closeTab(key: number) {
   if (editingKey.value === key) editingKey.value = null
   closeOne(key, (key) => emit('close', key))
 }
+defineExpose({ closeTab })
 async function closeFromMenu(keys: number | number[]) {
   emit('close', keys)
   await nextTick()
