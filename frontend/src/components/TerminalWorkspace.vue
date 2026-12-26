@@ -8,6 +8,9 @@ import {
   Folder,
   FolderCode,
   FolderOpen,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
   Radio,
   Rows2,
   Search,
@@ -20,6 +23,13 @@ import type { Project, SftpConnection } from '../composables/sftpConnection'
 import { formatTarget } from '../composables/useHosts'
 import { splitActions } from '../composables/useTabActions'
 import { useBroadcastContext } from '../composables/useBroadcast'
+import {
+  nextSftpDock,
+  parseSftpDock,
+  resolveDockDropZone,
+  sftpDockStorageKey,
+  type SftpDock,
+} from '../terminal/dock'
 import type { PaneLayout } from '../terminal/layout'
 import { serverMonitorEnabled, setServerMonitor, toggleServerMonitor } from '../terminal/monitor'
 import { localShellName } from '../terminal/shells'
@@ -30,14 +40,12 @@ import AppTooltip from './ui/AppTooltip.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 
 type PaneState = { sessionId: string; connected: boolean; canMonitor: boolean; cwd: string }
-type SftpDock = 'right' | 'bottom'
 
-const dockStorageKey = 'terminalSftpDock'
 const followStorageKey = 'terminalSftpFollow'
 
 function readDock(): SftpDock {
   try {
-    return localStorage.getItem(dockStorageKey) === 'bottom' ? 'bottom' : 'right'
+    return parseSftpDock(localStorage.getItem(sftpDockStorageKey))
   } catch {
     return 'right'
   }
@@ -136,10 +144,97 @@ const drawerHeight = computed(() =>
 )
 
 const drawerStyle = computed(() =>
-  sftpDock.value === 'right'
-    ? { width: `${drawerWidth.value}px`, height: '100%' }
-    : { width: '100%', height: `${drawerHeight.value}px` },
+  sftpDock.value === 'bottom'
+    ? { width: '100%', height: `${drawerHeight.value}px` }
+    : { width: `${drawerWidth.value}px`, height: '100%' },
 )
+
+const drawerResizeStyle = computed(() => {
+  if (sftpDock.value === 'bottom') {
+    return { bottom: drawerHeight.value - 4 + 'px', left: '0', width: '100%', height: '8px' }
+  }
+  if (sftpDock.value === 'left') {
+    return { left: drawerWidth.value - 4 + 'px', top: '0', width: '8px', height: '100%' }
+  }
+  return { right: drawerWidth.value - 4 + 'px', top: '0', width: '8px', height: '100%' }
+})
+
+const dockDragging = shallowRef(false)
+const dockDropTarget = shallowRef<SftpDock | null>(null)
+const dockGhostPoint = shallowRef<{ x: number; y: number } | null>(null)
+
+function resolveDragTarget(point: { x: number; y: number }): SftpDock | null {
+  const rect = bodyEl.value?.getBoundingClientRect()
+  if (!rect) return null
+  return resolveDockDropZone(point, rect)
+}
+
+function setSftpDock(next: SftpDock) {
+  sftpDock.value = next
+  drawerPreview.value = undefined
+  try {
+    localStorage.setItem(sftpDockStorageKey, sftpDock.value)
+  } catch {
+    // Ignore storage write errors.
+  }
+}
+
+function onDockDragStart(point: { x: number; y: number }) {
+  dockDragging.value = true
+  dockGhostPoint.value = point
+  dockDropTarget.value = resolveDragTarget(point)
+}
+
+function onDockDragMove(point: { x: number; y: number }) {
+  if (!dockDragging.value) return
+  dockGhostPoint.value = point
+  dockDropTarget.value = resolveDragTarget(point)
+}
+
+function onDockDragEnd(point: { x: number; y: number }) {
+  const target = resolveDragTarget(point) ?? dockDropTarget.value
+  dockDragging.value = false
+  dockDropTarget.value = null
+  dockGhostPoint.value = null
+  if (target && target !== sftpDock.value) setSftpDock(target)
+}
+
+function onDockDragCancel() {
+  dockDragging.value = false
+  dockDropTarget.value = null
+  dockGhostPoint.value = null
+}
+
+watch([() => props.active, sftpOpen], ([active, open]) => {
+  if (!active || !open) onDockDragCancel()
+})
+
+const dockPreviewStyle = computed(() => {
+  const target = dockDropTarget.value
+  if (!target) return {}
+  if (target === 'bottom') {
+    return {
+      left: '6px',
+      right: '6px',
+      bottom: '6px',
+      height: `${Math.max(140, drawerHeight.value - 12)}px`,
+    }
+  }
+  const sideWidth = `${Math.max(200, drawerWidth.value - 12)}px`
+  if (target === 'left') {
+    return { top: '6px', bottom: '6px', left: '6px', width: sideWidth }
+  }
+  return { top: '6px', bottom: '6px', right: '6px', width: sideWidth }
+})
+
+const dockPreviewLabel = computed(() => {
+  const target = dockDropTarget.value
+  if (!target) return ''
+  if (target === sftpDock.value) return t('当前位置')
+  if (target === 'left') return t('停靠到左侧')
+  if (target === 'bottom') return t('停靠到底部')
+  return t('停靠到右侧')
+})
 
 const canSplitX = computed(() => props.layout.canSplit('x', props.layout.current))
 const canSplitY = computed(() => props.layout.canSplit('y', props.layout.current))
@@ -169,13 +264,7 @@ function openSftpAtCwd() {
 }
 
 function toggleSftpDock() {
-  sftpDock.value = sftpDock.value === 'right' ? 'bottom' : 'right'
-  drawerPreview.value = undefined
-  try {
-    localStorage.setItem(dockStorageKey, sftpDock.value)
-  } catch {
-    // Ignore storage write errors.
-  }
+  setSftpDock(nextSftpDock(sftpDock.value))
 }
 
 function toggleSftpFollow() {
@@ -189,10 +278,10 @@ function toggleSftpFollow() {
 
 function changeDrawerSize(size?: number) {
   drawerPreview.value = undefined
-  if (sftpDock.value === 'right') {
-    drawerWidthPref.value = size ?? 360
-  } else {
+  if (sftpDock.value === 'bottom') {
     drawerHeightPref.value = size ?? 260
+  } else {
+    drawerWidthPref.value = size ?? 360
   }
 }
 
@@ -428,16 +517,13 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
 
       <ResizeHandle
         v-if="host && sftpOpen"
-        :split="sftpDock === 'right' ? 'x' : 'y'"
-        reverse
-        :size="sftpDock === 'right' ? drawerWidth : drawerHeight"
-        :min="sftpDock === 'right' ? minDrawerWidth : minDrawerHeight"
-        :max="sftpDock === 'right' ? maxDrawerWidth : maxDrawerHeight"
-        :style="
-          sftpDock === 'right'
-            ? { right: drawerWidth - 4 + 'px', top: '0', width: '8px', height: '100%' }
-            : { bottom: drawerHeight - 4 + 'px', left: '0', width: '100%', height: '8px' }
-        "
+        class="drawer-resize"
+        :split="sftpDock === 'bottom' ? 'y' : 'x'"
+        :reverse="sftpDock !== 'left'"
+        :size="sftpDock === 'bottom' ? drawerHeight : drawerWidth"
+        :min="sftpDock === 'bottom' ? minDrawerHeight : minDrawerWidth"
+        :max="sftpDock === 'bottom' ? maxDrawerHeight : maxDrawerWidth"
+        :style="drawerResizeStyle"
         :aria-label="t('调整文件栏大小')"
         @preview="drawerPreview = $event"
         @change="changeDrawerSize"
@@ -451,6 +537,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
         :host="host"
         :active="active && sftpOpen"
         :dock="sftpDock"
+        :dragging="dockDragging"
         :follow-cwd="sftpFollow"
         :cwd="focusedState.cwd"
         @toggle-dock="toggleSftpDock"
@@ -459,10 +546,41 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
         @open-project="(project) => emit('openProjectDirect', host!, project)"
         @open-editor="(file, conn) => emit('openEditor', host!, file, conn)"
         @sync-to-terminal="syncTerminalToPath"
+        @dock-drag-start="onDockDragStart"
+        @dock-drag-move="onDockDragMove"
+        @dock-drag-end="onDockDragEnd"
+        @dock-drag-cancel="onDockDragCancel"
         @edits="emit('edits', $event)"
         @transfers="emit('transfers', $event)"
         @close="sftpOpen = false"
       />
+
+      <div
+        v-if="dockDragging && dockDropTarget"
+        class="dock-preview"
+        :class="{ same: dockDropTarget === sftpDock }"
+        :style="dockPreviewStyle"
+        aria-hidden="true"
+      >
+        <span class="dock-preview-badge">
+          <PanelLeft v-if="dockDropTarget === 'left'" :size="14" aria-hidden="true" />
+          <PanelBottom v-else-if="dockDropTarget === 'bottom'" :size="14" aria-hidden="true" />
+          <PanelRight v-else :size="14" aria-hidden="true" />
+          {{ dockPreviewLabel }}
+        </span>
+      </div>
+
+      <Teleport to="body">
+        <div
+          v-if="dockDragging && dockGhostPoint"
+          class="dock-ghost popup-surface"
+          :style="{ left: dockGhostPoint.x + 14 + 'px', top: dockGhostPoint.y + 14 + 'px' }"
+          aria-hidden="true"
+        >
+          <FolderOpen :size="13" aria-hidden="true" />
+          <span>{{ t('远程文件') }}</span>
+        </div>
+      </Teleport>
     </div>
   </div>
 </template>
@@ -604,8 +722,66 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
   flex-direction: row;
   overflow: hidden;
 }
+.workspace-body[data-dock='left'] {
+  flex-direction: row-reverse;
+}
 .workspace-body[data-dock='bottom'] {
   flex-direction: column;
+}
+.drawer-resize {
+  z-index: 4;
+}
+.dock-preview {
+  position: absolute;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  pointer-events: none;
+}
+.dock-preview.same {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--muted) 70%, transparent);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.dock-preview-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--menu-shadow);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+.dock-preview:not(.same) .dock-preview-badge svg {
+  color: var(--accent);
+}
+.dock-preview.same .dock-preview-badge {
+  color: var(--muted);
+}
+:global(.dock-ghost) {
+  position: fixed;
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 550;
+  pointer-events: none;
+  opacity: 0.94;
+}
+:global(.dock-ghost svg) {
+  color: var(--accent);
 }
 .terminal-column {
   flex: 1;

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, provide, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, provide, shallowRef, watch } from 'vue'
 import {
   CornerDownRight,
   ExternalLink,
   FolderOpen,
+  GripVertical,
   Link2,
   PanelBottom,
+  PanelLeft,
   PanelRight,
   X,
 } from 'lucide-vue-next'
@@ -14,6 +16,7 @@ import type { EditStatus } from '../composables/useExitProtection'
 import type { Project, SftpConnection } from '../composables/sftpConnection'
 import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
+import { nextSftpDock, type SftpDock } from '../terminal/dock'
 import AppTooltip from './ui/AppTooltip.vue'
 import SftpRemote from './SftpRemote.vue'
 import TransferQueue from './TransferQueue.vue'
@@ -21,7 +24,8 @@ import TransferQueue from './TransferQueue.vue'
 const props = defineProps<{
   host: Host
   active: boolean
-  dock: 'right' | 'bottom'
+  dock: SftpDock
+  dragging?: boolean
   followCwd: boolean
   cwd: string
 }>()
@@ -32,6 +36,10 @@ const emit = defineEmits<{
   openProject: [project: Project]
   openEditor: [file: { path: string; name: string }, connection: SftpConnection]
   syncToTerminal: [path: string]
+  dockDragStart: [point: { x: number; y: number }]
+  dockDragMove: [point: { x: number; y: number }]
+  dockDragEnd: [point: { x: number; y: number }]
+  dockDragCancel: []
   edits: [status: EditStatus]
   transfers: [count: number]
   close: []
@@ -62,16 +70,93 @@ function onNavigate(path: string) {
   if (path === props.cwd) lastSyncedCwd = path
 }
 
-const dockTitle = computed(() => (props.dock === 'right' ? t('切换到底部布局') : t('切换到右侧布局')))
+const nextDock = computed(() => nextSftpDock(props.dock))
+const dockTitle = computed(() =>
+  nextDock.value === 'bottom'
+    ? t('切换到底部布局')
+    : nextDock.value === 'left'
+      ? t('切换到左侧布局')
+      : t('切换到右侧布局'),
+)
 const followTitle = computed(() =>
   props.followCwd ? t('跟随终端目录（已开启）') : t('跟随终端目录（已关闭）'),
 )
+
+let dragSession:
+  | { id: number; handle: HTMLElement; startX: number; startY: number; moved: boolean }
+  | undefined
+
+function onDragEscape(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  cancelDrag()
+}
+
+function cancelDrag() {
+  const current = dragSession
+  if (!current) return
+  dragSession = undefined
+  window.removeEventListener('blur', cancelDrag)
+  window.removeEventListener('keydown', onDragEscape, true)
+  if (current.handle.hasPointerCapture(current.id)) current.handle.releasePointerCapture(current.id)
+  if (current.moved) emit('dockDragCancel')
+}
+
+function startHeaderDrag(event: PointerEvent) {
+  if (!event.isPrimary || event.button !== 0 || dragSession) return
+  if ((event.target as Element | null)?.closest('.drawer-actions')) return
+  event.preventDefault()
+  const handle = event.currentTarget as HTMLElement
+  handle.setPointerCapture(event.pointerId)
+  dragSession = {
+    id: event.pointerId,
+    handle,
+    startX: event.clientX,
+    startY: event.clientY,
+    moved: false,
+  }
+  window.addEventListener('blur', cancelDrag)
+  window.addEventListener('keydown', onDragEscape, true)
+}
+
+function moveHeaderDrag(event: PointerEvent) {
+  const current = dragSession
+  if (!current || event.pointerId !== current.id) return
+  if (!current.moved) {
+    if (Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < 6) return
+    current.moved = true
+    emit('dockDragStart', { x: event.clientX, y: event.clientY })
+    return
+  }
+  emit('dockDragMove', { x: event.clientX, y: event.clientY })
+}
+
+function endHeaderDrag(event: PointerEvent) {
+  const current = dragSession
+  if (!current || event.pointerId !== current.id) return
+  dragSession = undefined
+  window.removeEventListener('blur', cancelDrag)
+  window.removeEventListener('keydown', onDragEscape, true)
+  if (current.handle.hasPointerCapture(current.id)) current.handle.releasePointerCapture(current.id)
+  if (current.moved) emit('dockDragEnd', { x: event.clientX, y: event.clientY })
+}
+
+onBeforeUnmount(cancelDrag)
 </script>
 
 <template>
-  <aside class="sftp-drawer" :data-dock="dock" :aria-label="t('远程文件')">
-    <div class="drawer-head">
+  <aside class="sftp-drawer" :class="{ dragging }" :data-dock="dock" :aria-label="t('远程文件')">
+    <div
+      class="drawer-head"
+      :class="{ dragging }"
+      @pointerdown="startHeaderDrag"
+      @pointermove="moveHeaderDrag"
+      @pointerup="endHeaderDrag"
+      @pointercancel="cancelDrag"
+      @lostpointercapture="cancelDrag"
+    >
       <div class="drawer-title">
+        <GripVertical :size="12" class="drawer-grip" aria-hidden="true" />
         <FolderOpen :size="14" class="drawer-icon" aria-hidden="true" />
         <span>{{ t('远程文件') }}</span>
       </div>
@@ -101,7 +186,8 @@ const followTitle = computed(() =>
         </AppTooltip>
         <AppTooltip :text="dockTitle" side="bottom">
           <button type="button" class="drawer-btn" :aria-label="dockTitle" @click="emit('toggleDock')">
-            <PanelBottom v-if="dock === 'right'" :size="13" aria-hidden="true" />
+            <PanelBottom v-if="nextDock === 'bottom'" :size="13" aria-hidden="true" />
+            <PanelLeft v-else-if="nextDock === 'left'" :size="13" aria-hidden="true" />
             <PanelRight v-else :size="13" aria-hidden="true" />
           </button>
         </AppTooltip>
@@ -151,6 +237,9 @@ const followTitle = computed(() =>
   overflow: hidden;
   container-type: size;
 }
+.sftp-drawer.dragging {
+  opacity: 0.55;
+}
 .drawer-head {
   flex: none;
   display: flex;
@@ -158,18 +247,31 @@ const followTitle = computed(() =>
   justify-content: space-between;
   gap: 8px;
   height: 32px;
-  padding: 0 6px 0 12px;
+  padding: 0 6px 0 8px;
   border-bottom: 1px solid var(--group-divider);
   background: color-mix(in srgb, var(--panel) 55%, var(--canvas));
+  cursor: grab;
+  touch-action: none;
+}
+.drawer-head.dragging {
+  cursor: grabbing;
 }
 .drawer-title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
   color: var(--ink);
   font-size: 12px;
   font-weight: 550;
+}
+.drawer-grip {
+  flex: none;
+  color: var(--placeholder);
+}
+.drawer-head:hover .drawer-grip,
+.drawer-head.dragging .drawer-grip {
+  color: var(--muted);
 }
 .drawer-icon {
   flex: none;
@@ -180,6 +282,7 @@ const followTitle = computed(() =>
   align-items: center;
   gap: 2px;
   flex: none;
+  cursor: default;
 }
 .drawer-btn {
   display: inline-flex;

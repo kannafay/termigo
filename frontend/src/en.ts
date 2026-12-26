@@ -1351,4 +1351,9 @@ export const english = {
   '行 {0}, 列 {1}': 'Ln {0}, Col {1}',
   '已选 {0} 字符': '{0} selected',
   '语法高亮模式': 'Language mode',
+  '切换到左侧布局': 'Dock to left',
+  '当前位置': 'Current position',
+  '停靠到左侧': 'Dock left',
+  '停靠到底部': 'Dock bottom',
+  '停靠到右侧': 'Dock right',
 } as const
