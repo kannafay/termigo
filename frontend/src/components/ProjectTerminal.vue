@@ -28,6 +28,7 @@ import { attachTerminalHighlights, highlightRules, highlightsEnabled } from '../
 import { bindTerminalInput } from '../terminal/input'
 import { createStartupRunner } from '../terminal/startup'
 import { isPathInsideRoot, parseOsc7Path, parseTitlePath, shellCdCommand } from '../terminal/cwd'
+import { createTerminalResizer } from '../terminal/resize'
 import { ScrollbarAddon } from '../terminal/scrollbar'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -64,7 +65,6 @@ let startupRunner: ReturnType<typeof createStartupRunner> | undefined
 let disposed = false
 let running = false
 let inputQueue = Promise.resolve()
-let resizeTimer: number | undefined
 let lastSyncedDir = props.currentDir || props.root
 
 function focus() {
@@ -113,25 +113,22 @@ function handleTerminalCwd(nextPath: string | null) {
   }
 }
 
-function scheduleResize() {
-  window.clearTimeout(resizeTimer)
-  if (disposed || !props.active || !props.visible) return
-  resizeTimer = window.setTimeout(() => void resize(), 60)
-}
-
-async function resize() {
-  if (disposed || !props.active || !props.visible) return
-  if (!surface.value?.clientWidth || !surface.value.clientHeight) return
-  const key = id.value
-  const { cols, rows } = terminal
-  fit.fit()
-  if (!key || (terminal.cols === cols && terminal.rows === rows)) return
-  try {
-    await Sessions.Resize(key, terminal.cols, terminal.rows)
-  } catch (e) {
+const resizer = createTerminalResizer({
+  conpty: () => false,
+  canFit: () =>
+    !disposed &&
+    props.active &&
+    props.visible &&
+    !!surface.value?.clientWidth &&
+    !!surface.value.clientHeight,
+  session: () => id.value,
+  size: () => ({ cols: terminal.cols, rows: terminal.rows }),
+  fit: () => fit.fit(),
+  sendResize: (key, cols, rows) => Sessions.Resize(key, cols, rows),
+  onError: (key, e) => {
     if (id.value === key) warn(rawMessage(e))
-  }
-}
+  },
+})
 
 function finish() {
   const old = id.value
@@ -140,6 +137,7 @@ function finish() {
   input?.cancelPaste()
   snippetOpen.value = false
   id.value = ''
+  resizer.resetSession()
   if (old) void Sessions.Close(old).catch(() => {})
 }
 
@@ -148,10 +146,12 @@ async function start() {
   running = true
   opening.value = true
   ended.value = ''
-  window.clearTimeout(resizeTimer)
+  resizer.cancel()
   if (surface.value?.clientWidth && surface.value.clientHeight) fit.fit()
+  const openCols = terminal.cols || 80
+  const openRows = terminal.rows || 14
   try {
-    const key = await Sessions.OpenWorkspaceTerminal(props.session, terminal.cols || 80, terminal.rows || 14)
+    const key = await Sessions.OpenWorkspaceTerminal(props.session, openCols, openRows)
     opening.value = false
     if (disposed || !props.session) {
       if (key) await Sessions.Close(key)
@@ -159,7 +159,8 @@ async function start() {
     }
     id.value = key
     terminal.reset()
-    scheduleResize()
+    resizer.resetSession(key, openCols, openRows)
+    resizer.schedule()
     const targetDir = props.currentDir || props.root
     lastSyncedDir = targetDir
     terminalCwd.value = targetDir
@@ -279,7 +280,7 @@ onMounted(() => {
     clipboard: Clipboard,
   })
   terminal.onSelectionChange(() => (hasSelection.value = terminal.hasSelection()))
-  observer = new ResizeObserver(scheduleResize)
+  observer = new ResizeObserver(resizer.schedule)
   observer.observe(surface.value!)
   void start()
 })
@@ -307,9 +308,11 @@ watch(
 watch([() => props.active, () => props.visible], ([active, visible]) => {
   if (active && visible) {
     void nextTick(() => {
-      void resize()
+      resizer.immediate()
       focus()
     })
+  } else {
+    resizer.cancel()
   }
 })
 
@@ -320,14 +323,14 @@ watch([highlightsEnabled, highlightRules, activeTheme], () => highlighter?.refre
 watch(terminalFont, (font) => {
   if (!terminal) return
   terminal.options = font
-  scheduleResize()
+  resizer.schedule()
 })
 
 onBeforeUnmount(() => {
   disposed = true
   highlighter?.dispose()
   input?.dispose()
-  window.clearTimeout(resizeTimer)
+  resizer.dispose()
   observer?.disconnect()
   finish()
   terminal?.dispose()

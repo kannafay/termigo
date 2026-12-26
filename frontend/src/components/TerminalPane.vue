@@ -44,6 +44,7 @@ import { createPasswordCapture } from '../terminal/passwordCapture'
 import { createStartupRunner } from '../terminal/startup'
 import { combineStartupCommands, parseOsc7Path, parseTitlePath, shellCdCommand } from '../terminal/cwd'
 import { serverMonitorEnabled, toggleServerMonitor } from '../terminal/monitor'
+import { createTerminalResizer } from '../terminal/resize'
 import { ScrollbarAddon } from '../terminal/scrollbar'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -135,23 +136,6 @@ let passwordCapture: ReturnType<typeof createPasswordCapture> | undefined
 let running = false
 let disposed = false
 let inputQueue = Promise.resolve()
-let resizeTimer: number | undefined
-let resizing = false
-let repaintUntil = 0
-
-// Open and Resize can return before Read delivers the new screen. A quiet
-// process must also be able to resize if no repaint is sent.
-function expectRepaint() {
-  repaintUntil = performance.now() + 500
-}
-
-// ConPTY repaints the full screen on resize. If we shrink xterm before an
-// earlier repaint arrives, its trailing rows push the prompt into scrollback.
-function scheduleResize() {
-  window.clearTimeout(resizeTimer)
-  if (disposed || !props.active) return
-  resizeTimer = window.setTimeout(resize, 80)
-}
 
 // xterm drops its selection on a row-count change. Anchor the match to the
 // logical line so the search addon's next refresh doesn't jump to the last hit.
@@ -178,24 +162,20 @@ function fitPane() {
   }
 }
 
-async function resize() {
-  if (disposed || !props.active || (running && !id.value)) return
-  if (!surface.value?.clientWidth || !surface.value.clientHeight) return
-  if (resizing || performance.now() < repaintUntil) return scheduleResize()
-  const key = id.value
-  const { cols, rows } = terminal
-  fitPane()
-  if (!key || (terminal.cols === cols && terminal.rows === rows)) return
-  resizing = true
-  expectRepaint()
-  try {
-    await Sessions.Resize(key, terminal.cols, terminal.rows)
-  } catch (e) {
-    handleIOError(key, e)
-  } finally {
-    resizing = false
-  }
-}
+const resizer = createTerminalResizer({
+  conpty: () => !props.host?.hasSecret,
+  canFit: () =>
+    !disposed &&
+    props.active &&
+    !(running && !id.value) &&
+    !!surface.value?.clientWidth &&
+    !!surface.value.clientHeight,
+  session: () => id.value,
+  size: () => ({ cols: terminal.cols, rows: terminal.rows }),
+  fit: fitPane,
+  sendResize: (key, cols, rows) => Sessions.Resize(key, cols, rows),
+  onError: handleIOError,
+})
 function focusActivePane() {
   if (
     disposed ||
@@ -344,7 +324,7 @@ function finish() {
   logPath.value = ''
   canMonitor.value = false
   id.value = ''
-  repaintUntil = 0
+  resizer.resetSession()
   if (old) void Sessions.Close(old).catch(fail)
 }
 
@@ -476,8 +456,10 @@ async function start(automatic = false) {
   pendingSavePassword.value = ''
   prompt.value = undefined
   ended.value = ''
-  window.clearTimeout(resizeTimer)
+  resizer.cancel()
   fit.fit()
+  const openCols = terminal.cols
+  const openRows = terminal.rows
   const origin = document.activeElement
   try {
     // Confirmations and temporary passwords are never carried into a new login.
@@ -487,7 +469,7 @@ async function start(automatic = false) {
     if (lastJumps?.length) request.jumps = lastJumps
     if (lastJump) request.jump = lastJump
     connecting = beginSession(Sessions, request, (input) =>
-      Sessions.Open(props.host, terminal.cols, terminal.rows, input),
+      Sessions.Open(props.host, openCols, openRows, input),
     )
     const result = await connecting.result
     connecting = undefined
@@ -520,8 +502,9 @@ async function start(automatic = false) {
     searching.value = false
     hasSelection.value = false
     terminal.reset()
-    expectRepaint()
-    scheduleResize()
+    resizer.resetSession(key, openCols, openRows)
+    resizer.expectRepaint()
+    resizer.schedule()
     const startupCommand = combineStartupCommands(props.initialPath, props.host?.startupCommand)
     const shouldCapturePassword =
       !!props.host?.id &&
@@ -574,7 +557,7 @@ async function start(automatic = false) {
       awaitingOutput.value = false
       const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
       await new Promise<void>((resolve) => terminal.write(bytes, resolve))
-      repaintUntil = 0
+      resizer.onOutput()
       if (outputDecoder && (startupRunner || passwordCapture)) {
         const text = outputDecoder.decode(bytes, { stream: true })
         startupRunner?.onOutput(text)
@@ -670,7 +653,7 @@ onMounted(() => {
     },
   })
   terminal.onSelectionChange(() => (hasSelection.value = terminal.hasSelection()))
-  observer = new ResizeObserver(scheduleResize)
+  observer = new ResizeObserver(resizer.schedule)
   observer.observe(surface.value!)
   unregisterBroadcast = broadcast.register({
     id: paneId,
@@ -693,10 +676,10 @@ watch([() => props.title, targetDetail], ([title, detail]) => {
 watch(
   () => props.active,
   (active) => {
-    window.clearTimeout(resizeTimer)
+    resizer.cancel()
     if (!active) return
-    // Fit the incoming tab before its first paint. Only live drags need coalescing.
-    void resize()
+    // Fit the incoming tab before its first paint.
+    resizer.immediate()
   },
   { flush: 'post' },
 )
@@ -712,7 +695,7 @@ watch([highlightsEnabled, highlightRules, activeTheme], () => {
 })
 watch(terminalFont, (font) => {
   terminal.options = font
-  scheduleResize()
+  resizer.schedule()
 })
 onBeforeUnmount(() => {
   disposed = true
@@ -724,7 +707,7 @@ onBeforeUnmount(() => {
   pendingSavePassword.value = ''
   login = {}
   connecting?.cancel()
-  window.clearTimeout(resizeTimer)
+  resizer.dispose()
   observer?.disconnect()
   finish()
 })
