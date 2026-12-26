@@ -1,4 +1,4 @@
-import { defineComponent, h, useId, type Component } from 'vue'
+import type { Component } from 'vue'
 import {
   Boxes,
   Cloud,
@@ -13,7 +13,7 @@ import {
   Shield,
   Terminal,
 } from 'lucide-vue-next'
-import { brandIcons } from 'virtual:brand-icons'
+import { createBrandSvgIcon } from './brandSvg'
 import { t } from '../i18n.ts'
 import {
   hostBrandIconIds,
@@ -25,39 +25,8 @@ import {
   type HostIconId,
 } from '../hosts/appearance'
 
-function scopeSvgIds(body: string, uid: string): string {
-  return body
-    .replace(/\bid="([^"]+)"/g, `id="${uid}-$1"`)
-    .replace(/\burl\(#([^)]+)\)/g, `url(#${uid}-$1)`)
-    .replace(/\bhref="#([^"]+)"/g, `href="#${uid}-$1"`)
-}
-
 function createBrandIcon(id: HostBrandIconId): Component {
-  const data = brandIcons[id]
-  if (!data) return Server
-  const hasIds = /\bid="/.test(data.body)
-  return defineComponent({
-    name: `HostBrandIcon_${id}`,
-    props: {
-      size: { type: [Number, String], default: 16 },
-    },
-    setup(props) {
-      const uid = hasIds ? useId().replace(/[^a-zA-Z0-9_-]/g, '') : ''
-      const innerHTML = hasIds ? scopeSvgIds(data.body, uid) : data.body
-      return () =>
-        h('svg', {
-          viewBox: `0 0 ${data.width} ${data.height}`,
-          width: props.size,
-          height: props.size,
-          preserveAspectRatio: 'xMidYMid meet',
-          fill: data.monochrome ? 'currentColor' : undefined,
-          'aria-hidden': 'true',
-          class: 'host-brand-icon',
-          style: { flex: 'none', display: 'block' },
-          innerHTML,
-        })
-    },
-  })
+  return createBrandSvgIcon(id, Server, { namePrefix: 'HostBrandIcon', className: 'host-brand-icon' })
 }
 
 const generalIconMap: Record<HostGeneralIconId, Component> = {

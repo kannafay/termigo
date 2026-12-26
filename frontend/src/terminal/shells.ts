@@ -68,3 +68,48 @@ export function localShellName(id?: string): string {
   if (id.startsWith('wsl:') && id.length > 4) return `WSL · ${id.slice(4)}`
   return fallbackNames[id] ?? 'PowerShell'
 }
+
+export type ShellBrandIconId =
+  | 'powershell'
+  | 'git'
+  | 'cmd'
+  | 'linux'
+  | 'ubuntu'
+  | 'debian'
+  | 'kali'
+  | 'fedora'
+  | 'archlinux'
+  | 'opensuse'
+  | 'almalinux'
+  | 'rockylinux'
+  | 'nixos'
+  | 'redhat'
+  | 'centos'
+
+const wslDistroIcons: ReadonlyArray<readonly [pattern: RegExp, icon: ShellBrandIconId]> = [
+  [/ubuntu/i, 'ubuntu'],
+  [/debian/i, 'debian'],
+  [/kali/i, 'kali'],
+  [/fedora/i, 'fedora'],
+  [/arch/i, 'archlinux'],
+  [/suse/i, 'opensuse'],
+  [/alma/i, 'almalinux'],
+  [/rocky/i, 'rockylinux'],
+  [/nixos/i, 'nixos'],
+  [/red\s*hat|rhel/i, 'redhat'],
+  [/centos/i, 'centos'],
+]
+
+export function shellIconId(id?: string, name = ''): ShellBrandIconId {
+  const key = (id ?? '').toLowerCase()
+  if (key === 'gitbash') return 'git'
+  if (key === 'cmd') return 'cmd'
+  if (key === 'wsl' || key.startsWith('wsl:')) {
+    const label = `${key} ${name}`
+    for (const [pattern, icon] of wslDistroIcons) {
+      if (pattern.test(label)) return icon
+    }
+    return 'linux'
+  }
+  return 'powershell'
+}

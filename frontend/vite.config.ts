@@ -27,6 +27,9 @@ const curatedBrandIcons: Record<string, { pack: string; name: string; monochrome
   raspberrypi: { pack: '@iconify-json/logos/icons.json', name: 'raspberry-pi' },
   docker: { pack: '@iconify-json/logos/icons.json', name: 'docker-icon' },
   kubernetes: { pack: '@iconify-json/logos/icons.json', name: 'kubernetes' },
+  powershell: { pack: '@iconify-json/devicon/icons.json', name: 'powershell' },
+  git: { pack: '@iconify-json/logos/icons.json', name: 'git-icon' },
+  cmd: { pack: '@iconify-json/logos/icons.json', name: 'terminal' },
 }
 
 function brandIconsPlugin(): Plugin {

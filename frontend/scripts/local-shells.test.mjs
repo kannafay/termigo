@@ -8,18 +8,9 @@ import {
   parseLocalShell,
   refreshLocalShell,
   setDefaultLocalShell,
+  shellIconId,
 } from '../src/terminal/shells.ts'
 import { useTabs } from '../src/composables/useTabs.ts'
-import {
-  CmdIcon,
-  DebianIcon,
-  GitBashIcon,
-  PowerShellIcon,
-  PwshIcon,
-  UbuntuIcon,
-  WslIcon,
-  shellIcon,
-} from '../src/components/shellIcon.ts'
 
 test('local shell IDs are validated, persisted, and resolved with fallback names', async (t) => {
   const store = new Map()
@@ -71,12 +62,14 @@ test('local shell IDs are validated, persisted, and resolved with fallback names
   assert.ok(localShellError.value)
 })
 
-test('shellIcon maps each shell and WSL distribution to a distinct icon', () => {
-  assert.equal(shellIcon('powershell'), PowerShellIcon)
-  assert.equal(shellIcon('pwsh'), PwshIcon)
-  assert.equal(shellIcon('gitbash'), GitBashIcon)
-  assert.equal(shellIcon('cmd'), CmdIcon)
-  assert.equal(shellIcon('wsl', 'WSL · Ubuntu'), UbuntuIcon)
-  assert.equal(shellIcon('wsl:Debian'), DebianIcon)
-  assert.equal(shellIcon('wsl', 'WSL'), WslIcon)
+test('shellIconId maps each shell and WSL distribution to an official brand icon ID', () => {
+  assert.equal(shellIconId('powershell'), 'powershell')
+  assert.equal(shellIconId('pwsh'), 'powershell')
+  assert.equal(shellIconId('gitbash'), 'git')
+  assert.equal(shellIconId('cmd'), 'cmd')
+  assert.equal(shellIconId('wsl', 'WSL · Ubuntu'), 'ubuntu')
+  assert.equal(shellIconId('wsl:Debian'), 'debian')
+  assert.equal(shellIconId('wsl:kali-linux'), 'kali')
+  assert.equal(shellIconId('wsl:Arch'), 'archlinux')
+  assert.equal(shellIconId('wsl', 'WSL'), 'linux')
 })
