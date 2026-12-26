@@ -1379,4 +1379,5 @@ export const english = {
   '关闭「{0}」？将断开当前 SFTP 连接。': 'Close “{0}”? This will disconnect the SFTP session.',
   '关闭「{0}」？将关闭当前远程项目工作区。': 'Close “{0}”? This will close the remote project workspace.',
   '关闭该分屏？将断开当前终端会话。': 'Close this split pane? The terminal session will disconnect.',
+  '仅支持 UTF-8 文本，二进制或其他编码的文件请使用本地程序打开': 'Only UTF-8 text is supported. Open binary files or files in other encodings with a local app.',
 } as const

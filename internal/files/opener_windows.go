@@ -95,7 +95,7 @@ func (o *Opener) program(id string, target os.FileInfo) (string, error) {
 // Open accepts a single local item. Remote content must first be published by
 // a completed download. A false result without an error means user cancellation.
 func (o *Opener) Open(dir, name, kind, program string) (bool, error) {
-	if !drivePath(dir) || !validName(name) || (kind != "file" && kind != "directory") {
+	if !isValidLocalDir(dir) || filepath.Clean(dir) != dir || !validName(name) || (kind != "file" && kind != "directory") {
 		return false, errors.New("无效的本地目录或文件名")
 	}
 	target := filepath.Join(dir, name)

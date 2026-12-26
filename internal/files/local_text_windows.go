@@ -15,6 +15,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+var errLocalTextEncoding = errors.New("仅支持 UTF-8 文本，二进制或其他编码的文件请使用本地程序打开")
+
 type localTextSource struct {
 	data []byte
 	mode fs.FileMode
@@ -55,7 +57,7 @@ func readLocalTextSource(ctx context.Context, root *os.Root, name string) (local
 	if info.Size() > maxTextSize {
 		sample, err := io.ReadAll(io.LimitReader(reader, binarySniffSize))
 		if err == nil && looksBinary(sample) {
-			return localTextSource{}, errTextEncoding
+			return localTextSource{}, errLocalTextEncoding
 		}
 		return localTextSource{}, errTextTooLarge
 	}
@@ -67,6 +69,9 @@ func readLocalTextSource(ctx context.Context, root *os.Root, name string) (local
 		return localTextSource{}, err
 	}
 	if err := validateText(data); err != nil {
+		if errors.Is(err, errTextEncoding) {
+			return localTextSource{}, errLocalTextEncoding
+		}
 		return localTextSource{}, err
 	}
 	if int64(len(data)) != info.Size() {

@@ -3,6 +3,7 @@ import { t } from '../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, provide, shallowRef, useTemplateRef, watch } from 'vue'
 import {
   Download,
+  ExternalLink,
   FileWarning,
   FolderOpen,
   LoaderCircle,
@@ -327,7 +328,7 @@ defineExpose({ focus })
         <p class="state-reason">{{ remoteFile.error.value }}</p>
         <div class="state-actions">
           <button type="button" class="button primary compact-btn" @click="openExternal">
-            <Download :size="14" aria-hidden="true" />
+            <component :is="isLocal ? ExternalLink : Download" :size="14" aria-hidden="true" />
             {{ isLocal ? t('用本地程序打开…') : t('下载或用本地程序打开…') }}
           </button>
           <button

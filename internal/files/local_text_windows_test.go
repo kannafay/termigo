@@ -83,8 +83,8 @@ func TestReadAndSaveLocalText(t *testing.T) {
 	if err := os.WriteFile(binPath, append([]byte("\x7fELF\x02\x01\x01\x00"), make([]byte, maxTextSize)...), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadLocalText(t.Context(), dir, "goecs"); !errors.Is(err, errTextEncoding) {
-		t.Fatalf("expected errTextEncoding for oversized ELF, got %v", err)
+	if _, err := ReadLocalText(t.Context(), dir, "goecs"); !errors.Is(err, errLocalTextEncoding) {
+		t.Fatalf("expected errLocalTextEncoding for oversized ELF, got %v", err)
 	}
 
 	// Oversized UTF-8 text reports size error.
