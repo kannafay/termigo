@@ -37,6 +37,7 @@ import { useAppDialogs } from './composables/useAppDialogs'
 import { useAppLifecycle } from './composables/useAppLifecycle'
 import { useAppShortcuts } from './composables/useAppShortcuts'
 import { discardOpenDrafts, refreshDraftRecovery } from './composables/useDraftRecovery'
+import { refreshConfirmCloseTab } from './composables/useTabActions'
 import { provideBroadcast } from './composables/useBroadcast'
 import { provideHostStatus } from './composables/useHostStatus'
 import { groupTabsByHost } from './hosts/sessions'
@@ -151,6 +152,7 @@ function onReset(scope: ResetScope) {
     refreshTerminalHighlights()
     refreshLocalShell()
     refreshServerMonitor()
+    refreshConfirmCloseTab()
     refreshDraftRecovery()
     sidebar.value = true
     setWidth(undefined)

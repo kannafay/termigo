@@ -7,6 +7,7 @@ import { Opener, type Profile } from '../desktop'
 import { message } from '../errors'
 import { toast } from '../toast'
 import { recoverDrafts } from '../composables/useDraftRecovery'
+import { confirmCloseTab, setConfirmCloseTab } from '../composables/useTabActions'
 import { accentColor, accentOptions, themeMode, themeOptions } from '../appearance'
 import AppSelect from './ui/AppSelect.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
@@ -114,6 +115,16 @@ async function openDirectory() {
     <section class="pref-section">
       <h3>{{ t('会话与安全') }}</h3>
       <div class="pref-card">
+        <div class="pref">
+          <span class="pref-label">{{ t('关闭页签前确认') }}</span>
+          <AppTooltip :text="t('关闭终端、SFTP 或项目页签前弹出确认提示，避免误关运行中的会话')" side="left">
+            <AppSwitch
+              :model-value="confirmCloseTab"
+              :aria-label="t('关闭页签前确认')"
+              @update:model-value="setConfirmCloseTab"
+            />
+          </AppTooltip>
+        </div>
         <div class="pref">
           <span class="pref-label">{{ t('已保存凭据的主机断线重连') }}</span>
           <AppTooltip :text="t('自动尝试最多 3 次，重连后开启新会话')" side="left">

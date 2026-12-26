@@ -1372,4 +1372,11 @@ export const english = {
   '移到右侧': 'Move right',
   '移到上方': 'Move above',
   '移到下方': 'Move below',
+  '关闭页签前确认': 'Confirm before closing tabs',
+  '关闭终端、SFTP 或项目页签前弹出确认提示，避免误关运行中的会话': 'Prompt before closing terminal, SFTP, or project tabs to avoid accidentally ending active sessions',
+  '关闭「{0}」？将断开当前 {1} 个分屏会话。': 'Close “{0}”? This will disconnect {1} active split sessions.',
+  '关闭「{0}」？将断开当前终端会话。': 'Close “{0}”? This will disconnect the terminal session.',
+  '关闭「{0}」？将断开当前 SFTP 连接。': 'Close “{0}”? This will disconnect the SFTP session.',
+  '关闭「{0}」？将关闭当前远程项目工作区。': 'Close “{0}”? This will close the remote project workspace.',
+  '关闭该分屏？将断开当前终端会话。': 'Close this split pane? The terminal session will disconnect.',
 } as const

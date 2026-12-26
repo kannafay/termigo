@@ -10,7 +10,7 @@ import { useTransfers } from '../src/composables/useTransfers.ts'
 
 const host = { id: 'A', name: 'Server' }
 
-function setup(t) {
+function setup(t, confirmClose = false) {
   const scope = effectScope()
   t.after(() => scope.stop())
   const busy = shallowRef(false)
@@ -19,7 +19,16 @@ function setup(t) {
   const state = useTabs()
   const tabs = () => state.tabs.value
   const exit = useExitProtection(tabs, () => busy.value, () => dialog.value, (action) => finished.push(action))
-  const actions = useTabActions(tabs, state.close)
+  const actions = useTabActions(
+    tabs,
+    state.close,
+    () => {},
+    state.duplicate,
+    state.files,
+    state.chooseProject,
+    undefined,
+    () => confirmClose,
+  )
   return { ...state, tabs, actions, exit, busy, dialog, finished, scope }
 }
 
@@ -234,4 +243,32 @@ test('remote file editor tabs deduplicate by host and path and protect unsaved d
   openRemoteFile(null, { path: 'C:\\Users\\kanna', name: 'notes.md' })
   assert.equal(tabs().length, 3)
   assert.equal(active.value, localKey)
+})
+
+test('tab close confirmation protects terminal, split and SFTP tabs while clean editor tabs close directly', (t) => {
+  const { open, files, openRemoteFile, tabs, actions } = setup(t, true)
+  open(null)
+  const term = tabs()[0]
+  term.layout.bounds = { x: 0, y: 0, width: 800, height: 600 }
+  term.layout.split('y')
+
+  actions.closeOne(term.key)
+  assert.equal(actions.confirming.value, true)
+  assert.match(actions.description.value, /2 个分屏会话/)
+  assert.equal(tabs().length, 1)
+  actions.confirmClose()
+  assert.equal(tabs().length, 0)
+
+  files(host)
+  const sftpKey = tabs()[0].key
+  actions.closeOne(sftpKey)
+  assert.equal(actions.confirming.value, true)
+  assert.match(actions.description.value, /SFTP 连接/)
+  actions.confirming.value = false
+
+  openRemoteFile(null, { path: 'C:\\Users\\kanna', name: 'readme.md' })
+  const editorKey = tabs()[1].key
+  actions.closeOne(editorKey)
+  assert.equal(actions.confirming.value, false)
+  assert.equal(tabs().length, 1)
 })

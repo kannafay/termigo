@@ -24,7 +24,7 @@ import type { Host } from '../desktop'
 import type { EditStatus } from '../composables/useExitProtection'
 import type { Project, SftpConnection } from '../composables/sftpConnection'
 import { formatTarget } from '../composables/useHosts'
-import { splitActions } from '../composables/useTabActions'
+import { confirmCloseTab, splitActions } from '../composables/useTabActions'
 import { useBroadcastContext } from '../composables/useBroadcast'
 import {
   nextSftpDock,
@@ -45,6 +45,7 @@ import ServerMonitorBar from './ServerMonitorBar.vue'
 import TerminalPane from './TerminalPane.vue'
 import TerminalSftpDrawer from './TerminalSftpDrawer.vue'
 import AppTooltip from './ui/AppTooltip.vue'
+import ConfirmDialog from './ui/ConfirmDialog.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 
 type PaneState = { sessionId: string; connected: boolean; canMonitor: boolean; cwd: string; wslDistro: string }
@@ -400,10 +401,22 @@ function position(box: { x: number; y: number; width: number; height: number }) 
   return { left: box.x + 'px', top: box.y + 'px', width: box.width + 'px', height: box.height + 'px' }
 }
 
-function close(key: number) {
+const pendingClosePane = shallowRef<number | null>(null)
+
+function close(key: number, force = false) {
+  if (!force && confirmCloseTab.value && props.layout.geometry.panes.length > 1 && paneStates[key]?.connected) {
+    pendingClosePane.value = key
+    return
+  }
+  pendingClosePane.value = null
   delete paneStates[key]
   if (props.layout.geometry.panes.length === 1) emit('close')
   else props.layout.close(key)
+}
+
+function confirmClosePane() {
+  if (pendingClosePane.value === null) return
+  close(pendingClosePane.value, true)
 }
 
 defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.focus() })
@@ -693,6 +706,14 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
         </div>
       </Teleport>
     </div>
+    <ConfirmDialog
+      :open="pendingClosePane !== null"
+      :title="t('关闭当前分屏')"
+      :description="t('关闭该分屏？将断开当前终端会话。')"
+      :confirm-label="t('关闭当前分屏')"
+      @close="pendingClosePane = null"
+      @confirm="confirmClosePane"
+    />
   </div>
 </template>
 

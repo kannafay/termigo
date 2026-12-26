@@ -292,6 +292,7 @@ const preferenceStorageKeys = [
   'hostGroupOrder',
   'hostCollapsedGroups',
   'autoReconnect',
+  'confirmCloseTab',
   'recoverDrafts',
   'rememberConnections',
   'localShell',

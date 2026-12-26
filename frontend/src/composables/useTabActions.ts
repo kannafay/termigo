@@ -20,6 +20,30 @@ import type { Axis, PaneLayout } from '../terminal/layout'
 
 type Scope = 'others' | 'right' | 'all'
 const titles = { get others() { return t('关闭其他') }, get right() { return t('关闭右边') }, get all() { return t('全部关闭') } }
+const confirmCloseKey = 'confirmCloseTab'
+
+function readConfirmCloseTab(): boolean {
+  try {
+    return typeof localStorage === 'undefined' ? true : localStorage.getItem(confirmCloseKey) !== 'false'
+  } catch {
+    return true
+  }
+}
+
+export const confirmCloseTab = shallowRef(readConfirmCloseTab())
+
+export function setConfirmCloseTab(enabled: boolean) {
+  confirmCloseTab.value = enabled
+  try {
+    localStorage.setItem(confirmCloseKey, String(enabled))
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+export function refreshConfirmCloseTab() {
+  confirmCloseTab.value = readConfirmCloseTab()
+}
 
 export function splitActions(layout: PaneLayout, key = layout.current, select?: () => void) {
   function split(axis: Axis) {
@@ -57,9 +81,10 @@ export function useTabActions(
   files: (host: Host) => void,
   project: (host: Host) => void,
   rename?: (key: number) => void,
+  shouldConfirmClose: () => boolean = () => confirmCloseTab.value,
 ) {
   const confirming = shallowRef(false)
-  const request = shallowRef({ title: '', description: '', keys: [] as number[] })
+  const request = shallowRef({ title: '', description: '', confirmLabel: '', keys: [] as number[] })
 
   const affected = computed(() => tabs().filter((tab) => request.value.keys.includes(tab.key)))
   const impact = computed(() => closeImpact(affected.value))
@@ -68,10 +93,26 @@ export function useTabActions(
   function closeOne(key: number, onClose: (key: number) => void = close) {
     const tab = tabs().find((tab) => tab.key === key)
     if (!tab) return
-    if (!closeImpact([tab]).needsConfirmation) return onClose(key)
+    const tabImpact = closeImpact([tab])
+    const confirmSession = shouldConfirmClose() && tab.kind !== 'editor'
+    if (!tabImpact.needsConfirmation && !confirmSession) return onClose(key)
+    const title = tab.kind === 'project' ? t('关闭项目') : tab.kind === 'editor' ? t('关闭文件') : t('关闭会话')
+    let baseDescription = t('关闭「{0}」？', tab.title)
+    if (tab.kind === 'terminal') {
+      const paneCount = tab.layout.geometry.panes.length
+      baseDescription =
+        paneCount > 1
+          ? t('关闭「{0}」？将断开当前 {1} 个分屏会话。', tab.title, paneCount)
+          : t('关闭「{0}」？将断开当前终端会话。', tab.title)
+    } else if (tab.kind === 'sftp') {
+      baseDescription = t('关闭「{0}」？将断开当前 SFTP 连接。', tab.title)
+    } else if (tab.kind === 'project') {
+      baseDescription = t('关闭「{0}」？将关闭当前远程项目工作区。', tab.title)
+    }
     request.value = {
-      title: tab.kind === 'project' ? t('关闭项目') : tab.kind === 'editor' ? t('关闭文件') : t('关闭会话'),
-      description: t('关闭「{0}」？', tab.title),
+      title,
+      description: baseDescription,
+      confirmLabel: title,
       keys: [key],
     }
     confirming.value = true
@@ -101,7 +142,7 @@ export function useTabActions(
         right: t('关闭「{0}」右边的 {1} 个会话？', label, total),
         all: t('关闭全部 {0} 个会话？', total),
       }
-      request.value = { title: titles[scope], description: descriptions[scope], keys }
+      request.value = { title: titles[scope], description: descriptions[scope], confirmLabel: t('关闭会话'), keys }
       confirming.value = true
     }
 

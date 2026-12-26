@@ -514,7 +514,7 @@ watch([labels, editingKey], measureSessions, { flush: 'post' })
     :title="request.title"
     :description="description"
     :confirm-disabled="impact.blocked"
-    :confirm-label="impact.dirty ? t('放弃修改并关闭') : t('关闭会话')"
+    :confirm-label="impact.dirty ? t('放弃修改并关闭') : request.confirmLabel || t('关闭会话')"
     @close="confirming = false"
     @confirm="confirmClose"
   />
