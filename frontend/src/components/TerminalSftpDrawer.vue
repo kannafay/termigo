@@ -203,8 +203,11 @@ const followTitle = computed(() =>
   position: relative;
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   overflow: hidden;
+}
+.drawer-body :deep(.directory) {
+  padding-top: 6px;
 }
 </style>
