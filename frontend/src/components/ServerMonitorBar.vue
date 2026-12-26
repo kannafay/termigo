@@ -481,17 +481,17 @@ const hiddenCount = computed(() => {
   --popup-scale: 0.96;
 }
 .pop-body {
-  width: 288px;
-  padding: 12px;
+  width: 272px;
+  padding: 12px 14px 4px;
   display: grid;
-  gap: 8px;
 }
 .pop-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-inline: 2px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--group-divider);
 }
 .pop-title {
   color: var(--ink);
@@ -504,9 +504,7 @@ const hiddenCount = computed(() => {
   font-variant-numeric: tabular-nums;
 }
 .pop-card {
-  border-radius: 8px;
-  background: var(--group-surface);
-  overflow: hidden;
+  display: grid;
 }
 .pop-row {
   position: relative;
@@ -515,13 +513,13 @@ const hiddenCount = computed(() => {
   justify-content: space-between;
   gap: 12px;
   min-height: 34px;
-  padding: 7px 12px;
+  padding: 8px 0;
 }
 .pop-row.stacked {
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
-  padding-block: 8px;
+  padding-block: 9px;
 }
 .pop-line {
   display: flex;
@@ -533,8 +531,8 @@ const hiddenCount = computed(() => {
   content: '';
   position: absolute;
   top: 0;
-  left: 12px;
-  right: 12px;
+  left: 0;
+  right: 0;
   height: 0;
   border-top: 1px solid var(--group-divider);
   pointer-events: none;
