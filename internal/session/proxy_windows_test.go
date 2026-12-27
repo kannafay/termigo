@@ -292,25 +292,29 @@ func TestGlobalProxyAndDirectOverride(t *testing.T) {
 		}, true, nil
 	})
 
-	// 1) effectiveProxy precedence: direct > custom > global.
-	hGlobal := host.Host{Address: "remote.invalid", User: "dev", Port: 22}
-	if p, pw, err := s.connections.effectiveProxy(hGlobal, ""); err != nil || p.Type != host.ProxyHTTP || p.Port != proxyPort || p.User != "globaluser" || pw != "global-secret" {
-		t.Fatalf("expected global proxy: %+v %q %v", p, pw, err)
+	// 1) effectiveProxy precedence: default (empty/direct) connects directly; explicit ProxyGlobal follows global; custom overrides.
+	hDefault := host.Host{Address: "remote.invalid", User: "dev", Port: 22}
+	if p, pw, err := s.connections.effectiveProxy(hDefault, ""); err != nil || p != (host.Proxy{}) || pw != "" {
+		t.Fatalf("expected default host to connect directly: %+v %q %v", p, pw, err)
 	}
 	hDirect := host.Host{Address: "remote.invalid", User: "dev", Port: 22, Proxy: host.Proxy{Type: host.ProxyDirect}}
 	if p, pw, err := s.connections.effectiveProxy(hDirect, ""); err != nil || p != (host.Proxy{}) || pw != "" {
-		t.Fatalf("expected direct override to bypass global proxy: %+v %q %v", p, pw, err)
+		t.Fatalf("expected direct host to bypass global proxy: %+v %q %v", p, pw, err)
+	}
+	hGlobal := host.Host{Address: "remote.invalid", User: "dev", Port: 22, Proxy: host.Proxy{Type: host.ProxyGlobal}}
+	if p, pw, err := s.connections.effectiveProxy(hGlobal, ""); err != nil || p.Type != host.ProxyHTTP || p.Port != proxyPort || p.User != "globaluser" || pw != "global-secret" {
+		t.Fatalf("expected ProxyGlobal to follow global proxy: %+v %q %v", p, pw, err)
 	}
 	hCustom := host.Host{Address: "remote.invalid", User: "dev", Port: 22, Proxy: host.Proxy{Type: host.ProxySOCKS5, Address: "127.0.0.1", Port: 1080, User: "custom"}}
 	if p, pw, err := s.connections.effectiveProxy(hCustom, "custom-pw"); err != nil || p.Type != host.ProxySOCKS5 || p.Port != 1080 || pw != "custom-pw" {
 		t.Fatalf("expected custom proxy to override global proxy: %+v %q %v", p, pw, err)
 	}
 
-	// 2) command() allows ProxyDirect with localPort=0 and configures HostKeyAlias for global relay localPort>0.
-	if _, args, err := s.terminalService.command(&hDirect, 0); err != nil {
-		t.Fatalf("ProxyDirect command failed: %v", err)
+	// 2) command() allows default direct host with localPort=0 and configures HostKeyAlias for global relay localPort>0.
+	if _, args, err := s.terminalService.command(&hDefault, 0); err != nil {
+		t.Fatalf("default direct command failed: %v", err)
 	} else if strings.Contains(strings.Join(args, " "), "HostKeyAlias=") {
-		t.Fatalf("ProxyDirect should not rewrite HostKeyAlias: %v", args)
+		t.Fatalf("default direct should not rewrite HostKeyAlias: %v", args)
 	}
 	if _, args, err := s.terminalService.command(&hGlobal, 45678); err != nil {
 		t.Fatalf("global relay command failed: %v", err)
@@ -321,11 +325,11 @@ func TestGlobalProxyAndDirectOverride(t *testing.T) {
 		}
 	}
 
-	// 3) End-to-end Open with default host (Proxy{}) routes through global proxy with stored password without prompting.
+	// 3) End-to-end Open with ProxyGlobal routes through global proxy with stored password without prompting.
 	_, key := testKey(t)
 	server := &ssh.ServerConfig{NoClientAuth: true}
 	server.AddHostKey(key)
-	h := host.Host{Address: "global-routed.invalid", User: "dev", Port: 2222}
+	h := host.Host{Address: "global-routed.invalid", User: "dev", Port: 2222, Proxy: host.Proxy{Type: host.ProxyGlobal}}
 	items, err := book.Save(h)
 	if err != nil {
 		t.Fatal(err)
@@ -394,8 +398,12 @@ func TestProxyNodePerHostAndGlobalDialing(t *testing.T) {
 		return clientConn, nil
 	})
 
-	// 1) Host following global inherits ProxyNode + global NodeID.
-	hGlobal := host.Host{Address: "global-node.invalid", User: "dev", Port: 22}
+	// 1) Default host connects directly; host explicitly set to ProxyGlobal inherits ProxyNode + global NodeID.
+	hDefault := host.Host{Address: "global-node.invalid", User: "dev", Port: 22}
+	if p, pw, err := s.connections.effectiveProxy(hDefault, ""); err != nil || p != (host.Proxy{}) || pw != "" {
+		t.Fatalf("expected default host to stay direct: %+v %q %v", p, pw, err)
+	}
+	hGlobal := host.Host{Address: "global-node.invalid", User: "dev", Port: 22, Proxy: host.Proxy{Type: host.ProxyGlobal}}
 	if p, pw, err := s.connections.effectiveProxy(hGlobal, ""); err != nil || p.Type != host.ProxyNode || p.NodeID != "pn_global" || pw != "" {
 		t.Fatalf("expected global proxy node: %+v %q %v", p, pw, err)
 	}

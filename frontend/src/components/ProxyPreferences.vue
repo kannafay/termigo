@@ -445,7 +445,7 @@ function formatHostPort(host: string, portNum: number): string {
         <div class="pref scope-row">
           <div class="scope-copy">
             <span class="pref-label">{{ t('SSH 与 SFTP 连接') }}</span>
-            <p class="scope-hint">{{ t('所有主机默认跟随全局代理，也可在单个主机中单独修改') }}</p>
+            <p class="scope-hint">{{ t('仅对已设为「跟随全局」的主机生效，新建主机默认直连') }}</p>
           </div>
           <AppSwitch v-model="applySsh" :disabled="saving" :aria-label="t('SSH 与 SFTP 连接')" @update:model-value="onScopeChange" />
         </div>

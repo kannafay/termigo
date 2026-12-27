@@ -448,7 +448,7 @@ const connectingText = computed(() => {
     return t('正在通过 {0} 代理连接 {1}…', host.proxy.type.toUpperCase(), target)
   }
   if (
-    host.proxy?.type !== 'direct' &&
+    host.proxy?.type === 'global' &&
     globalProxy.value.type &&
     globalProxy.value.applySsh &&
     !(globalProxy.value.bypassLocal && isLocalTargetHost(host.address))

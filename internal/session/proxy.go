@@ -32,13 +32,10 @@ func dialTarget(ctx context.Context, h host.Host, password string) (net.Conn, er
 }
 
 func (s *sshConnector) effectiveProxy(h host.Host, loginPassword string) (host.Proxy, string, error) {
-	if h.Proxy.Type == host.ProxyDirect {
-		return host.Proxy{}, "", nil
-	}
 	if h.Proxy.HasCustom() {
 		return h.Proxy, loginPassword, nil
 	}
-	if s.proxyResolver != nil {
+	if h.Proxy.Type == host.ProxyGlobal && s.proxyResolver != nil {
 		resolved, ok, err := s.proxyResolver(h.Address)
 		if err != nil {
 			return host.Proxy{}, "", err

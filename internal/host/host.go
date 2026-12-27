@@ -62,6 +62,7 @@ const (
 	AuthPassword = "password"
 	AuthKey      = "key"
 	ProxyDirect  = "direct"
+	ProxyGlobal  = "global"
 	ProxyHTTP    = "http"
 	ProxySOCKS5  = "socks5"
 	ProxyNode    = "node"
@@ -105,7 +106,11 @@ func (p *Proxy) normalize() error {
 		return nil
 	}
 	if p.Type == ProxyDirect {
-		*p = Proxy{Type: ProxyDirect}
+		*p = Proxy{}
+		return nil
+	}
+	if p.Type == ProxyGlobal {
+		*p = Proxy{Type: ProxyGlobal}
 		return nil
 	}
 	if p.Type == ProxyNode {

@@ -46,20 +46,28 @@ func TestProxySettings(t *testing.T) {
 	if err != nil || saved.Proxy != (Proxy{Type: ProxySOCKS5, Address: "::1", Port: 1080, User: "dev"}) {
 		t.Fatalf("proxy: %+v %v", saved.Proxy, err)
 	}
-	saved.Proxy = Proxy{Type: ProxyDirect, Address: "ignored.example", Port: 9999, User: "ignored"}
+	saved.Proxy = Proxy{Type: ProxyGlobal, Address: "ignored.example", Port: 9999, User: "ignored"}
 	items, err = book.Save(saved)
 	if err != nil {
 		t.Fatal(err)
 	}
+	globalSaved, err := New(dir).Lookup(items[0].ID)
+	if err != nil || globalSaved.Proxy != (Proxy{Type: ProxyGlobal}) {
+		t.Fatalf("global override: %+v %v", globalSaved.Proxy, err)
+	}
+	if globalSaved.Proxy.HasCustom() {
+		t.Fatal("ProxyGlobal must not report HasCustom()")
+	}
+	globalSaved.Proxy = Proxy{Type: ProxyDirect, Address: "ignored.example", Port: 9999, User: "ignored"}
+	items, err = book.Save(globalSaved)
+	if err != nil {
+		t.Fatal(err)
+	}
 	directSaved, err := New(dir).Lookup(items[0].ID)
-	if err != nil || directSaved.Proxy != (Proxy{Type: ProxyDirect}) {
-		t.Fatalf("direct override: %+v %v", directSaved.Proxy, err)
+	if err != nil || directSaved.Proxy != (Proxy{}) || bytes.Contains(testFile(t, book.path), []byte(`"proxy"`)) {
+		t.Fatalf("direct default should omit proxy settings: %+v %v", directSaved.Proxy, err)
 	}
 	if directSaved.Proxy.HasCustom() {
-		t.Fatal("ProxyDirect must not report HasCustom()")
-	}
-	directSaved.Proxy = Proxy{}
-	if _, err := book.Save(directSaved); err != nil || bytes.Contains(testFile(t, book.path), []byte(`"proxy"`)) {
-		t.Fatal("global-default mode preserved proxy settings")
+		t.Fatal("default direct proxy must not report HasCustom()")
 	}
 }

@@ -34,7 +34,7 @@ const candidates = computed(() =>
 )
 const validation = computed(() => validateJumpSelection(props.hosts, props.initial.id, selected.value))
 const proxy = props.initial.proxy
-const kind = shallowRef(selected.value.length ? 'jump' : proxy?.type || 'global')
+const kind = shallowRef(selected.value.length ? 'jump' : proxy?.type || 'direct')
 const lastManualProtocol = shallowRef<'http' | 'socks5'>(proxy?.type === 'socks5' ? 'socks5' : 'http')
 const address = shallowRef(proxy?.type === 'http' || proxy?.type === 'socks5' ? (proxy.address ?? '') : '')
 const port = shallowRef(proxy?.type === 'http' || proxy?.type === 'socks5' ? (proxy.port ?? 0) : 0)
@@ -47,8 +47,8 @@ const endpoint = useTemplateRef('endpoint')
 const issue = shallowRef('')
 
 const modes = [
-  { get label() { return t('跟随全局') }, value: 'global', icon: Globe },
   { get label() { return t('直连') }, value: 'direct', icon: Zap },
+  { get label() { return t('跟随全局') }, value: 'global', icon: Globe },
   { get label() { return t('自定义') }, value: 'custom', icon: Network },
   { get label() { return t('代理节点') }, value: 'node', icon: Radio },
   { get label() { return t('跳板机') }, value: 'jump', icon: Waypoints },
@@ -185,9 +185,9 @@ function latencyLabel(node: ProxyNode): string {
 }
 
 function prepare() {
-  if (kind.value === 'global') return { proxy: undefined, jumpId: '', jumpIds: undefined }
-  if (kind.value === 'direct') {
-    return { proxy: { type: 'direct', address: '', port: 0, user: '' }, jumpId: '', jumpIds: undefined }
+  if (kind.value === 'direct') return { proxy: undefined, jumpId: '', jumpIds: undefined }
+  if (kind.value === 'global') {
+    return { proxy: { type: 'global', address: '', port: 0, user: '' }, jumpId: '', jumpIds: undefined }
   }
   if (kind.value === 'node') {
     if (!nodeId.value || !findProxyNode(nodeId.value)) {
@@ -261,7 +261,7 @@ defineExpose({ prepare })
         }}
       </p>
     </div>
-    <p v-else-if="kind === 'direct'" class="notice">{{ t('强制直接连接目标主机，忽略全局代理设置。') }}</p>
+    <p v-else-if="kind === 'direct'" class="notice">{{ t('直接连接目标主机，不使用代理。') }}</p>
     <template v-else-if="kind === 'node'">
       <span v-if="missingBoundNode" class="warning" role="alert">
         {{ t('当前绑定的代理节点已不存在，请重新选择') }}

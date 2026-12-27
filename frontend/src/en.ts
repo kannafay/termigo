@@ -1680,4 +1680,7 @@ export const english = {
   '记住选择': 'Remember choice',
   '不保存': "Don't save",
   '已记住选择，之后不再提示保存此主机密码': "Choice remembered; won't ask to save password for this host again",
+  '直接连接目标主机，不使用代理。': 'Connect directly to the target host without using a proxy.',
+  '仅对已设为「跟随全局」的主机生效，新建主机默认直连':
+    'Applies only to hosts set to Follow global; new hosts connect directly by default',
 } as const
