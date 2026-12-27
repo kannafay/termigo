@@ -445,6 +445,43 @@ func (s *Service) subscriptionHTTPClient(useProxy bool) *http.Client {
 
 		if err == nil && item.Type != ProxyOff {
 			switch item.Type {
+			case ProxySystem:
+				sysRaw := s.readSystemProxy()
+				if ep, ok := sysRaw.pick(false); ok {
+					endpoint := net.JoinHostPort(ep.Address, strconv.Itoa(ep.Port))
+					shouldBypass := func(hostName string) bool {
+						return (item.BypassLocal && IsLocalAddress(hostName)) || sysRaw.shouldBypass(hostName)
+					}
+					switch ep.Type {
+					case ProxyHTTP:
+						proxyURL := &url.URL{Scheme: "http", Host: endpoint}
+						if ep.User != "" {
+							proxyURL.User = url.UserPassword(ep.User, ep.Password)
+						}
+						tr.Proxy = func(r *http.Request) (*url.URL, error) {
+							if shouldBypass(r.URL.Hostname()) {
+								return nil, nil
+							}
+							return proxyURL, nil
+						}
+					case ProxySOCKS5:
+						var auth *proxy.Auth
+						if ep.User != "" {
+							auth = &proxy.Auth{User: ep.User, Password: ep.Password}
+						}
+						tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+							hostName, _, splitErr := net.SplitHostPort(addr)
+							if splitErr == nil && shouldBypass(hostName) {
+								return baseDialer.DialContext(ctx, network, addr)
+							}
+							d, dialErr := proxy.SOCKS5("tcp", endpoint, auth, proxy.Direct)
+							if dialErr != nil {
+								return nil, dialErr
+							}
+							return d.(proxy.ContextDialer).DialContext(ctx, network, addr)
+						}
+					}
+				}
 			case ProxyHTTP:
 				endpoint := net.JoinHostPort(item.Address, strconv.Itoa(item.Port))
 				proxyURL := &url.URL{Scheme: "http", Host: endpoint}

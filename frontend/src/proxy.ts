@@ -10,6 +10,7 @@ import {
   type ProxySubscription,
   type ProxySubscriptionResult,
   type ProxyUpdate,
+  type SystemProxyInfo,
 } from './desktop'
 import {
   defaultGlobalProxy,
@@ -17,6 +18,7 @@ import {
   formatCoreLabel,
   formatGlobalProxyEndpoint,
   formatProtocolLabel,
+  formatSystemProxyEndpoint,
   isLocalTargetHost,
   latencyTone,
 } from './proxyUtils'
@@ -27,11 +29,13 @@ export {
   formatCoreLabel,
   formatGlobalProxyEndpoint,
   formatProtocolLabel,
+  formatSystemProxyEndpoint,
   isLocalTargetHost,
   latencyTone,
 }
 
 export const globalProxy = shallowRef<ProxyConfig>(defaultGlobalProxy())
+export const systemProxy = shallowRef<SystemProxyInfo>({ enabled: false })
 export const proxyNodes = shallowRef<ProxyNode[]>([])
 export const proxySubscriptions = shallowRef<ProxySubscription[]>([])
 export const proxyCores = shallowRef<ProxyCoresSnapshot | null>(null)
@@ -71,6 +75,16 @@ export async function loadGlobalProxy(): Promise<ProxyConfig> {
     return cfg
   } catch {
     return globalProxy.value
+  }
+}
+
+export async function loadSystemProxy(): Promise<SystemProxyInfo> {
+  try {
+    const info = await Config.GetSystemProxy()
+    systemProxy.value = info
+    return info
+  } catch {
+    return systemProxy.value
   }
 }
 

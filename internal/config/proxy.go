@@ -24,6 +24,7 @@ import (
 
 const (
 	ProxyOff        = ""
+	ProxySystem     = "system"
 	ProxyHTTP       = "http"
 	ProxySOCKS5     = "socks5"
 	ProxyTypeNode   = "node"
@@ -174,7 +175,7 @@ func (s *Service) loadProxyLocked() (storedProxy, error) {
 	if item.Version == 0 {
 		item.Version = 1
 	}
-	if item.Type != ProxyOff && item.Type != ProxyHTTP && item.Type != ProxySOCKS5 && item.Type != ProxyTypeNode {
+	if item.Type != ProxyOff && item.Type != ProxySystem && item.Type != ProxyHTTP && item.Type != ProxySOCKS5 && item.Type != ProxyTypeNode {
 		item.Type = ProxyOff
 	}
 	if item.Core != ProxyCoreAuto && item.Core != ProxyCoreXray && item.Core != ProxyCoreMihomo {
@@ -204,7 +205,7 @@ func (s *Service) GetProxy() (ProxyConfig, error) {
 
 func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy, error) {
 	kind := strings.ToLower(strings.TrimSpace(update.Type))
-	if kind != ProxyOff && kind != ProxyHTTP && kind != ProxySOCKS5 && kind != ProxyTypeNode {
+	if kind != ProxyOff && kind != ProxySystem && kind != ProxyHTTP && kind != ProxySOCKS5 && kind != ProxyTypeNode {
 		return storedProxy{}, errors.New("不支持的代理类型")
 	}
 	addr := cleanProxyAddress(update.Address)
@@ -225,6 +226,19 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 		}
 		if len(user) > 255 || strings.IndexFunc(user, unicode.IsControl) >= 0 || (kind == ProxyHTTP && strings.Contains(user, ":")) {
 			return storedProxy{}, errors.New("代理用户名无效")
+		}
+		if nodeID == "" {
+			nodeID = existing.NodeID
+		}
+	case ProxySystem:
+		if !validProxyAddress(addr) {
+			addr = existing.Address
+		}
+		if port < 1 || port > 65535 {
+			port = existing.Port
+		}
+		if len(user) > 255 || strings.IndexFunc(user, unicode.IsControl) >= 0 {
+			user = existing.User
 		}
 		if nodeID == "" {
 			nodeID = existing.NodeID
@@ -408,6 +422,15 @@ func (s *Service) TestProxy(ctx context.Context, update ProxyUpdate) (int, error
 		return res.LatencyMs, nil
 	}
 
+	if kind == ProxySystem {
+		raw := s.readSystemProxy()
+		ep, ok := raw.pick(false)
+		if !ok {
+			return 0, errors.New("当前未检测到已启用的系统代理")
+		}
+		return dialAndTestProxyEndpoint(ctx, ep.Type, ep.Address, ep.Port, ep.User, ep.Password)
+	}
+
 	s.proxyMu.Lock()
 	existing, _ := s.loadProxyLocked()
 	s.proxyMu.Unlock()
@@ -449,9 +472,13 @@ func (s *Service) TestProxy(ctx context.Context, update ProxyUpdate) (int, error
 		}
 	}
 
+	return dialAndTestProxyEndpoint(ctx, kind, addr, update.Port, user, password)
+}
+
+func dialAndTestProxyEndpoint(ctx context.Context, kind, addr string, port int, user, password string) (int, error) {
 	testCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	endpoint := net.JoinHostPort(addr, strconv.Itoa(update.Port))
+	endpoint := net.JoinHostPort(addr, strconv.Itoa(port))
 	started := time.Now()
 	conn, err := (&net.Dialer{}).DialContext(testCtx, "tcp", endpoint)
 	if err != nil {
@@ -531,6 +558,9 @@ func (s *Service) resolveLocked(scopeApp bool, targetHost string) (ResolvedProxy
 	if item.BypassLocal && IsLocalAddress(targetHost) {
 		return ResolvedProxy{}, s.proxyGen, false, nil
 	}
+	if item.Type == ProxySystem {
+		return ResolvedProxy{Type: ProxySystem}, s.proxyGen, true, nil
+	}
 	var password string
 	if item.Type != ProxyTypeNode && item.User != "" && len(item.SealedPassword) > 0 {
 		plain, err := unprotectProxySecret(item.SealedPassword)
@@ -558,6 +588,9 @@ func (s *Service) resolveAppConfigLocked() (ResolvedProxy, uint64, bool, bool, e
 	if item.Type == ProxyOff || !item.ApplyApp || (item.Type == ProxyTypeNode && item.NodeID == "") {
 		return ResolvedProxy{}, s.proxyGen, false, item.BypassLocal, nil
 	}
+	if item.Type == ProxySystem {
+		return ResolvedProxy{Type: ProxySystem}, s.proxyGen, true, item.BypassLocal, nil
+	}
 	var password string
 	if item.Type != ProxyTypeNode && item.User != "" && len(item.SealedPassword) > 0 {
 		plain, err := unprotectProxySecret(item.SealedPassword)
@@ -583,9 +616,17 @@ func (s *Service) resolveAppConfigLocked() (ResolvedProxy, uint64, bool, bool, e
 //wails:ignore
 func (s *Service) ResolveSSHProxy(targetHost string) (ResolvedProxy, bool, error) {
 	s.proxyMu.Lock()
-	defer s.proxyMu.Unlock()
 	resolved, _, ok, err := s.resolveLocked(false, targetHost)
-	return resolved, ok, err
+	bypassLocal := s.proxy.BypassLocal
+	s.proxyMu.Unlock()
+	if err != nil || !ok {
+		return ResolvedProxy{}, false, err
+	}
+	if resolved.Type == ProxySystem {
+		sysResolved, sysOK := s.resolveSystemProxyForTarget(true, targetHost, bypassLocal)
+		return sysResolved, sysOK, nil
+	}
+	return resolved, true, nil
 }
 
 // AppTransport returns an http.RoundTripper that dynamically routes app HTTP
@@ -597,11 +638,11 @@ func (s *Service) AppTransport() http.RoundTripper {
 }
 
 type appProxyTransport struct {
-	service *Service
-	mu      sync.Mutex
-	ready   bool
-	gen     uint64
-	tr      *http.Transport
+	service  *Service
+	mu       sync.Mutex
+	ready    bool
+	cacheKey string
+	tr       *http.Transport
 }
 
 func (a *appProxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -611,14 +652,39 @@ func (a *appProxyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	if err != nil {
 		return nil, err
 	}
-	tr := a.transportFor(gen, active, resolved, bypassLocal)
+	var sysRaw rawSystemProxy
+	if active && resolved.Type == ProxySystem {
+		sysRaw = a.service.readSystemProxy()
+		if ep, ok := sysRaw.pick(false); ok {
+			resolved = ResolvedProxy{
+				Type:     ep.Type,
+				Address:  ep.Address,
+				Port:     ep.Port,
+				User:     ep.User,
+				Password: ep.Password,
+			}
+		} else {
+			active = false
+		}
+	}
+	tr := a.transportFor(gen, active, resolved, bypassLocal, sysRaw)
 	return tr.RoundTrip(req)
 }
 
-func (a *appProxyTransport) transportFor(gen uint64, active bool, cfg ResolvedProxy, bypassLocal bool) *http.Transport {
+func (a *appProxyTransport) transportFor(
+	gen uint64,
+	active bool,
+	cfg ResolvedProxy,
+	bypassLocal bool,
+	sysRaw rawSystemProxy,
+) *http.Transport {
+	key := strconv.FormatUint(gen, 10) + "|" + strconv.FormatBool(active) + "|" + strconv.FormatBool(bypassLocal) + "|" +
+		cfg.Type + "|" + cfg.Address + "|" + strconv.Itoa(cfg.Port) + "|" + cfg.User + "|" + cfg.NodeID + "|" +
+		sysRaw.Source + "|" + sysRaw.Override + "|" + sysRaw.EnvNoProxy
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.ready && a.tr != nil && a.gen == gen {
+	if a.ready && a.tr != nil && a.cacheKey == key {
 		return a.tr
 	}
 	if a.tr != nil {
@@ -633,6 +699,15 @@ func (a *appProxyTransport) transportFor(gen uint64, active bool, cfg ResolvedPr
 		ExpectContinueTimeout: 1 * time.Second,
 		DialContext:           baseDialer.DialContext,
 	}
+	shouldBypass := func(host string) bool {
+		if bypassLocal && IsLocalAddress(host) {
+			return true
+		}
+		if sysRaw.Enabled && sysRaw.shouldBypass(host) {
+			return true
+		}
+		return false
+	}
 	if active {
 		switch cfg.Type {
 		case ProxyHTTP:
@@ -642,7 +717,7 @@ func (a *appProxyTransport) transportFor(gen uint64, active bool, cfg ResolvedPr
 				proxyURL.User = url.UserPassword(cfg.User, cfg.Password)
 			}
 			tr.Proxy = func(r *http.Request) (*url.URL, error) {
-				if bypassLocal && IsLocalAddress(r.URL.Hostname()) {
+				if shouldBypass(r.URL.Hostname()) {
 					return nil, nil
 				}
 				return proxyURL, nil
@@ -655,7 +730,7 @@ func (a *appProxyTransport) transportFor(gen uint64, active bool, cfg ResolvedPr
 			}
 			tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 				targetHost, _, splitErr := net.SplitHostPort(addr)
-				if splitErr == nil && bypassLocal && IsLocalAddress(targetHost) {
+				if splitErr == nil && shouldBypass(targetHost) {
 					return baseDialer.DialContext(ctx, network, addr)
 				}
 				d, err := proxy.SOCKS5("tcp", endpoint, auth, proxy.Direct)
@@ -668,7 +743,7 @@ func (a *appProxyTransport) transportFor(gen uint64, active bool, cfg ResolvedPr
 			nodeID := cfg.NodeID
 			tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 				targetHost, _, splitErr := net.SplitHostPort(addr)
-				if splitErr == nil && bypassLocal && IsLocalAddress(targetHost) {
+				if splitErr == nil && shouldBypass(targetHost) {
 					return baseDialer.DialContext(ctx, network, addr)
 				}
 				return a.service.DialProxyNode(ctx, nodeID, network, addr)
@@ -676,7 +751,7 @@ func (a *appProxyTransport) transportFor(gen uint64, active bool, cfg ResolvedPr
 		}
 	}
 	a.tr = tr
-	a.gen = gen
+	a.cacheKey = key
 	a.ready = true
 	return tr
 }

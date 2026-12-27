@@ -435,6 +435,9 @@ const connectingText = computed(() => {
     globalProxy.value.applySsh &&
     !(globalProxy.value.bypassLocal && isLocalTargetHost(host.address))
   ) {
+    if (globalProxy.value.type === 'system') {
+      return t('正在通过系统代理连接 {0}…', target)
+    }
     if (globalProxy.value.type === 'node') {
       const node = findProxyNode(globalProxy.value.nodeId)
       return node

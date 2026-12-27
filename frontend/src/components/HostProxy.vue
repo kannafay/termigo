@@ -15,8 +15,10 @@ import {
   globalProxy,
   latencyTone,
   loadProxyNodes,
+  loadSystemProxy,
   proxyNodes,
   proxySubscriptions,
+  systemProxy,
   testProxyNode,
 } from '../proxy'
 import { toast } from '../toast'
@@ -54,13 +56,30 @@ const modes = [
 
 onMounted(() => {
   void loadProxyNodes()
+  if (globalProxy.value.type === 'system') {
+    void loadSystemProxy()
+  }
 })
 
 const globalActiveEndpoint = computed(() =>
   globalProxy.value.type && globalProxy.value.applySsh
-    ? formatGlobalProxyEndpoint(globalProxy.value, proxyNodes.value)
+    ? formatGlobalProxyEndpoint(globalProxy.value, proxyNodes.value, systemProxy.value)
     : '',
 )
+
+const globalSummaryTitle = computed(() => {
+  if (!globalProxy.value.type || !globalProxy.value.applySsh) {
+    return t('当前未开启全局 SSH 代理，将直接连接目标主机')
+  }
+  if (globalProxy.value.type === 'system') {
+    return globalActiveEndpoint.value
+      ? t('当前全局代理：系统代理（{0}）', globalActiveEndpoint.value)
+      : t('当前已设为系统代理（暂未检测到已启用的系统代理，将直连）')
+  }
+  return globalActiveEndpoint.value
+    ? t('当前全局代理：{0}', globalActiveEndpoint.value)
+    : t('当前未开启全局 SSH 代理，将直接连接目标主机')
+})
 
 const subscriptionNameMap = computed(() => new Map(proxySubscriptions.value.map((item) => [item.id, item.name])))
 
@@ -202,13 +221,7 @@ defineExpose({ prepare })
     <div v-if="kind === 'global'" class="global-summary">
       <div class="summary-head">
         <span class="summary-dot" :data-active="globalActiveEndpoint ? '' : undefined" aria-hidden="true" />
-        <span class="summary-title">
-          {{
-            globalActiveEndpoint
-              ? t('当前全局代理：{0}', globalActiveEndpoint)
-              : t('当前未开启全局 SSH 代理，将直接连接目标主机')
-          }}
-        </span>
+        <span class="summary-title">{{ globalSummaryTitle }}</span>
       </div>
       <p class="summary-hint">
         {{

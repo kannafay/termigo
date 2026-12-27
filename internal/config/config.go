@@ -47,6 +47,7 @@ type Service struct {
 	proxyCoresMu        sync.Mutex
 	proxyCoreReleases   map[string][]cachedCoreRelease
 	coreAPIBaseOverride string
+	systemProxyReader   func() rawSystemProxy
 	testURLOverride     string
 	windowMu            sync.Mutex
 	resetWindow         func()

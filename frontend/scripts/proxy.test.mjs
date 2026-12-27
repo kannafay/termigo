@@ -6,6 +6,7 @@ import {
   formatCoreLabel,
   formatGlobalProxyEndpoint,
   formatProtocolLabel,
+  formatSystemProxyEndpoint,
   isLocalTargetHost,
   latencyTone,
 } from '../src/proxyUtils.ts'
@@ -30,6 +31,20 @@ test('formatGlobalProxyEndpoint formats IPv4, IPv6, node and disabled states', (
   assert.equal(formatGlobalProxyEndpoint({ type: 'node', nodeId: 'pn_1' }, nodes), 'HK 01 (VLESS)')
   assert.equal(formatGlobalProxyEndpoint({ type: 'node', nodeId: 'pn_2' }, nodes), 'US HY2 (HY2)')
   assert.equal(formatGlobalProxyEndpoint({ type: 'node', nodeId: 'pn_missing' }, nodes), '')
+  assert.equal(
+    formatSystemProxyEndpoint({ enabled: true, type: 'http', address: '127.0.0.1', port: 7897 }),
+    'HTTP · 127.0.0.1:7897',
+  )
+  assert.equal(formatSystemProxyEndpoint({ enabled: false, type: 'http', address: '127.0.0.1', port: 7897 }), '')
+  assert.equal(
+    formatGlobalProxyEndpoint(
+      { type: 'system' },
+      nodes,
+      { enabled: true, type: 'socks5', address: '::1', port: 10808 },
+    ),
+    'SOCKS5 · [::1]:10808',
+  )
+  assert.equal(formatGlobalProxyEndpoint({ type: 'system' }, nodes, { enabled: false }), '')
 })
 
 test('formatProtocolLabel and latencyTone classify node labels and thresholds', () => {

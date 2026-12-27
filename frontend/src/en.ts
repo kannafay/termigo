@@ -1611,4 +1611,19 @@ export const english = {
     'Cannot start the selected proxy core version. Switch back to built-in in Settings → About.',
   '外部代理内核启动超时或异常退出，请在「设置 → 关于」中切换其他版本':
     'External proxy core timed out or exited unexpectedly. Switch versions in Settings → About.',
+  '系统代理': 'System',
+  '已启用系统代理': 'System proxy enabled',
+  '已检测到系统代理：{0}': 'System proxy detected: {0}',
+  '当前未检测到已启用的系统代理': 'No active system proxy detected',
+  '环境变量': 'Env',
+  '自动跟随系统代理及绕过规则': 'Follows OS proxy and bypass rules automatically',
+  '自动跟随当前系统代理设置': 'Follows current OS proxy settings automatically',
+  '重新检测系统代理': 'Re-detect system proxy',
+  '在 Windows 设置或代理工具中开启后将自动生效，未开启时直连':
+    'Activates automatically once enabled in Windows Settings or a proxy app; connects directly when off',
+  '重新检测': 'Detect again',
+  '当前全局代理：系统代理（{0}）': 'Global proxy: System ({0})',
+  '当前已设为系统代理（暂未检测到已启用的系统代理，将直连）':
+    'Global proxy is set to System (currently off in Windows; connecting directly)',
+  '正在通过系统代理连接 {0}…': 'Connecting to {0} via system proxy…',
 } as const

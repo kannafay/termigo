@@ -25,6 +25,15 @@ export interface ProxyNodeSummary {
   testedAt?: string
 }
 
+export interface SystemProxySummary {
+  enabled: boolean
+  type?: string
+  address?: string
+  port?: number
+  source?: string
+  override?: string
+}
+
 export function defaultGlobalProxy(): GlobalProxySummary {
   return {
     type: '',
@@ -77,11 +86,22 @@ export function latencyTone(latencyMs?: number): 'idle' | 'good' | 'warn' | 'bad
   return 'bad'
 }
 
+export function formatSystemProxyEndpoint(sys?: SystemProxySummary | null): string {
+  if (!sys?.enabled || !sys.address || !sys.port) return ''
+  const kind = (sys.type || 'http').toUpperCase()
+  const host = sys.address.includes(':') ? `[${sys.address}]` : sys.address
+  return `${kind} · ${host}:${sys.port}`
+}
+
 export function formatGlobalProxyEndpoint(
   cfg: Pick<GlobalProxySummary, 'type' | 'address' | 'port' | 'nodeId'>,
   nodes?: readonly ProxyNodeSummary[],
+  sys?: SystemProxySummary | null,
 ): string {
   if (!cfg.type) return ''
+  if (cfg.type === 'system') {
+    return formatSystemProxyEndpoint(sys)
+  }
   if (cfg.type === 'node') {
     if (!cfg.nodeId || !nodes?.length) return ''
     const node = nodes.find((item) => item.id === cfg.nodeId)

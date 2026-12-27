@@ -14,6 +14,7 @@ export {
   type ProxySubscription,
   type ProxySubscriptionResult,
   type ProxyUpdate,
+  type SystemProxyInfo,
 } from '../bindings/github.com/kannafay/termigo/internal/config'
 export { Opener, type Program } from '../bindings/github.com/kannafay/termigo/internal/files'
 export type {

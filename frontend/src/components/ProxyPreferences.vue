@@ -1,23 +1,27 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { Ban, Check, ClipboardPaste, Globe, PlugZap, Radio, Shield } from 'lucide-vue-next'
+import { Ban, Check, ClipboardPaste, Globe, Monitor, PlugZap, Radio, RefreshCw, Shield } from 'lucide-vue-next'
 import { message, type ProxyNode, type ProxyUpdate } from '../desktop'
 import {
   findProxyNode,
   formatCoreLabel,
   formatProtocolLabel,
+  formatSystemProxyEndpoint,
   globalProxy,
   loadGlobalProxy,
   loadProxyNodes,
+  loadSystemProxy,
   proxyNodes,
   saveGlobalProxy,
+  systemProxy,
   testGlobalProxy,
 } from '../proxy'
 import { toast } from '../toast'
 import EndpointFields from './EndpointFields.vue'
 import ProxyNodesPanel from './ProxyNodesPanel.vue'
 import AppSwitch from './ui/AppSwitch.vue'
+import AppTooltip from './ui/AppTooltip.vue'
 import PasswordInput from './ui/PasswordInput.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
@@ -38,9 +42,11 @@ const nodesPanel = useTemplateRef('nodesPanel')
 const userInvalid = shallowRef(false)
 const saving = shallowRef(false)
 const testing = shallowRef(false)
+const refreshingSystem = shallowRef(false)
 
 const modes = [
   { value: '', get label() { return t('关闭') }, icon: Ban },
+  { value: 'system', get label() { return t('系统代理') }, icon: Monitor },
   { value: 'http', label: 'HTTP', icon: Globe },
   { value: 'socks5', label: 'SOCKS5', icon: Shield },
   { value: 'node', get label() { return t('代理节点') }, icon: Radio },
@@ -54,6 +60,7 @@ const coreModes = [
 
 const activeNode = computed(() => findProxyNode(nodeId.value))
 const activeGlobalNodeId = computed(() => (kind.value === 'node' ? nodeId.value : ''))
+const systemEndpoint = computed(() => formatSystemProxyEndpoint(systemProxy.value))
 
 function syncFromStore() {
   const cfg = globalProxy.value
@@ -72,7 +79,7 @@ function syncFromStore() {
 }
 
 onMounted(async () => {
-  await Promise.all([loadGlobalProxy(), loadProxyNodes()])
+  await Promise.all([loadGlobalProxy(), loadProxyNodes(), loadSystemProxy()])
   syncFromStore()
 })
 
@@ -117,7 +124,7 @@ function buildPayload(): ProxyUpdate {
 
 function validateFields(): boolean {
   userInvalid.value = false
-  if (!kind.value) return true
+  if (!kind.value || kind.value === 'system') return true
   if (kind.value === 'node') {
     if (!nodeId.value || !findProxyNode(nodeId.value)) {
       toast.error(t('请先选择一个代理节点'))
@@ -143,6 +150,13 @@ function selectMode(next: string) {
   kind.value = next
   userInvalid.value = false
   endpoint.value?.reset()
+  if (next === 'system') {
+    void loadSystemProxy()
+    if (previous !== 'system') {
+      void persist(t('已启用系统代理'))
+    }
+    return
+  }
   if (next === 'http' || next === 'socks5') {
     if (!port.value || port.value === (previous === 'http' ? 8080 : 1080)) {
       port.value = next === 'http' ? 8080 : 1080
@@ -199,6 +213,22 @@ async function selectCore(next: string) {
   }
 }
 
+async function refreshSystemProxy() {
+  if (refreshingSystem.value) return
+  refreshingSystem.value = true
+  try {
+    const info = await loadSystemProxy()
+    const ep = formatSystemProxyEndpoint(info)
+    if (ep) {
+      toast.success(t('已检测到系统代理：{0}', ep))
+    } else {
+      toast.info(t('当前未检测到已启用的系统代理'))
+    }
+  } finally {
+    refreshingSystem.value = false
+  }
+}
+
 function onScopeChange() {
   if (!kind.value || (globalProxy.value.type === kind.value && !dirty.value)) {
     void persist()
@@ -207,13 +237,15 @@ function onScopeChange() {
   const cfg = globalProxy.value
   const endpointUnchanged =
     kind.value === (cfg.type || '') &&
-    (kind.value === 'node'
-      ? nodeId.value === (cfg.nodeId ?? '') && !!activeNode.value
-      : address.value.trim() === (cfg.address ?? '') &&
-        port.value === (cfg.port ?? 0) &&
-        user.value.trim() === (cfg.user ?? '') &&
-        password.value === '' &&
-        !clearPassword.value)
+    (kind.value === 'system'
+      ? true
+      : kind.value === 'node'
+        ? nodeId.value === (cfg.nodeId ?? '') && !!activeNode.value
+        : address.value.trim() === (cfg.address ?? '') &&
+          port.value === (cfg.port ?? 0) &&
+          user.value.trim() === (cfg.user ?? '') &&
+          password.value === '' &&
+          !clearPassword.value)
   if (endpointUnchanged) {
     void persist()
   }
@@ -270,7 +302,62 @@ function formatActiveEndpoint(node: ProxyNode): string {
             @update:model-value="selectMode"
           />
         </div>
-        <div v-if="kind === 'node'" class="active-node-row">
+        <div v-if="kind === 'system'" class="active-node-row">
+          <template v-if="systemEndpoint">
+            <div class="active-node-info">
+              <span class="active-dot" aria-hidden="true" />
+              <div class="active-node-copy">
+                <div class="active-node-title">
+                  <span class="active-node-name truncate">{{ systemEndpoint }}</span>
+                  <span class="proto-tag">{{ systemProxy.source === 'env' ? t('环境变量') : 'Windows' }}</span>
+                </div>
+                <span class="system-sub truncate">
+                  {{
+                    systemProxy.override
+                      ? t('自动跟随系统代理及绕过规则')
+                      : t('自动跟随当前系统代理设置')
+                  }}
+                </span>
+              </div>
+            </div>
+            <div class="system-actions">
+              <AppTooltip :text="t('重新检测系统代理')">
+                <button
+                  type="button"
+                  class="icon-btn"
+                  :aria-label="t('重新检测系统代理')"
+                  :disabled="refreshingSystem || testing || saving"
+                  @click="refreshSystemProxy"
+                >
+                  <RefreshCw :size="14" :class="{ spin: refreshingSystem }" aria-hidden="true" />
+                </button>
+              </AppTooltip>
+              <button type="button" class="button compact-btn" :disabled="testing || saving" @click="test">
+                <PlugZap :size="14" aria-hidden="true" />
+                {{ testing ? t('测试中…') : t('测试代理') }}
+              </button>
+            </div>
+          </template>
+          <template v-else>
+            <div class="active-node-info">
+              <span class="active-dot inactive" aria-hidden="true" />
+              <div class="active-node-copy">
+                <span class="active-node-name">{{ t('当前未检测到已启用的系统代理') }}</span>
+                <span class="system-sub">{{ t('在 Windows 设置或代理工具中开启后将自动生效，未开启时直连') }}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="button compact-btn"
+              :disabled="refreshingSystem || saving"
+              @click="refreshSystemProxy"
+            >
+              <RefreshCw :size="14" :class="{ spin: refreshingSystem }" aria-hidden="true" />
+              {{ t('重新检测') }}
+            </button>
+          </template>
+        </div>
+        <div v-else-if="kind === 'node'" class="active-node-row">
           <template v-if="activeNode">
             <div class="active-node-info">
               <span class="active-dot" aria-hidden="true" />
@@ -488,6 +575,46 @@ function formatActiveEndpoint(node: ProxyNode): string {
   height: 7px;
   border-radius: 999px;
   background: var(--status-connected);
+}
+.active-dot.inactive {
+  background: var(--muted);
+}
+.system-sub {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.system-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  border: 1px solid var(--input-border);
+  background: var(--field-surface);
+  color: var(--label);
+}
+.icon-btn:enabled:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.icon-btn:disabled {
+  opacity: 0.45;
+}
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .active-node-copy {
   min-width: 0;
