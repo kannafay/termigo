@@ -482,6 +482,30 @@ function formatActiveEndpoint(node: ProxyNode): string {
       </div>
     </section>
 
+    <template v-if="kind === 'node'">
+      <ProxyNodesPanel ref="nodesPanel" :active-node-id="activeGlobalNodeId" :busy="saving" @select="activateNode" />
+
+      <section class="pref-section">
+        <h3>{{ t('代理引擎') }}</h3>
+        <div class="pref-card">
+          <div class="pref scope-row">
+            <div class="scope-copy">
+              <span class="pref-label">{{ t('代理内核') }}</span>
+              <p class="scope-hint">{{ t('自动模式：VLESS / VMess / Trojan 优先走 Xray，其余协议走 mihomo') }}</p>
+            </div>
+            <SegmentedControl
+              :model-value="core"
+              class="mode-control"
+              :label="t('代理内核')"
+              :items="coreModes"
+              fit
+              @update:model-value="selectCore"
+            />
+          </div>
+        </div>
+      </section>
+    </template>
+
     <section class="pref-section">
       <h3>{{ t('作用范围') }}</h3>
       <div class="pref-card">
@@ -508,28 +532,6 @@ function formatActiveEndpoint(node: ProxyNode): string {
         </div>
       </div>
     </section>
-
-    <section class="pref-section">
-      <h3>{{ t('代理引擎') }}</h3>
-      <div class="pref-card">
-        <div class="pref scope-row">
-          <div class="scope-copy">
-            <span class="pref-label">{{ t('代理内核') }}</span>
-            <p class="scope-hint">{{ t('自动模式：VLESS / VMess / Trojan 优先走 Xray，其余协议走 mihomo') }}</p>
-          </div>
-          <SegmentedControl
-            :model-value="core"
-            class="mode-control"
-            :label="t('代理内核')"
-            :items="coreModes"
-            fit
-            @update:model-value="selectCore"
-          />
-        </div>
-      </div>
-    </section>
-
-    <ProxyNodesPanel ref="nodesPanel" :active-node-id="activeGlobalNodeId" :busy="saving" @select="activateNode" />
   </div>
 </template>
 

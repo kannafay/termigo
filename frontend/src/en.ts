@@ -1444,8 +1444,8 @@ export const english = {
   '尚未导入代理节点，请先粘贴导入链接或添加订阅。':
     'No proxy nodes yet. Paste share links or add a subscription below.',
   '请在下方节点列表中点击一个节点启用。': 'Select a node from the list below to activate it.',
-  '尚未导入代理节点，请先在「设置 → 代理」中导入分享链接或添加订阅。':
-    'No proxy nodes imported yet. Import share links or add a subscription in Settings → Proxy.',
+  '尚未导入代理节点，请先在「设置 → 代理 → 代理节点」中导入分享链接或添加订阅。':
+    'No proxy nodes imported yet. Import share links or add a subscription in Settings → Proxy → Proxy node.',
   '当前绑定的代理节点已不存在，请重新选择': 'The bound proxy node no longer exists. Choose another node.',
   '选择代理节点': 'Select proxy node',
   '请选择一个代理节点': 'Select a proxy node.',

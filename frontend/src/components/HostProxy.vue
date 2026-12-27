@@ -258,7 +258,7 @@ defineExpose({ prepare })
     <p v-else-if="kind === 'direct'" class="notice">{{ t('强制直接连接目标主机，忽略全局代理设置。') }}</p>
     <template v-else-if="kind === 'node'">
       <p v-if="!proxyNodes.length" class="notice">
-        {{ t('尚未导入代理节点，请先在「设置 → 代理」中导入分享链接或添加订阅。') }}
+        {{ t('尚未导入代理节点，请先在「设置 → 代理 → 代理节点」中导入分享链接或添加订阅。') }}
       </p>
       <template v-else>
         <span v-if="missingBoundNode" class="warning" role="alert">
