@@ -21,35 +21,6 @@ import (
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf/serial"
-
-	// Lean client-only Xray-core registrations (no inbound servers, API commander, or CLI commands).
-	_ "github.com/xtls/xray-core/app/dispatcher"
-	_ "github.com/xtls/xray-core/app/dns"
-	_ "github.com/xtls/xray-core/app/log"
-	_ "github.com/xtls/xray-core/app/policy"
-	_ "github.com/xtls/xray-core/app/proxyman/inbound"
-	_ "github.com/xtls/xray-core/app/proxyman/outbound"
-	_ "github.com/xtls/xray-core/app/router"
-	_ "github.com/xtls/xray-core/main/json"
-	_ "github.com/xtls/xray-core/proxy/freedom"
-	_ "github.com/xtls/xray-core/proxy/http"
-	_ "github.com/xtls/xray-core/proxy/shadowsocks"
-	_ "github.com/xtls/xray-core/proxy/socks"
-	_ "github.com/xtls/xray-core/proxy/trojan"
-	_ "github.com/xtls/xray-core/proxy/vless/outbound"
-	_ "github.com/xtls/xray-core/proxy/vmess/outbound"
-	_ "github.com/xtls/xray-core/transport/internet/grpc"
-	_ "github.com/xtls/xray-core/transport/internet/headers/http"
-	_ "github.com/xtls/xray-core/transport/internet/headers/noop"
-	_ "github.com/xtls/xray-core/transport/internet/httpupgrade"
-	_ "github.com/xtls/xray-core/transport/internet/kcp"
-	_ "github.com/xtls/xray-core/transport/internet/reality"
-	_ "github.com/xtls/xray-core/transport/internet/splithttp"
-	_ "github.com/xtls/xray-core/transport/internet/tagged/taggedimpl"
-	_ "github.com/xtls/xray-core/transport/internet/tcp"
-	_ "github.com/xtls/xray-core/transport/internet/tls"
-	_ "github.com/xtls/xray-core/transport/internet/udp"
-	_ "github.com/xtls/xray-core/transport/internet/websocket"
 )
 
 type nopXrayLogHandler struct{}
@@ -93,6 +64,60 @@ func sanitizeXrayValue(v any) any {
 	}
 }
 
+// normalizeXrayOutboundMap upgrades legacy nested Xray/V2Ray outbound settings
+// ("vnext" / "servers") into the flat "settings" schema required by Xray v26.12+
+// (and supported by earlier v26.x releases as well).
+func normalizeXrayOutboundMap(outbound map[string]any) {
+	settings, ok := outbound["settings"].(map[string]any)
+	if !ok || len(settings) == 0 {
+		return
+	}
+	for _, listKey := range []string{"vnext", "servers"} {
+		rawList, exists := settings[listKey]
+		if !exists {
+			continue
+		}
+		if list, ok := rawList.([]any); ok && len(list) > 0 {
+			if first, ok := list[0].(map[string]any); ok {
+				for k, v := range first {
+					if k == "users" {
+						continue
+					}
+					if _, set := settings[k]; !set {
+						settings[k] = v
+					}
+				}
+				if users, ok := first["users"].([]any); ok && len(users) > 0 {
+					if u0, ok := users[0].(map[string]any); ok {
+						for k, v := range u0 {
+							if _, set := settings[k]; !set {
+								settings[k] = v
+							}
+						}
+					}
+				}
+			}
+		}
+		delete(settings, listKey)
+	}
+}
+
+func normalizeXrayOutboundJSON(outboundJSON []byte) []byte {
+	if !bytes.Contains(outboundJSON, []byte(`"vnext"`)) && !bytes.Contains(outboundJSON, []byte(`"servers"`)) {
+		return outboundJSON
+	}
+	var m map[string]any
+	if json.Unmarshal(outboundJSON, &m) != nil {
+		return outboundJSON
+	}
+	normalizeXrayOutboundMap(m)
+	encoded, err := json.Marshal(m)
+	if err != nil {
+		return outboundJSON
+	}
+	return encoded
+}
+
 func buildXrayInstance(outboundJSON []byte) (inst *core.Instance, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -100,6 +125,7 @@ func buildXrayInstance(outboundJSON []byte) (inst *core.Instance, err error) {
 			err = fmt.Errorf("Xray 节点配置无效: %v", r)
 		}
 	}()
+	outboundJSON = normalizeXrayOutboundJSON(outboundJSON)
 	envelope := struct {
 		Log struct {
 			LogLevel string `json:"loglevel"`
@@ -137,6 +163,7 @@ func validateXrayOutbound(outbound map[string]any) ([]byte, bool) {
 	if !ok || len(cleaned) == 0 {
 		return nil, false
 	}
+	normalizeXrayOutboundMap(cleaned)
 	cleaned["tag"] = "proxy"
 	encoded, err := json.Marshal(cleaned)
 	if err != nil {
@@ -201,24 +228,18 @@ func parseXrayVLESS(line string) (parsedXrayShare, bool) {
 	if encryption == "" {
 		encryption = "none"
 	}
-	userObj := map[string]any{
+	settings := map[string]any{
+		"address":    server,
+		"port":       port,
 		"id":         uid,
 		"encryption": encryption,
 	}
 	if flow := strings.TrimSpace(q.Get("flow")); flow != "" {
-		userObj["flow"] = flow
+		settings["flow"] = flow
 	}
 	outbound := map[string]any{
-		"protocol": "vless",
-		"settings": map[string]any{
-			"vnext": []any{
-				map[string]any{
-					"address": server,
-					"port":    port,
-					"users":   []any{userObj},
-				},
-			},
-		},
+		"protocol":       "vless",
+		"settings":       settings,
 		"streamSettings": buildXrayStreamFromQuery(q, "none"),
 	}
 	encoded, ok := validateXrayOutbound(outbound)
@@ -277,18 +298,10 @@ func parseXrayVMess(line, body string) (parsedXrayShare, bool) {
 			outbound := map[string]any{
 				"protocol": "vmess",
 				"settings": map[string]any{
-					"vnext": []any{
-						map[string]any{
-							"address": server,
-							"port":    port,
-							"users": []any{
-								map[string]any{
-									"id":       uid,
-									"security": scy,
-								},
-							},
-						},
-					},
+					"address":  server,
+					"port":     port,
+					"id":       uid,
+					"security": scy,
 				},
 				"streamSettings": buildXrayStreamFromQuery(q, "none"),
 			}
@@ -328,18 +341,10 @@ func parseXrayVMess(line, body string) (parsedXrayShare, bool) {
 	outbound := map[string]any{
 		"protocol": "vmess",
 		"settings": map[string]any{
-			"vnext": []any{
-				map[string]any{
-					"address": server,
-					"port":    port,
-					"users": []any{
-						map[string]any{
-							"id":       uid,
-							"security": scy,
-						},
-					},
-				},
-			},
+			"address":  server,
+			"port":     port,
+			"id":       uid,
+			"security": scy,
 		},
 		"streamSettings": buildXrayStreamFromQuery(q, "none"),
 	}
@@ -374,19 +379,14 @@ func parseXrayTrojan(line string) (parsedXrayShare, bool) {
 		return parsedXrayShare{}, false
 	}
 	q := u.Query()
-	srv := map[string]any{
+	settings := map[string]any{
 		"address":  server,
 		"port":     port,
 		"password": password,
 	}
-	if flow := strings.TrimSpace(q.Get("flow")); flow != "" {
-		srv["flow"] = flow
-	}
 	outbound := map[string]any{
-		"protocol": "trojan",
-		"settings": map[string]any{
-			"servers": []any{srv},
-		},
+		"protocol":       "trojan",
+		"settings":       settings,
 		"streamSettings": buildXrayStreamFromQuery(q, "tls"),
 	}
 	encoded, ok := validateXrayOutbound(outbound)
@@ -463,14 +463,10 @@ func parseXrayShadowsocks(line, body string) (parsedXrayShare, bool) {
 	outbound := map[string]any{
 		"protocol": "shadowsocks",
 		"settings": map[string]any{
-			"servers": []any{
-				map[string]any{
-					"address":  server,
-					"port":     port,
-					"method":   method,
-					"password": password,
-				},
-			},
+			"address":  server,
+			"port":     port,
+			"method":   method,
+			"password": password,
 		},
 	}
 	encoded, ok := validateXrayOutbound(outbound)
@@ -496,7 +492,7 @@ func parseXraySOCKS(line string) (parsedXrayShare, bool) {
 	if server == "" || port == 0 {
 		return parsedXrayShare{}, false
 	}
-	srv := map[string]any{
+	settings := map[string]any{
 		"address": server,
 		"port":    port,
 	}
@@ -511,16 +507,13 @@ func parseXraySOCKS(line string) (parsedXrayShare, bool) {
 			}
 		}
 		if user != "" {
-			srv["users"] = []any{
-				map[string]any{"user": user, "pass": pass},
-			}
+			settings["user"] = user
+			settings["pass"] = pass
 		}
 	}
 	outbound := map[string]any{
 		"protocol": "socks",
-		"settings": map[string]any{
-			"servers": []any{srv},
-		},
+		"settings": settings,
 	}
 	encoded, ok := validateXrayOutbound(outbound)
 	if !ok {
@@ -552,21 +545,18 @@ func parseXrayHTTP(line string, useTLS bool) (parsedXrayShare, bool) {
 	if server == "" {
 		return parsedXrayShare{}, false
 	}
-	srv := map[string]any{
+	settings := map[string]any{
 		"address": server,
 		"port":    port,
 	}
 	if u.User != nil && u.User.Username() != "" {
 		pass, _ := u.User.Password()
-		srv["users"] = []any{
-			map[string]any{"user": u.User.Username(), "pass": pass},
-		}
+		settings["user"] = u.User.Username()
+		settings["pass"] = pass
 	}
 	outbound := map[string]any{
 		"protocol": "http",
-		"settings": map[string]any{
-			"servers": []any{srv},
-		},
+		"settings": settings,
 	}
 	if useTLS {
 		outbound["streamSettings"] = map[string]any{
@@ -776,28 +766,22 @@ func clashMapToXrayOutbound(cfg map[string]any) ([]byte, bool) {
 		if enc == "" {
 			enc = "none"
 		}
-		userObj := map[string]any{
+		settings := map[string]any{
+			"address":    server,
+			"port":       port,
 			"id":         uid,
 			"encryption": enc,
 		}
 		if flow := strings.TrimSpace(extractString(cfg["flow"])); flow != "" {
-			userObj["flow"] = flow
+			settings["flow"] = flow
 		}
 		stream, ok := buildXrayStreamFromClash(cfg, false)
 		if !ok {
 			return nil, false
 		}
 		outbound = map[string]any{
-			"protocol": "vless",
-			"settings": map[string]any{
-				"vnext": []any{
-					map[string]any{
-						"address": server,
-						"port":    port,
-						"users":   []any{userObj},
-					},
-				},
-			},
+			"protocol":       "vless",
+			"settings":       settings,
 			"streamSettings": stream,
 		}
 	case "vmess":
@@ -820,15 +804,10 @@ func clashMapToXrayOutbound(cfg map[string]any) ([]byte, bool) {
 		outbound = map[string]any{
 			"protocol": "vmess",
 			"settings": map[string]any{
-				"vnext": []any{
-					map[string]any{
-						"address": server,
-						"port":    port,
-						"users": []any{
-							map[string]any{"id": uid, "security": scy},
-						},
-					},
-				},
+				"address":  server,
+				"port":     port,
+				"id":       uid,
+				"security": scy,
 			},
 			"streamSettings": stream,
 		}
@@ -844,13 +823,9 @@ func clashMapToXrayOutbound(cfg map[string]any) ([]byte, bool) {
 		outbound = map[string]any{
 			"protocol": "trojan",
 			"settings": map[string]any{
-				"servers": []any{
-					map[string]any{
-						"address":  server,
-						"port":     port,
-						"password": pass,
-					},
-				},
+				"address":  server,
+				"port":     port,
+				"password": pass,
 			},
 			"streamSettings": stream,
 		}
@@ -866,37 +841,31 @@ func clashMapToXrayOutbound(cfg map[string]any) ([]byte, bool) {
 		outbound = map[string]any{
 			"protocol": "shadowsocks",
 			"settings": map[string]any{
-				"servers": []any{
-					map[string]any{
-						"address":  server,
-						"port":     port,
-						"method":   cipher,
-						"password": pass,
-					},
-				},
+				"address":  server,
+				"port":     port,
+				"method":   cipher,
+				"password": pass,
 			},
 		}
 	case "socks5":
-		srv := map[string]any{"address": server, "port": port}
+		settings := map[string]any{"address": server, "port": port}
 		if u := strings.TrimSpace(extractString(cfg["username"])); u != "" {
-			srv["users"] = []any{
-				map[string]any{"user": u, "pass": extractString(cfg["password"])},
-			}
+			settings["user"] = u
+			settings["pass"] = extractString(cfg["password"])
 		}
 		outbound = map[string]any{
 			"protocol": "socks",
-			"settings": map[string]any{"servers": []any{srv}},
+			"settings": settings,
 		}
 	case "http":
-		srv := map[string]any{"address": server, "port": port}
+		settings := map[string]any{"address": server, "port": port}
 		if u := strings.TrimSpace(extractString(cfg["username"])); u != "" {
-			srv["users"] = []any{
-				map[string]any{"user": u, "pass": extractString(cfg["password"])},
-			}
+			settings["user"] = u
+			settings["pass"] = extractString(cfg["password"])
 		}
 		outbound = map[string]any{
 			"protocol": "http",
-			"settings": map[string]any{"servers": []any{srv}},
+			"settings": settings,
 		}
 		if extractBool(cfg["tls"]) {
 			stream, ok := buildXrayStreamFromClash(cfg, true)

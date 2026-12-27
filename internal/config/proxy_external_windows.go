@@ -392,6 +392,7 @@ func randomHexToken(nBytes int) string {
 }
 
 func buildExternalXrayConfig(port int, user, pass string, outboundJSON []byte) ([]byte, error) {
+	outboundJSON = normalizeXrayOutboundJSON(outboundJSON)
 	cfg := map[string]any{
 		"log": map[string]any{
 			"loglevel": "none",

@@ -130,7 +130,7 @@ func builtinCoreVersion(coreName string) string {
 				}
 			}
 		}
-		return "v26.3.27"
+		return "v26.12.22"
 	case ProxyCoreMihomo:
 		if info, ok := debug.ReadBuildInfo(); ok {
 			for _, dep := range info.Deps {
