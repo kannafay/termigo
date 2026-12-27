@@ -1136,6 +1136,7 @@ export const english = {
   '语法高亮模式': 'Language mode',
   '切换到左侧布局': 'Dock to left',
   '当前位置': 'Current position',
+  '停靠位置': 'Dock position',
   '停靠到左侧': 'Dock left',
   '停靠到底部': 'Dock bottom',
   '停靠到右侧': 'Dock right',

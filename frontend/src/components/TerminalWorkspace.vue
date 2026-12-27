@@ -25,7 +25,7 @@ import type { FileOpenMode } from '../editor/preferences'
 import { formatTarget } from '../composables/useHosts'
 import { confirmCloseTab, setConfirmCloseTab, splitActions } from '../composables/useTabActions'
 import { useBroadcastContext } from '../composables/useBroadcast'
-import { nextSftpDock, parseSftpDock, sftpDockStorageKey, type SftpDock } from '../terminal/dock'
+import { parseSftpDock, sftpDockStorageKey, type SftpDock } from '../terminal/dock'
 import {
   FILES_PANE_KEY,
   type PaneDropTarget,
@@ -281,8 +281,7 @@ function openSftpAtCwd() {
   }
 }
 
-function toggleSftpDock() {
-  const next = nextSftpDock(sftpDock.value)
+function setSftpDock(next: SftpDock) {
   saveDockPref(next)
   if (sftpOpen.value) props.layout.attachPane(FILES_PANE_KEY, next)
 }
@@ -525,7 +524,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             :follow-cwd="sftpFollow"
             :cwd="focusedState.cwd"
             :force-sync="drawerForceSync"
-            @toggle-dock="toggleSftpDock"
+            @set-dock="setSftpDock"
             @toggle-follow="toggleSftpFollow"
             @popout="(path) => host && emit('openSftp', host, path)"
             @open-editor="(file, conn, mode) => emit('openEditor', host, file, conn, mode)"

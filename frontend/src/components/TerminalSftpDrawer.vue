@@ -19,8 +19,9 @@ import type { SftpConnection } from '../composables/sftpConnection'
 import type { FileOpenMode } from '../editor/preferences'
 import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
-import { nextSftpDock, type SftpDock } from '../terminal/dock'
+import { type SftpDock } from '../terminal/dock'
 import { resolveHomeTildePath, wslUncPath } from '../terminal/cwd'
+import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppDialog from './ui/AppDialog.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import DirectoryPane from './DirectoryPane.vue'
@@ -38,7 +39,7 @@ const props = defineProps<{
   forceSync?: { path: string; seq: number }
 }>()
 const emit = defineEmits<{
-  toggleDock: []
+  setDock: [dock: SftpDock]
   toggleFollow: []
   popout: [path: string]
   openEditor: [file: { path: string; name: string }, connection?: SftpConnection, mode?: FileOpenMode]
@@ -142,16 +143,32 @@ const drawerLabel = computed(() =>
   props.host ? t('远程文件') : props.wslDistro ? t('WSL 文件') : t('本地文件'),
 )
 
-const nextDock = computed(() => nextSftpDock(props.dock))
-const dockTitle = computed(() =>
-  nextDock.value === 'bottom'
-    ? t('切换到底部布局')
-    : nextDock.value === 'left'
-      ? t('切换到左侧布局')
-      : nextDock.value === 'top'
-        ? t('切换到顶部布局')
-        : t('切换到右侧布局'),
-)
+const dockItems = computed<Action[]>(() => [
+  {
+    label: t('停靠到左侧'),
+    icon: PanelLeft,
+    checked: props.dock === 'left',
+    run: () => emit('setDock', 'left'),
+  },
+  {
+    label: t('停靠到右侧'),
+    icon: PanelRight,
+    checked: props.dock === 'right',
+    run: () => emit('setDock', 'right'),
+  },
+  {
+    label: t('停靠到顶部'),
+    icon: PanelTop,
+    checked: props.dock === 'top',
+    run: () => emit('setDock', 'top'),
+  },
+  {
+    label: t('停靠到底部'),
+    icon: PanelBottom,
+    checked: props.dock === 'bottom',
+    run: () => emit('setDock', 'bottom'),
+  },
+])
 const followTitle = computed(() =>
   props.followCwd ? t('跟随终端目录 (已开启)') : t('跟随终端目录 (已关闭)'),
 )
@@ -258,14 +275,22 @@ onBeforeUnmount(cancelDrag)
             <CornerDownRight :size="13" aria-hidden="true" />
           </button>
         </AppTooltip>
-        <AppTooltip :text="dockTitle" side="bottom">
-          <button type="button" class="drawer-btn" :aria-label="dockTitle" @click="emit('toggleDock')">
-            <PanelBottom v-if="nextDock === 'bottom'" :size="13" aria-hidden="true" />
-            <PanelLeft v-else-if="nextDock === 'left'" :size="13" aria-hidden="true" />
-            <PanelTop v-else-if="nextDock === 'top'" :size="13" aria-hidden="true" />
-            <PanelRight v-else :size="13" aria-hidden="true" />
-          </button>
-        </AppTooltip>
+        <ActionMenu
+          :label="t('停靠位置')"
+          :tooltip="t('停靠位置')"
+          tooltip-side="bottom"
+          align="end"
+          :items="dockItems"
+        >
+          <template #trigger>
+            <button type="button" class="drawer-btn" :aria-label="t('停靠位置')">
+              <PanelBottom v-if="dock === 'bottom'" :size="13" aria-hidden="true" />
+              <PanelLeft v-else-if="dock === 'left'" :size="13" aria-hidden="true" />
+              <PanelTop v-else-if="dock === 'top'" :size="13" aria-hidden="true" />
+              <PanelRight v-else :size="13" aria-hidden="true" />
+            </button>
+          </template>
+        </ActionMenu>
         <AppTooltip v-if="host" :text="t('在独立 SFTP 页签中打开')" side="bottom">
           <button
             type="button"
@@ -399,7 +424,8 @@ onBeforeUnmount(cancelDrag)
   border-radius: 6px;
   color: var(--muted);
 }
-.drawer-btn:enabled:hover {
+.drawer-btn:enabled:hover,
+.drawer-btn[data-state='open'] {
   background: var(--hover);
   color: var(--ink);
 }
