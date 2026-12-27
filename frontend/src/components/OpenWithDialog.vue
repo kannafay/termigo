@@ -77,7 +77,7 @@ const progress = computed(() => {
           </button>
         </AppTooltip>
         <button class="choice browse" :disabled="busy" @click="browse(true)">
-          <Plus :size="16" />{{ t('选择其他程序…') }}
+          <Plus :size="16" />{{ t('选择其他程序') }}
         </button>
       </div>
       <div v-if="item.session" class="field">

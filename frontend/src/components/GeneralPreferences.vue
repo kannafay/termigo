@@ -187,7 +187,7 @@ async function openDirectory() {
         <div class="pref">
           <span class="pref-label">{{ t('本地密码加密存储') }}</span>
           <AppTooltip
-            :text="t('关闭时以明文保存本地主机与代理密码（默认），开启后使用 Windows 系统保护加密存储；切换会立即转换已保存凭据')"
+            :text="t('关闭时以明文保存本地主机与代理密码 (默认)，开启后使用 Windows 系统保护加密存储；切换会立即转换已保存凭据')"
             side="left"
           >
             <AppSwitch

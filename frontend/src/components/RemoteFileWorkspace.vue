@@ -342,7 +342,7 @@ defineExpose({ focus })
         <div class="state-actions">
           <button type="button" class="button primary compact-btn" @click="openExternal">
             <component :is="isLocal ? ExternalLink : Download" :size="14" aria-hidden="true" />
-            {{ isLocal ? t('用本地程序打开…') : t('下载或用本地程序打开…') }}
+            {{ isLocal ? t('用本地程序打开') : t('下载或用本地程序打开') }}
           </button>
           <button
             v-if="host"

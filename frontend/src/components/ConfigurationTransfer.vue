@@ -495,7 +495,7 @@ function cancel() {
       <p>
         {{
           t(
-            '新增 {0} 台主机（含 {1} 项凭据），跳过 {2} 台重复主机。',
+            '新增 {0} 台主机 (含 {1} 项凭据)，跳过 {2} 台重复主机。',
             encryptedPendingView.result.added,
             encryptedPendingView.result.secrets,
             encryptedPendingView.result.skipped,

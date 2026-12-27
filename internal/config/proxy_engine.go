@@ -68,7 +68,7 @@ func parseProxyContent(raw []byte) ([]parsedProxyNode, int, error) {
 		return nil, 0, errors.New("请输入分享链接或 Clash 配置内容")
 	}
 	if len(trimmed) > maxProxyPayloadBytes {
-		return nil, 0, errors.New("订阅或节点内容过大（上限 10 MiB）")
+		return nil, 0, errors.New("订阅或节点内容过大 (上限 10 MiB)")
 	}
 
 	if yamlCandidates := extractYAMLProxies(trimmed); len(yamlCandidates) > 0 {

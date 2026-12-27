@@ -574,14 +574,14 @@ func (s *Service) fetchSubscription(ctx context.Context, rawURL string, useProxy
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, "", fmt.Errorf("订阅拉取失败（HTTP %d）", resp.StatusCode)
+		return nil, "", fmt.Errorf("订阅拉取失败 (HTTP %d)", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxProxyPayloadBytes+1))
 	if err != nil {
 		return nil, "", errors.New("读取订阅内容失败")
 	}
 	if len(body) > maxProxyPayloadBytes {
-		return nil, "", errors.New("订阅内容过大（上限 10 MiB）")
+		return nil, "", errors.New("订阅内容过大 (上限 10 MiB)")
 	}
 	return body, resp.Header.Get("Content-Disposition"), nil
 }

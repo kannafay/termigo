@@ -137,7 +137,7 @@ function statusText(core: ProxyCoreState): string {
   if (checking.value[key]) return t('正在检查更新…')
   if (errors.value[key]) return errors.value[key]
   if (core.hasUpdate && core.latestVersion) {
-    return t('发现新版本 {0}（当前 {1}）', core.latestVersion, core.activeVersion)
+    return t('发现新版本 {0} (当前 {1})', core.latestVersion, core.activeVersion)
   }
   if (checked.value[key]) return t('已是最新版本 · {0}', core.activeVersion)
   if (core.usingBuiltin) {

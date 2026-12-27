@@ -200,7 +200,7 @@ const hiddenCount = computed(() => {
 
       <AppTooltip
         v-if="metrics.memTotal > 0"
-        :text="t('内存：{0}（{1}%）', formatBytePair(metrics.memUsed, metrics.memTotal), metrics.memPercent.toFixed(1))"
+        :text="t('内存：{0} ({1}%)', formatBytePair(metrics.memUsed, metrics.memTotal), metrics.memPercent.toFixed(1))"
         side="top"
       >
         <span class="metric" :data-level="metricSeverity(metrics.memPercent)">
@@ -212,7 +212,7 @@ const hiddenCount = computed(() => {
 
       <AppTooltip
         v-if="metrics.diskTotal > 0 && showDisk"
-        :text="t('{0}：{1}（{2}%）', diskLabelText, formatBytePair(metrics.diskUsed, metrics.diskTotal), metrics.diskPercent.toFixed(1))"
+        :text="t('{0}：{1} ({2}%)', diskLabelText, formatBytePair(metrics.diskUsed, metrics.diskTotal), metrics.diskPercent.toFixed(1))"
         side="top"
       >
         <span class="metric" :data-level="metricSeverity(metrics.diskPercent)">

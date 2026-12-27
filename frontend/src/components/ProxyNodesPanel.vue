@@ -108,13 +108,13 @@ const manualCount = computed(() => proxyNodes.value.filter((item) => !item.subsc
 
 const sourceOptions = computed<SelectOption[]>(() => {
   const options: SelectOption[] = [
-    { value: 'all', label: t('全部来源（{0}）', proxyNodes.value.length) },
+    { value: 'all', label: t('全部来源 ({0})', proxyNodes.value.length) },
   ]
   if (manualCount.value > 0 || proxySubscriptions.value.length > 0) {
-    options.push({ value: 'manual', label: t('手动导入（{0}）', manualCount.value) })
+    options.push({ value: 'manual', label: t('手动导入 ({0})', manualCount.value) })
   }
   for (const sub of proxySubscriptions.value) {
-    options.push({ value: sub.id, label: `${sub.name}（${sub.nodeCount}）` })
+    options.push({ value: sub.id, label: `${sub.name} (${sub.nodeCount})` })
   }
   return options
 })
@@ -195,7 +195,7 @@ function formatFileSize(bytes: number): string {
 
 async function readPickedConfigFile(file: File): Promise<{ name: string; size: number; content: string } | null> {
   if (file.size > MAX_CONFIG_FILE_BYTES) {
-    subError.value = t('订阅或节点内容过大（上限 10 MiB）')
+    subError.value = t('订阅或节点内容过大 (上限 10 MiB)')
     return null
   }
   let content: string
@@ -307,7 +307,7 @@ async function onReplaceSubFilePick(event: Event) {
   replacingSub.value = null
   if (!file || !sub) return
   if (file.size > MAX_CONFIG_FILE_BYTES) {
-    toast.error(t('订阅或节点内容过大（上限 10 MiB）'))
+    toast.error(t('订阅或节点内容过大 (上限 10 MiB)'))
     return
   }
   const next = new Set(refreshingSubIds.value)
@@ -530,8 +530,8 @@ defineExpose({ openImport, openAddSubscription })
                   type="text"
                   class="search-input"
                   spellcheck="false"
-                  :placeholder="t('搜索节点名称、地址或协议…')"
-                  :aria-label="t('搜索节点名称、地址或协议…')"
+                  :placeholder="t('搜索节点名称、地址或协议')"
+                  :aria-label="t('搜索节点名称、地址或协议')"
                 />
                 <button
                   v-if="search"
@@ -819,7 +819,7 @@ defineExpose({ openImport, openAddSubscription })
               >
                 <FileUp :size="18" aria-hidden="true" />
                 <span class="file-drop-title">{{ t('点击选择或拖入配置文件') }}</span>
-                <span class="file-drop-sub">{{ t('支持 .yaml / .yml / .json / .txt（上限 10 MiB）') }}</span>
+                <span class="file-drop-sub">{{ t('支持 .yaml / .yml / .json / .txt (上限 10 MiB)') }}</span>
               </button>
             </div>
           </div>

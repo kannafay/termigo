@@ -301,7 +301,7 @@ function actions(): Action[] {
         ]
       : []),
     {
-      label: t('广播输入…'),
+      label: t('广播输入'),
       icon: Radio,
       shortcut: shortcutLabel('broadcast'),
       checked: broadcasting.value && !tabBroadcastActive,
@@ -310,10 +310,10 @@ function actions(): Action[] {
     },
     logPath.value
       ? { label: t('停止记录日志'), icon: CircleStop, checked: true, separatorBefore: true, run: stopLog }
-      : { label: t('开始记录日志…'), icon: FileText, disabled: !id.value, separatorBefore: true, run: startLog },
-    { label: t('导出终端输出…'), icon: Download, run: exportLog },
+      : { label: t('开始记录日志'), icon: FileText, disabled: !id.value, separatorBefore: true, run: startLog },
+    { label: t('导出终端输出'), icon: Download, run: exportLog },
     {
-      label: t('关键词高亮…'),
+      label: t('关键词高亮'),
       icon: Highlighter,
       checked: highlightsEnabled.value,
       run: () => {

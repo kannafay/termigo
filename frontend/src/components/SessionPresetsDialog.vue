@@ -89,7 +89,7 @@ function launch(preset: SessionPreset) {
         <input
           v-model="name"
           :aria-label="t('预设名称')"
-          :placeholder="t('保存当前工作区为预设…')"
+          :placeholder="t('保存当前工作区为预设')"
           maxlength="60"
           spellcheck="false"
           autocomplete="off"
@@ -97,7 +97,7 @@ function launch(preset: SessionPreset) {
         />
         <button type="submit" class="button primary" :disabled="!captured.length || !name.trim()">
           <Save :size="14" aria-hidden="true" />
-          {{ t('保存当前（{0}）', captured.length) }}
+          {{ t('保存当前 ({0})', captured.length) }}
         </button>
       </form>
 

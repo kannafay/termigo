@@ -164,7 +164,7 @@ func connectHTTP(ctx context.Context, addr, target, user, password string) (net.
 		return nil, errors.New("HTTP 代理认证失败，请检查代理用户名和密码")
 	}
 	if res.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("HTTP 代理拒绝连接（%d）", res.StatusCode)
+		return nil, fmt.Errorf("HTTP 代理拒绝连接 (%d)", res.StatusCode)
 	}
 	if !stop() || ctx.Err() != nil {
 		return nil, errors.New("代理连接超时或已取消")

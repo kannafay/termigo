@@ -536,7 +536,7 @@ func (s *Service) fetchCoreReleases(ctx context.Context, coreName string, includ
 		return nil, errors.New("GitHub API 请求受限，请稍后重试或切换代理节点")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("检查内核更新失败（HTTP %d）", resp.StatusCode)
+		return nil, fmt.Errorf("检查内核更新失败 (HTTP %d)", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
@@ -580,7 +580,7 @@ func (s *Service) fetchCoreReleaseByTag(ctx context.Context, coreName, version s
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return cachedCoreRelease{}, fmt.Errorf("未找到内核版本 %s（HTTP %d）", version, resp.StatusCode)
+		return cachedCoreRelease{}, fmt.Errorf("未找到内核版本 %s (HTTP %d)", version, resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
@@ -720,7 +720,7 @@ func (s *Service) downloadAndInstallCore(ctx context.Context, coreName string, r
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("下载内核安装包失败（HTTP %d）", resp.StatusCode)
+		return fmt.Errorf("下载内核安装包失败 (HTTP %d)", resp.StatusCode)
 	}
 
 	tmpZip, err := os.CreateTemp("", "termigo-core-*.zip")

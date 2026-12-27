@@ -116,7 +116,7 @@ const dockTitle = computed(() =>
         : t('切换到右侧布局'),
 )
 const followTitle = computed(() =>
-  props.followCwd ? t('跟随终端目录（已开启）') : t('跟随终端目录（已关闭）'),
+  props.followCwd ? t('跟随终端目录 (已开启)') : t('跟随终端目录 (已关闭)'),
 )
 
 let dragSession:

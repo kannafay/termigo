@@ -79,7 +79,7 @@ function showFullMode() {
   </div>
   <label class="octal">
     {{ t('八进制权限') }}
-    <span v-if="mode === undefined" class="warning" role="alert">{{ t('请输入 3 或 4 位数字（0–7）') }}</span>
+    <span v-if="mode === undefined" class="warning" role="alert">{{ t('请输入 3 或 4 位数字 (0–7)') }}</span>
     <input
       v-model="code"
       data-autofocus

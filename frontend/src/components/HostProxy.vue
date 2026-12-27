@@ -81,8 +81,8 @@ const globalSummaryTitle = computed(() => {
   }
   if (globalProxy.value.type === 'system') {
     return globalActiveEndpoint.value
-      ? t('当前全局代理：系统代理（{0}）', globalActiveEndpoint.value)
-      : t('当前已设为系统代理（暂未检测到已启用的系统代理，将直连）')
+      ? t('当前全局代理：系统代理 ({0})', globalActiveEndpoint.value)
+      : t('当前已设为系统代理 (暂未检测到已启用的系统代理，将直连)')
   }
   return globalActiveEndpoint.value
     ? t('当前全局代理：{0}', globalActiveEndpoint.value)
@@ -93,12 +93,12 @@ const subscriptionNameMap = computed(() => new Map(proxySubscriptions.value.map(
 
 const sourceOptions = computed<SelectOption[]>(() => {
   const manualCount = proxyNodes.value.filter((item) => !item.subscriptionId).length
-  const options: SelectOption[] = [{ value: 'all', label: t('全部来源（{0}）', proxyNodes.value.length) }]
+  const options: SelectOption[] = [{ value: 'all', label: t('全部来源 ({0})', proxyNodes.value.length) }]
   if (manualCount > 0 || proxySubscriptions.value.length > 0) {
-    options.push({ value: 'manual', label: t('手动导入（{0}）', manualCount) })
+    options.push({ value: 'manual', label: t('手动导入 ({0})', manualCount) })
   }
   for (const sub of proxySubscriptions.value) {
-    options.push({ value: sub.id, label: `${sub.name}（${sub.nodeCount}）` })
+    options.push({ value: sub.id, label: `${sub.name} (${sub.nodeCount})` })
   }
   return options
 })
@@ -278,8 +278,8 @@ defineExpose({ prepare })
                 type="text"
                 class="search-input"
                 spellcheck="false"
-                :placeholder="t('搜索节点名称、地址或协议…')"
-                :aria-label="t('搜索节点名称、地址或协议…')"
+                :placeholder="t('搜索节点名称、地址或协议')"
+                :aria-label="t('搜索节点名称、地址或协议')"
               />
               <button
                 v-if="nodeSearch"

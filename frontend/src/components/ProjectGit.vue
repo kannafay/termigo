@@ -128,7 +128,7 @@ const branchMenuItems = computed<Action[]>(() => {
     })
   }
   items.push({
-    label: t('新建分支…'),
+    label: t('新建分支'),
     icon: GitBranchPlus,
     separatorBefore: items.length > 0,
     disabled: busy.value || !!conflicts.value,

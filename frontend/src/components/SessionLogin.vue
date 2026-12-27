@@ -34,12 +34,12 @@ const secretLabel = computed(() => {
 const dialogTitle = computed(() => {
   if (fileLogin.value) return t('SFTP 认证')
   if (jumpLogin.value)
-    return hopCount.value > 1 ? t('跳板机认证（{0}/{1}）', hopNumber.value, hopCount.value) : t('跳板机认证')
+    return hopCount.value > 1 ? t('跳板机认证 ({0}/{1})', hopNumber.value, hopCount.value) : t('跳板机认证')
   return t('代理认证')
 })
 const trustTitle = computed(() => {
   if (!trustJump.value) return t('确认主机指纹')
-  return hopCount.value > 1 ? t('确认跳板机指纹（{0}/{1}）', hopNumber.value, hopCount.value) : t('确认跳板机指纹')
+  return hopCount.value > 1 ? t('确认跳板机指纹 ({0}/{1})', hopNumber.value, hopCount.value) : t('确认跳板机指纹')
 })
 const endpoint = computed(() => {
   if (current.value?.step === 'proxy' && proxy.value) {

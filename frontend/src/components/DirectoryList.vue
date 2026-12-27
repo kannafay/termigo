@@ -174,7 +174,7 @@ const actions = computed(() => {
     ...(props.remote
       ? [
           {
-            label: t('打包压缩…'),
+            label: t('打包压缩'),
             icon: FileArchive,
             separatorBefore: true,
             disabled: locked.value || !selected.value.length || selected.value.some((item) => !transferable(item)),

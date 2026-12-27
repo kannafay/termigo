@@ -107,7 +107,7 @@ async function confirmImport() {
         <span v-else class="source-path truncate">~/.ssh/config</span>
         <button type="button" class="button compact-btn" :disabled="scanning || busy" @click="scan(true)">
           <FolderOpen :size="14" aria-hidden="true" />
-          {{ t('选择文件…') }}
+          {{ t('选择文件') }}
         </button>
       </div>
 
@@ -120,7 +120,7 @@ async function confirmImport() {
         </p>
         <button type="button" class="button compact-btn" :disabled="scanning || busy" @click="scan(true)">
           <FolderOpen :size="14" aria-hidden="true" />
-          {{ t('选择其他配置文件…') }}
+          {{ t('选择其他配置文件') }}
         </button>
       </div>
 
@@ -204,7 +204,7 @@ async function confirmImport() {
         :disabled="busy || scanning || !selectedList.length"
         @click="confirmImport"
       >
-        {{ busy ? t('导入中…') : t('导入所选（{0}）', selectedList.length) }}
+        {{ busy ? t('导入中…') : t('导入所选 ({0})', selectedList.length) }}
       </button>
     </template>
   </AppDialog>
