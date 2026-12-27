@@ -53,6 +53,25 @@ export function bindTerminalInput(
   const area = terminal.textarea
   let pasteGeneration = 0
   let cancelRead: (() => void) | undefined
+  // Track keys that began with a non-repeat keydown while this textarea owned
+  // focus so orphan keypress events (e.g. Enter after a focus jump or closing
+  // overlay) and leaked held repeats (Enter / Ctrl+C) never reach the PTY.
+  const pressedKeys = new Set<string>()
+  let allowKeyPress = false
+
+  function keyToken(event: KeyboardEvent) {
+    return event.code || event.key || String(event.keyCode || '')
+  }
+
+  function windowFocused() {
+    const doc = area?.ownerDocument
+    return !doc || typeof doc.hasFocus !== 'function' || doc.hasFocus()
+  }
+
+  function clearKeyState() {
+    pressedKeys.clear()
+    allowKeyPress = false
+  }
 
   // A blur invalidates queued pastes even if the same pane regains focus.
   // Release subsequent input without waiting for the desktop clipboard.
@@ -60,7 +79,14 @@ export function bindTerminalInput(
     pasteGeneration++
     cancelRead?.()
   }
-  area?.addEventListener('blur', cancelPaste)
+  function onBlur() {
+    clearKeyState()
+    cancelPaste()
+  }
+  const hostWindow = area?.ownerDocument?.defaultView
+  area?.addEventListener('blur', onBlur)
+  area?.addEventListener('focus', clearKeyState)
+  hostWindow?.addEventListener?.('blur', clearKeyState)
 
   async function readClipboard() {
     const cancelled = new Promise<void>((resolve) => {
@@ -117,10 +143,57 @@ export function bindTerminalInput(
   }
 
   terminal.attachCustomKeyEventHandler((event) => {
-    if (event.type !== 'keydown' || event.isComposing || event.metaKey) return true
+    const token = keyToken(event)
+    if (event.type === 'keyup') {
+      if (token) pressedKeys.delete(token)
+      allowKeyPress = false
+      return true
+    }
+    if (event.type === 'keypress') {
+      if (!allowKeyPress || !windowFocused()) {
+        event.preventDefault()
+        return false
+      }
+      return true
+    }
+    if (event.type !== 'keydown') return true
+    if (!windowFocused()) {
+      allowKeyPress = false
+      event.preventDefault()
+      return false
+    }
+    // Reject auto-repeated keys that were already held down before this
+    // terminal gained focus (e.g. Enter or Ctrl+C from a dialog or overlay).
+    if (event.repeat && token && !pressedKeys.has(token)) {
+      allowKeyPress = false
+      event.preventDefault()
+      return false
+    }
+    if (!event.repeat && token) {
+      pressedKeys.add(token)
+    }
+    if (event.metaKey) {
+      allowKeyPress = false
+      return true
+    }
     const { ctrlKey: ctrl, shiftKey: shift, code } = event
+    if (event.isComposing) {
+      // Even while composing, Ctrl+C with selected text must copy rather than
+      // falling through to xterm and sending SIGINT.
+      if (ctrl && !shift && !event.altKey && code === 'KeyC' && terminal.getSelection().trim()) {
+        allowKeyPress = false
+        event.preventDefault()
+        if (!event.repeat) copy()
+        return false
+      }
+      allowKeyPress = true
+      return true
+    }
     // Let the WebView dispatch a contextmenu event on the focused textarea.
-    if (!ctrl && !event.altKey && shift && code === 'F10') return false
+    if (!ctrl && !event.altKey && shift && code === 'F10') {
+      allowKeyPress = false
+      return false
+    }
     const action = matchShortcut(
       event,
       'copy',
@@ -132,10 +205,16 @@ export function bindTerminalInput(
       'splitRight',
       'splitDown',
     )
-    if (!action) return true
-    // Without a selection, Ctrl+C belongs to the foreground process.
-    if (action === 'copy' && ctrl && !shift && !event.altKey && code === 'KeyC' && !terminal.getSelection().trim())
+    if (!action) {
+      allowKeyPress = true
       return true
+    }
+    // Without a selection, Ctrl+C belongs to the foreground process.
+    if (action === 'copy' && ctrl && !shift && !event.altKey && code === 'KeyC' && !terminal.getSelection().trim()) {
+      allowKeyPress = true
+      return true
+    }
+    allowKeyPress = false
     event.preventDefault()
     if (event.repeat) return false
     if (action === 'copy') copy()
@@ -149,8 +228,11 @@ export function bindTerminalInput(
   })
 
   function dispose() {
+    clearKeyState()
     cancelPaste()
-    area?.removeEventListener('blur', cancelPaste)
+    area?.removeEventListener('blur', onBlur)
+    area?.removeEventListener('focus', clearKeyState)
+    hostWindow?.removeEventListener?.('blur', clearKeyState)
   }
   return { copy, paste, selectAll, cancelPaste, dispose }
 }

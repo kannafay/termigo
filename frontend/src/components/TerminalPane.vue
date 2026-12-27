@@ -153,10 +153,11 @@ let running = false
 let disposed = false
 let inputQueue = Promise.resolve()
 
-// xterm drops its selection on a row-count change. Anchor the match to the
-// logical line so the search addon's next refresh doesn't jump to the last hit.
+// xterm drops its selection on a row-count change. Anchor the selection to the
+// logical line so resizes (e.g. toggling the monitor bar) do not silently clear
+// selected text or make the search addon jump to the last hit.
 function fitPane() {
-  const range = searching.value && terminal.getSelectionPosition()
+  const range = terminal.getSelectionPosition()
   const buffer = terminal.buffer.active
   if (!range || buffer.type !== 'normal') return fit.fit()
   const { start, end } = range

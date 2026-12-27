@@ -60,10 +60,30 @@ function rememberTrigger(event: Event) {
     root.querySelector<HTMLElement>('button, textarea')
 }
 
+let itemSelected = false
+
 function select(item: Action) {
+  itemSelected = true
   // A dialog opened by this action must return to the button, not the disappearing menu item.
   trigger.value?.focus({ preventScroll: true })
   item.run()
+}
+
+function onCloseAutoFocus(event: Event) {
+  const selected = itemSelected
+  itemSelected = false
+  if (selected) {
+    const active = document.activeElement
+    if (
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== trigger.value &&
+      !active.closest('.action-menu')
+    ) {
+      event.preventDefault()
+    }
+  }
+  emit('closed')
 }
 </script>
 
@@ -95,7 +115,7 @@ function select(item: Action) {
         v-bind="placement"
         :avoid-collisions="!standalone"
         :collision-padding="10"
-        @close-auto-focus="emit('closed')"
+        @close-auto-focus="onCloseAutoFocus"
       >
         <ScrollArea class="menu-scroll" padding="var(--menu-padding)">
           <template v-for="item in typeof items === 'function' ? items() : items" :key="item.label">

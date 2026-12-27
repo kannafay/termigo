@@ -7,8 +7,14 @@ import { resetBindings, setBinding } from '../src/shortcuts.ts'
 function pane(output = []) {
   const state = { id: 'first', selection: '', searches: 0, writes: [], copies: [], commands: [] }
   const read = Promise.withResolvers()
-  const textarea = Object.assign(new EventTarget(), { ownerDocument: {} })
-  textarea.ownerDocument.activeElement = textarea
+  const hostWindow = new EventTarget()
+  const ownerDocument = {
+    focused: true,
+    hasFocus: () => ownerDocument.focused,
+    defaultView: hostWindow,
+  }
+  const textarea = Object.assign(new EventTarget(), { ownerDocument })
+  ownerDocument.activeElement = textarea
   let keydown, data
   const terminal = {
     textarea,
@@ -49,7 +55,7 @@ function pane(output = []) {
   function press(code, options = {}) {
     return keydown({ type: 'keydown', code, ctrlKey: true, preventDefault() {}, ...options })
   }
-  return { state, press, actions, data, read, textarea, terminal }
+  return { state, press, keydown, actions, data, read, textarea, terminal, ownerDocument, hostWindow }
 }
 
 test('dragging in padding clears the selection and leaves Ctrl+C with the process', () => {
@@ -213,4 +219,64 @@ test('ending a session releases its clipboard read even if the textarea stays fo
   read.reject(new Error('late clipboard failure'))
   await setImmediate()
   assert.deepEqual(state.writes, [['second', 'fresh']])
+})
+
+test('orphan keypress and leaked held repeats are blocked after focus changes', () => {
+  const { keydown, press, textarea, hostWindow } = pane()
+  let prevented = 0
+  const event = (type, code, extra = {}) => ({
+    type,
+    code,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    metaKey: false,
+    preventDefault() {
+      prevented++
+    },
+    ...extra,
+  })
+
+  // Focus landed on the terminal mid-keystroke: orphan Enter keypress must not fire.
+  assert.equal(keydown(event('keypress', 'Enter', { key: 'Enter', charCode: 13 })), false)
+  // A key already held before focus entered (Enter or Ctrl+C) must not leak repeat keydowns.
+  assert.equal(keydown(event('keydown', 'Enter', { repeat: true })), false)
+  assert.equal(keydown(event('keydown', 'KeyC', { ctrlKey: true, repeat: true })), false)
+  assert.equal(prevented, 3)
+
+  // A legitimate key press started inside the terminal allows its paired keypress and repeats.
+  assert.equal(keydown(event('keydown', 'KeyA', { shiftKey: true, key: 'A' })), true)
+  assert.equal(keydown(event('keypress', 'KeyA', { shiftKey: true, key: 'A', charCode: 65 })), true)
+  assert.equal(keydown(event('keydown', 'Enter')), true)
+  assert.equal(keydown(event('keydown', 'Enter', { repeat: true })), true)
+  assert.equal(keydown(event('keyup', 'Enter')), true)
+  assert.equal(keydown(event('keypress', 'Enter', { key: 'Enter', charCode: 13 })), false)
+
+  // Holding Ctrl+C started inside the terminal without a selection still interrupts repeatedly.
+  assert.equal(press('KeyC'), true)
+  assert.equal(press('KeyC', { repeat: true }), true)
+
+  // Blur (textarea or window) clears held-key tracking so returning focus cannot leak repeats.
+  textarea.dispatchEvent(new Event('blur'))
+  textarea.dispatchEvent(new Event('focus'))
+  assert.equal(press('KeyC', { repeat: true }), false)
+
+  assert.equal(keydown(event('keydown', 'Enter')), true)
+  hostWindow.dispatchEvent(new Event('blur'))
+  assert.equal(keydown(event('keydown', 'Enter', { repeat: true })), false)
+})
+
+test('unfocused windows ignore terminal keys and composing Ctrl+C still copies selection', async () => {
+  const { keydown, press, state, ownerDocument } = pane()
+  ownerDocument.focused = false
+  assert.equal(press('KeyC'), false)
+  assert.equal(keydown({ type: 'keydown', code: 'Enter', preventDefault() {} }), false)
+  assert.equal(keydown({ type: 'keypress', code: 'Enter', charCode: 13, preventDefault() {} }), false)
+
+  ownerDocument.focused = true
+  state.selection = 'copied during ime'
+  assert.equal(press('KeyC', { isComposing: true }), false)
+  await setImmediate()
+  assert.deepEqual(state.copies, ['copied during ime'])
+  assert.deepEqual(state.writes, [])
 })
