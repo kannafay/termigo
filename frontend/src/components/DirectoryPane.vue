@@ -6,6 +6,7 @@ import { Sessions, type Entry, type Host, type RemoteSearchHit } from '../deskto
 import { childPath, useDirectory } from '../composables/useDirectory'
 import { useDirectoryActions } from '../composables/useDirectoryActions'
 import type { TextTarget } from '../composables/useRemoteText'
+import type { FileOpenMode } from '../editor/preferences'
 import { transferKey } from '../composables/useTransfers'
 import AppTooltip from './ui/AppTooltip.vue'
 import DirectoryList from './DirectoryList.vue'
@@ -34,7 +35,7 @@ const {
 }>()
 const emit = defineEmits<{
   navigate: [path: string]
-  editText: [target: TextTarget]
+  editText: [target: TextTarget, mode?: FileOpenMode]
   openTerminal: [path: string]
 }>()
 const effectiveTerminalAction = computed(() => terminalAction ?? (remote ? 'open' : undefined))
@@ -125,10 +126,10 @@ function openCompare(entry: Entry) {
   }
 }
 
-function editText(path: string, name: string) {
+function editText(path: string, name: string, mode?: FileOpenMode) {
   if (!loading.value && !error.value && !edit.value && !transfers.busy.value) {
     if (remote && !remote.id) return
-    emit('editText', { session: remote?.id ?? '', path, name })
+    emit('editText', { session: remote?.id ?? '', path, name }, mode)
   }
 }
 
@@ -141,6 +142,12 @@ function open(entry: Entry) {
     return editText(current.value.path, entry.name)
   }
   if (current.value) browse(childPath(current.value.path, entry, !!remote))
+}
+
+function openIn(entry: Entry, mode: FileOpenMode) {
+  if (current.value && entry.kind === 'file') {
+    editText(current.value.path, entry.name, mode)
+  }
 }
 
 let lastHandledSyncSeq = 0
@@ -226,6 +233,7 @@ onMounted(() => {
           @open-with="openWith(current?.path, $event)"
           @terminal="emit('openTerminal', $event)"
           @open="open"
+          @open-in="openIn"
           @edit="beginEdit"
           @compress="openCompress"
           @extract="runExtract"

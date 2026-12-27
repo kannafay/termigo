@@ -1460,4 +1460,16 @@ export const english = {
   '直接连接目标主机，不使用代理。': 'Connect directly to the target host without using a proxy.',
   '仅对已设为「跟随全局」的主机生效，新建主机默认直连':
     'Applies only to hosts set to Follow global; new hosts connect directly by default',
+  '新窗口': 'New window',
+  '新标签页': 'New tab',
+  '文件打开方式': 'Open files in',
+  '设置双击或按 Enter 编辑文件时的默认打开方式，也可通过右键菜单临时选择':
+    'Choose the default target when double-clicking or pressing Enter on a file; both options remain available in the context menu',
+  '在新窗口编辑': 'Edit in new window',
+  '在新标签页编辑': 'Edit in new tab',
+  '在新窗口中打开': 'Open in new window',
+  '移回主窗口标签页': 'Move to main window tab',
+  '编辑窗口已关闭': 'Editor window is closed.',
+  '已打开的编辑窗口过多，请先关闭部分窗口': 'Too many editor windows are open. Close some windows first.',
+  '正在保存文件，请等待当前操作完成': 'File is saving. Wait for the current operation to finish.',
 } as const

@@ -9,6 +9,7 @@ import { parseLocalShell } from './terminal/shells.ts'
 import { validSnippet, type Snippet } from './terminal/snippets.ts'
 import { parsePresets } from './workspace/presets.ts'
 import { parseGroupOrder } from './hosts/order.ts'
+import { parseFileOpenMode } from './editor/preferences.ts'
 import { minWidth, maxWidth, defaultWidth } from './composables/useSidebar.ts'
 
 export const maxBackupSize = 8 * 1024 * 1024
@@ -26,6 +27,7 @@ function preferences(storage: Storage) {
     sidebarWidth: width >= minWidth && width <= maxWidth ? width : defaultWidth,
     autoReconnect: storage.getItem('autoReconnect') === 'true',
     rememberConnections: storage.getItem('rememberConnections') !== 'false',
+    fileOpenMode: parseFileOpenMode(storage.getItem('fileOpenMode')),
     localShell: parseLocalShell(storage.getItem('localShell')),
     terminalAppearance: parseAppearance(storage.getItem('terminalAppearance'), storage.getItem('fontSize')),
     terminalHighlights: parseHighlights(storage.getItem('terminalHighlights')),
@@ -190,6 +192,7 @@ function validatePreferences(prefs: any): Preferences {
     prefs.sidebarWidth > maxWidth ||
     typeof prefs.rememberConnections !== 'boolean' ||
     typeof prefs.autoReconnect !== 'boolean' ||
+    (prefs.fileOpenMode !== undefined && prefs.fileOpenMode !== 'window' && prefs.fileOpenMode !== 'tab') ||
     (prefs.localShell !== undefined &&
       (typeof prefs.localShell !== 'string' || parseLocalShell(prefs.localShell) !== prefs.localShell)) ||
     !sameRecord(prefs.terminalAppearance, parseAppearance(JSON.stringify(prefs.terminalAppearance), null)) ||
@@ -213,6 +216,7 @@ function validatePreferences(prefs: any): Preferences {
     sidebarWidth,
     autoReconnect,
     rememberConnections,
+    fileOpenMode: parseFileOpenMode(prefs.fileOpenMode),
     localShell: parseLocalShell(prefs.localShell),
     terminalAppearance,
     terminalHighlights:
@@ -310,6 +314,7 @@ const preferenceStorageKeys = [
   'terminalSftpFollow',
   'editorWordWrap',
   'editorMinimap',
+  'fileOpenMode',
   'shortcuts',
   'autoUpdate',
   'downloadUpdates',

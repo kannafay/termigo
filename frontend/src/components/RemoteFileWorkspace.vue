@@ -2,6 +2,7 @@
 import { t } from '../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, provide, shallowRef, useTemplateRef, watch } from 'vue'
 import {
+  AppWindow,
   Download,
   ExternalLink,
   FileWarning,
@@ -15,10 +16,12 @@ import {
   ServerOff,
   WrapText,
 } from 'lucide-vue-next'
+import { System } from '@wailsio/runtime'
 import { remotePath, windowsPath } from '../filePaths.ts'
 import { matchShortcut } from '../shortcuts'
 import { toast } from '../toast'
-import { Hosts, Sessions, type Host } from '../desktop'
+import { Hosts, Sessions, type EditorDraft, type Host, type Login } from '../desktop'
+import { useErrorMessage } from '../errors'
 import { createSftpConnection, type SftpConnection } from '../composables/sftpConnection'
 import { useEditorActions, useEditorFocus } from '../composables/useEditorActions'
 import { useRemoteText, type TextTarget } from '../composables/useRemoteText'
@@ -54,21 +57,61 @@ const props = defineProps<{
   host: Host | null
   file: { path: string; name: string }
   connection?: SftpConnection
+  leasedSessionId?: string
+  ownsLease?: boolean
+  initialDraft?: EditorDraft
+  standalone?: boolean
   active: boolean
 }>()
 const emit = defineEmits<{
   edits: [status: EditStatus]
   transfers: [count: number]
   openSftp: [host: Host, path: string]
+  popout: [payload: { sessionId: string; draft?: EditorDraft }]
+  releaseLease: []
 }>()
 
 const isLocal = props.host === null
-const connection = isLocal ? undefined : (props.connection ?? createSftpConnection(Sessions, props.host!))
-const id = connection ? connection.id : shallowRef('local')
-const prompt = connection ? connection.prompt : shallowRef(undefined)
-const failure = connection ? connection.failure : shallowRef('')
-const cancel = connection ? connection.cancel : () => {}
-const connect = connection ? connection.connect : async () => {}
+const activeLeasedId = shallowRef(!isLocal ? (props.leasedSessionId ?? '') : '')
+const leasedFailure = useErrorMessage()
+const ownedConnection = shallowRef<SftpConnection | undefined>(
+  isLocal ? undefined : (props.connection ?? (!activeLeasedId.value ? createSftpConnection(Sessions, props.host!) : undefined)),
+)
+const id = computed(() => {
+  if (isLocal) return 'local'
+  return activeLeasedId.value || ownedConnection.value?.id.value || ''
+})
+const prompt = computed(() => ownedConnection.value?.prompt.value)
+const failure = computed(() => {
+  if (isLocal || activeLeasedId.value) return ''
+  return ownedConnection.value ? ownedConnection.value.failure.value : leasedFailure.value
+})
+let unmounted = false
+
+function releaseLeasedSession(reason?: unknown) {
+  const sid = activeLeasedId.value
+  if (!sid) return
+  activeLeasedId.value = ''
+  if (reason !== undefined) leasedFailure.value = reason
+  if (props.ownsLease) void Sessions.Close(sid)
+  else emit('releaseLease')
+}
+
+function cancel() {
+  ownedConnection.value?.cancel()
+}
+
+async function connect(reply?: Login) {
+  if (isLocal || activeLeasedId.value || !props.host) return
+  if (!ownedConnection.value) {
+    leasedFailure.value = ''
+    const next = createSftpConnection(Sessions, props.host)
+    ownedConnection.value = next
+    next.attach()
+    return
+  }
+  await ownedConnection.value.connect(reply)
+}
 
 const transfers = useTransfers(Sessions, () => props.active)
 provide(transferKey, transfers)
@@ -181,10 +224,28 @@ function saveByKey(event: KeyboardEvent) {
   if (!event.repeat) void save()
 }
 
+const showPopout = computed(() => !props.standalone && System.IsDesktop())
+let pendingInitialDraft = props.initialDraft
+
+function getTransferPayload(): { sessionId: string; draft?: EditorDraft } {
+  return {
+    sessionId: isLocal ? '' : id.value,
+    draft:
+      dirty.value && source.value
+        ? { text: draft.value, revision: source.value.revision }
+        : undefined,
+  }
+}
+
+function requestPopout() {
+  if (saving.value) return
+  emit('popout', getTransferPayload())
+}
+
 watch(
   () => props.host,
   (next) => {
-    if (next) connection?.updateHost(next)
+    if (next) ownedConnection.value?.updateHost(next)
   },
 )
 watchEdits(remoteFile, (edits) => emit('edits', edits))
@@ -195,18 +256,48 @@ watch(
   },
   { flush: 'post' },
 )
+watch(
+  source,
+  (doc) => {
+    if (!doc || !pendingInitialDraft) return
+    const incoming = pendingInitialDraft
+    pendingInitialDraft = undefined
+    if (!incoming.revision || doc.revision === incoming.revision) {
+      draft.value = incoming.text
+    }
+  },
+  { flush: 'sync' },
+)
 watch(source, (doc) => {
   if (doc && props.active) focus()
 })
 
 onMounted(() => {
-  connection?.attach()
+  const leaseSid = activeLeasedId.value
+  if (leaseSid) {
+    void Sessions.WaitSFTP(leaseSid)
+      .then(() => {
+        if (unmounted || activeLeasedId.value !== leaseSid) return
+        releaseLeasedSession('SFTP 连接已断开')
+      })
+      .catch((e) => {
+        if (unmounted || activeLeasedId.value !== leaseSid) return
+        releaseLeasedSession(e)
+      })
+  } else {
+    ownedConnection.value?.attach()
+  }
   if (props.active) focus()
 })
 onBeforeUnmount(() => {
-  connection?.detach()
+  unmounted = true
+  if (activeLeasedId.value && props.ownsLease) {
+    void Sessions.Close(activeLeasedId.value)
+    activeLeasedId.value = ''
+  }
+  ownedConnection.value?.detach()
 })
-defineExpose({ focus })
+defineExpose({ focus, getTransferPayload })
 </script>
 
 <template>
@@ -220,11 +311,11 @@ defineExpose({ focus })
   >
     <div class="editor-bar" role="toolbar" :aria-label="t('编辑器工具栏')">
       <div class="bar-left">
-        <component :is="fileIcon" :size="15" class="file-icon" aria-hidden="true" />
+        <component :is="fileIcon" v-if="!standalone" :size="15" class="file-icon" aria-hidden="true" />
         <bdi class="file-path truncate">{{ fullPath }}</bdi>
-        <span v-if="dirty" class="dirty-badge">{{ t('未保存') }}</span>
+        <span v-if="dirty && !standalone" class="dirty-badge">{{ t('未保存') }}</span>
         <span v-else-if="source?.readOnly" class="readonly-badge">{{ t('只读') }}</span>
-        <span class="host-chip truncate">{{ hostLabel }}</span>
+        <span v-if="!standalone" class="host-chip truncate">{{ hostLabel }}</span>
       </div>
       <div class="bar-right">
         <template v-if="source">
@@ -281,6 +372,17 @@ defineExpose({ focus })
           compact
           @reload="focus(); request(remoteFile, 'reload')"
         />
+        <AppTooltip v-if="showPopout" :text="t('在新窗口中打开')" side="bottom">
+          <button
+            type="button"
+            class="bar-icon"
+            :disabled="saving"
+            :aria-label="t('在新窗口中打开')"
+            @click="requestPopout"
+          >
+            <AppWindow :size="14" aria-hidden="true" />
+          </button>
+        </AppTooltip>
         <button
           v-if="!connected && failure"
           type="button"

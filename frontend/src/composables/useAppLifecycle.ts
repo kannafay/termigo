@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, shallowRef, watch, type Ref } from 'vue'
-import { Application, Events, Window } from '@wailsio/runtime'
+import { Application, Events, System, Window } from '@wailsio/runtime'
 import { activeTheme, themeColor } from '../appearance'
-import { Config, Updates, message, type Profile } from '../desktop'
+import { Config, EditorWindows, Updates, message, type EditorWindowSummary, type Profile } from '../desktop'
 import { t } from '../i18n.ts'
 import { useExitProtection, type ExitAction } from './useExitProtection'
 import type { Tab } from './useTabs'
@@ -17,20 +17,33 @@ export function useAppLifecycle(tabs: Ref<Tab[]>, busy: Ref<boolean>, hasDialog:
     if (profile.value.version === 'dev') return t('开发版')
     return profile.value.portable ? t('便携版') : t('标准版')
   })
-  const exit = useExitProtection(() => tabs.value, () => busy.value, hasDialog, finish)
+  const editorSummary = shallowRef<EditorWindowSummary>({ open: 0, dirty: 0, saving: 0 })
+  const exit = useExitProtection(
+    () => tabs.value,
+    () => busy.value,
+    hasDialog,
+    finish,
+    () => editorSummary.value,
+  )
   const updates = useUpdates(Updates, localStorage, () => exit.impact.value.blocked)
 
   async function loadProfile() {
     try {
       profile.value = await Config.Current()
       updates.start(profile.value.version)
+      if (System.IsDesktop()) {
+        editorSummary.value = await EditorWindows.Summary().catch(() => editorSummary.value)
+      }
     } catch (e) {
       initError.value = message(e)
     }
   }
 
-  function finish(action: ExitAction) {
+  async function finish(action: ExitAction) {
     discardOpenDrafts()
+    if (System.IsDesktop()) {
+      await EditorWindows.CloseAll().catch(() => {})
+    }
     if (action === 'update') void updates.install()
     else if (action === 'restart') void Events.Emit('app:restart')
     else void Application.Quit()
@@ -43,6 +56,11 @@ export function useAppLifecycle(tabs: Ref<Tab[]>, busy: Ref<boolean>, hasDialog:
   }
 
   onBeforeUnmount(Events.On('wails:updater:download-progress', ({ data }) => updates.progress(data)))
+  onBeforeUnmount(
+    Events.On('editor-windows:changed', ({ data }) => {
+      if (data && typeof data === 'object') editorSummary.value = data as EditorWindowSummary
+    }),
+  )
   onBeforeUnmount(Events.On('tray:restart', ({ sender }) => requestExit('restart', sender)))
   onBeforeUnmount(Events.On('tray:quit', ({ sender }) => requestExit('quit', sender)))
 

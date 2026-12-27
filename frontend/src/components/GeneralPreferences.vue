@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { language, languages, t } from '../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
-import { Check, Copy, FolderOpen, Languages, Monitor, Moon, Sun } from 'lucide-vue-next'
+import { AppWindow, Check, Copy, FolderOpen, Languages, Monitor, Moon, PanelTop, Sun } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
 import { Opener, type Profile } from '../desktop'
 import {
@@ -14,6 +14,7 @@ import { message } from '../errors'
 import { toast } from '../toast'
 import { recoverDrafts } from '../composables/useDraftRecovery'
 import { confirmCloseTab, setConfirmCloseTab } from '../composables/useTabActions'
+import { fileOpenMode, fileOpenModeOptions, parseFileOpenMode, setFileOpenMode } from '../editor/preferences'
 import { accentColor, accentOptions, themeMode, themeOptions } from '../appearance'
 import AppSelect from './ui/AppSelect.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
@@ -25,6 +26,10 @@ const props = defineProps<{ profile: Profile }>()
 const autoReconnect = defineModel<boolean>('autoReconnect', { required: true })
 const themeIcons = { dark: Moon, light: Sun, system: Monitor } as const
 const themeItems = computed(() => themeOptions.map((item) => ({ ...item, icon: themeIcons[item.value] })))
+const fileOpenIcons = { window: AppWindow, tab: PanelTop } as const
+const fileOpenItems = computed(() =>
+  fileOpenModeOptions.map((item) => ({ ...item, icon: fileOpenIcons[item.value] })),
+)
 const copied = shallowRef(false)
 const savingEncryption = shallowRef(false)
 const pendingEncryption = shallowRef<boolean>()
@@ -168,6 +173,19 @@ async function openDirectory() {
     <section class="pref-section">
       <h3>{{ t('会话与安全') }}</h3>
       <div class="pref-card">
+        <div class="pref">
+          <span class="pref-label">{{ t('文件打开方式') }}</span>
+          <AppTooltip :text="t('设置双击或按 Enter 编辑文件时的默认打开方式，也可通过右键菜单临时选择')" side="left">
+            <SegmentedControl
+              :model-value="fileOpenMode"
+              class="theme"
+              :label="t('文件打开方式')"
+              :items="fileOpenItems"
+              fit
+              @update:model-value="(value) => setFileOpenMode(parseFileOpenMode(value))"
+            />
+          </AppTooltip>
+        </div>
         <div class="pref">
           <span class="pref-label">{{ t('关闭页签前确认') }}</span>
           <AppTooltip :text="t('关闭终端或 SFTP 页签前弹出确认提示，避免误关运行中的会话')" side="left">

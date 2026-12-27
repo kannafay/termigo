@@ -4,6 +4,7 @@ import { matchShortcut, shortcutLabel } from '../shortcuts'
 import { computed, inject, shallowRef, useTemplateRef, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import {
+  AppWindow,
   ChevronDown,
   ChevronUp,
   Download,
@@ -28,6 +29,7 @@ import {
 } from 'lucide-vue-next'
 import type { Directory, Entry } from '../desktop'
 import { canEdit, type FileAction } from '../composables/fileActions'
+import { fileOpenMode, type FileOpenMode } from '../editor/preferences'
 import { childPath, sortedEntries, type Column } from '../composables/useDirectory'
 import { transferable, useFileSelection } from '../composables/useFileSelection'
 import { useFileDrop } from '../composables/useFileDrop'
@@ -46,6 +48,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   open: [entry: Entry]
+  openIn: [entry: Entry, mode: FileOpenMode]
   openWith: [entry: Entry]
   terminal: [path: string]
   edit: [action: FileAction, items: Entry[], index: number]
@@ -122,16 +125,24 @@ const actions = computed(() => {
         run: () => terminalTargetPath.value && emit('terminal', terminalTargetPath.value),
       }
     : undefined
+  const cannotEditFile = locked.value || selected.value.length !== 1 || selected.value[0]?.kind !== 'file'
   return [
     ...(terminalMenuItem && !singleFile.value ? [terminalMenuItem] : []),
     ...(!folder.value
       ? [
           {
-            label: t('编辑文件'),
+            label: t('在新窗口编辑'),
+            icon: AppWindow,
+            shortcut: fileOpenMode.value === 'window' ? 'Enter' : undefined,
+            disabled: cannotEditFile,
+            run: () => selected.value[0] && !locked.value && emit('openIn', selected.value[0], 'window'),
+          },
+          {
+            label: t('在新标签页编辑'),
             icon: FilePenLine,
-            shortcut: 'Enter',
-            disabled: locked.value || selected.value.length !== 1 || selected.value[0]?.kind !== 'file',
-            run: () => open(selected.value[0]),
+            shortcut: fileOpenMode.value === 'tab' ? 'Enter' : undefined,
+            disabled: cannotEditFile,
+            run: () => selected.value[0] && !locked.value && emit('openIn', selected.value[0], 'tab'),
           },
         ]
       : []),

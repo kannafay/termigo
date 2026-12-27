@@ -8,6 +8,7 @@ import { createSftpConnection, type SftpConnection } from '../composables/sftpCo
 import DirectoryPane from './DirectoryPane.vue'
 import { useHostStatus } from '../composables/useHostStatus'
 import type { TextTarget } from '../composables/useRemoteText'
+import type { FileOpenMode } from '../editor/preferences'
 import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 import { useCoveredByDialog } from './ui/dialogLayer'
@@ -22,7 +23,7 @@ const { host, active, initialPath, syncPath, embedded = false } = defineProps<{
 const emit = defineEmits<{
   activate: []
   change: []
-  openEditor: [file: { path: string; name: string }, connection: SftpConnection]
+  openEditor: [file: { path: string; name: string }, connection: SftpConnection, mode?: FileOpenMode]
   openTerminal: [host: Host, path: string]
   navigate: [path: string]
 }>()
@@ -65,8 +66,8 @@ watch(
 
 let lastPath = initialPath ?? ''
 
-function editFile(target: TextTarget) {
-  emit('openEditor', { path: target.path, name: target.name }, connection)
+function editFile(target: TextTarget, mode?: FileOpenMode) {
+  emit('openEditor', { path: target.path, name: target.name }, connection, mode)
 }
 
 onMounted(connection.attach)

@@ -20,7 +20,9 @@ type Service struct {
 func New(book *host.Service, directory string) *Service {
 	c := &connections{
 		sshConnector: sshConnector{book: book, directory: directory},
-		tabs:         make(map[string]connection), pending: make(map[string]context.CancelFunc),
+		tabs:         make(map[string]connection),
+		refs:         make(map[string]int),
+		pending:      make(map[string]context.CancelFunc),
 	}
 	return &Service{
 		connections:     c,

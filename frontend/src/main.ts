@@ -5,13 +5,16 @@ import { startLanguage } from './i18n'
 import { startDiagnostics } from './crash'
 import { Crashes } from './desktop'
 import { startAppearance } from './appearance'
+import { startFileOpenModeSync } from './editor/preferences'
 import { startWindowResizeGuard } from './windowResize'
 import './theme.css'
 
 // Wails enables WebView2's native menu in debug builds. Let component handlers run first.
 document.addEventListener('contextmenu', (event) => event.preventDefault())
 
+const params = new URLSearchParams(location.search)
 const tray = document.documentElement.classList.contains('tray')
+const editorId = tray ? null : params.get('editor')
 const diagnostics = startDiagnostics(Crashes.Report)
 if (import.meta.hot) import.meta.hot.dispose(diagnostics.stop)
 if (!tray) {
@@ -26,11 +29,18 @@ if (!tray) {
 }
 const stopAppearance = startAppearance()
 const stopLanguage = startLanguage()
+const stopFileOpenMode = startFileOpenModeSync()
 if (import.meta.hot) import.meta.hot.dispose(stopLanguage)
 if (import.meta.hot) import.meta.hot.dispose(stopAppearance)
+if (import.meta.hot) import.meta.hot.dispose(stopFileOpenMode)
 try {
-  const { default: Root } = await (tray ? import('./components/TrayMenu.vue') : import('./App.vue'))
-  const app = createApp({ render: () => h(AppTooltipProvider, () => h(Root)) })
+  const { default: Root } = await (tray
+    ? import('./components/TrayMenu.vue')
+    : editorId
+      ? import('./components/EditorWindow.vue')
+      : import('./App.vue'))
+  const rootProps = editorId ? { windowId: editorId } : undefined
+  const app = createApp({ render: () => h(AppTooltipProvider, () => h(Root, rootProps)) })
   diagnostics.install(app)
   app.mount('#app')
 } catch (reason) {

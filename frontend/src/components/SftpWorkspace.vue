@@ -3,6 +3,7 @@ import { t } from '../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, provide, shallowRef, useTemplateRef, watch } from 'vue'
 import { Files, Upload } from 'lucide-vue-next'
 import type { SftpConnection } from '../composables/sftpConnection'
+import type { FileOpenMode } from '../editor/preferences'
 import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
 import DirectoryPane from './DirectoryPane.vue'
@@ -23,7 +24,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   choose: [host: Host | null]
   transfers: [count: number]
-  openEditor: [host: Host | null, file: { path: string; name: string }, connection?: SftpConnection]
+  openEditor: [host: Host | null, file: { path: string; name: string }, connection?: SftpConnection, mode?: FileOpenMode]
   openTerminal: [host: Host | null, path: string]
   navigate: [path: string]
 }>()
@@ -93,7 +94,7 @@ onBeforeUnmount(() => observer.disconnect())
         terminal-action="open"
         @focusin="localFocused = true"
         @open-terminal="emit('openTerminal', null, $event)"
-        @edit-text="(target) => emit('openEditor', null, { path: target.path, name: target.name })"
+        @edit-text="(target, mode) => emit('openEditor', null, { path: target.path, name: target.name }, undefined, mode)"
       />
       <ResizeHandle
         v-if="available > 0"
@@ -118,7 +119,7 @@ onBeforeUnmount(() => observer.disconnect())
         :host="host"
         :initial-path="initialPath"
         :sync-path="syncPath"
-        @open-editor="(file, conn) => host && emit('openEditor', host, file, conn)"
+        @open-editor="(file, conn, mode) => host && emit('openEditor', host, file, conn, mode)"
         @open-terminal="(h, p) => emit('openTerminal', h, p)"
         @navigate="emit('navigate', $event)"
         @change="$emit('choose', null)"

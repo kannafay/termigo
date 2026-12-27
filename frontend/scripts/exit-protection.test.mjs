@@ -290,3 +290,56 @@ test('tab close confirmation protects terminal, split and SFTP tabs while clean 
   actions.confirmClose(true)
   assert.equal(confirmCloseTab.value, false)
 })
+
+test('exit protection accounts for standalone editor windows and editor tab popout action', (t) => {
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const state = useTabs()
+  const finished = []
+  const popped = []
+  const external = shallowRef({ open: 1, dirty: 0, saving: 0 })
+  const exit = useExitProtection(
+    () => state.tabs.value,
+    () => false,
+    () => false,
+    (action) => finished.push(action),
+    () => external.value,
+  )
+  const actions = useTabActions(
+    () => state.tabs.value,
+    state.close,
+    () => {},
+    state.duplicate,
+    state.files,
+    undefined,
+    () => false,
+    (key) => popped.push(key),
+  )
+
+  // Clean open editor window triggers restart confirmation but allows quit.
+  exit.request('restart')
+  assert.equal(exit.pending.value, 'restart')
+  exit.pending.value = undefined
+  exit.request('quit')
+  assert.deepEqual(finished, ['quit'])
+
+  // Dirty editor window blocks silent quit and blocks confirmation while saving.
+  external.value = { open: 1, dirty: 1, saving: 1 }
+  exit.request('quit')
+  assert.equal(exit.pending.value, 'quit')
+  assert.match(exit.description.value, /1 个文件/)
+  assert.equal(exit.impact.value.blocked, true)
+  exit.confirm()
+  assert.deepEqual(finished, ['quit'])
+  external.value = { open: 1, dirty: 1, saving: 0 }
+  exit.confirm()
+  assert.deepEqual(finished, ['quit', 'quit'])
+
+  // Editor tab context menu exposes "在新窗口中打开" and invokes popout callback.
+  state.openRemoteFile(null, { path: 'D:\\WWW', name: 'wp-cron.php' })
+  const editorTab = state.tabs.value[0]
+  const popoutItem = actions.actions(editorTab.key, editorTab.title, 0).find((a) => a.label === '在新窗口中打开')
+  assert.ok(popoutItem)
+  popoutItem.run()
+  assert.deepEqual(popped, [editorTab.key])
+})

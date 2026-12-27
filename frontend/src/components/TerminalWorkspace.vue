@@ -21,6 +21,7 @@ import {
 } from 'lucide-vue-next'
 import type { Host } from '../desktop'
 import type { SftpConnection } from '../composables/sftpConnection'
+import type { FileOpenMode } from '../editor/preferences'
 import { formatTarget } from '../composables/useHosts'
 import { confirmCloseTab, setConfirmCloseTab, splitActions } from '../composables/useTabActions'
 import { useBroadcastContext } from '../composables/useBroadcast'
@@ -75,7 +76,7 @@ const emit = defineEmits<{
   close: []
   connected: [host: Host]
   openSftp: [host: Host, path: string]
-  openEditor: [host: Host | null, file: { path: string; name: string }, connection?: SftpConnection]
+  openEditor: [host: Host | null, file: { path: string; name: string }, connection?: SftpConnection, mode?: FileOpenMode]
   transfers: [count: number]
   hostsUpdated: [hosts: Host[]]
 }>()
@@ -527,7 +528,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             @toggle-dock="toggleSftpDock"
             @toggle-follow="toggleSftpFollow"
             @popout="(path) => host && emit('openSftp', host, path)"
-            @open-editor="(file, conn) => emit('openEditor', host, file, conn)"
+            @open-editor="(file, conn, mode) => emit('openEditor', host, file, conn, mode)"
             @sync-to-terminal="syncTerminalToPath"
             @dock-drag-start="onPaneDragStart(FILES_PANE_KEY, $event)"
             @dock-drag-move="onPaneDragMove(FILES_PANE_KEY, $event)"

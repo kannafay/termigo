@@ -6,10 +6,12 @@ import { refreshTerminalHighlights } from './terminal/highlights'
 import { refreshServerMonitor } from './terminal/monitor'
 import { loadLocalShells, refreshLocalShell } from './terminal/shells'
 import { refreshSessionPresets } from './workspace/presets'
+import { fileOpenMode, refreshFileOpenMode, type FileOpenMode } from './editor/preferences'
 import type { Backup, ResetScope } from './configuration'
-import { computed, defineAsyncComponent, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { Events, System } from '@wailsio/runtime'
 import { FolderInput, FolderPlus, Pencil, Server, Settings2, Trash2 } from 'lucide-vue-next'
-import { refreshTheme } from './appearance'
+import { activeTheme, refreshTheme } from './appearance'
 import { loadCredentialEncryption } from './credentials'
 import { loadGlobalProxy, loadProxyNodes, loadSystemProxy } from './proxy'
 import TitleBar from './components/TitleBar.vue'
@@ -42,7 +44,8 @@ import { refreshConfirmCloseTab } from './composables/useTabActions'
 import { provideBroadcast } from './composables/useBroadcast'
 import { provideHostStatus } from './composables/useHostStatus'
 import { groupTabsByHost } from './hosts/sessions'
-import { Hosts, Sessions, type Host } from './desktop'
+import type { SftpConnection } from './composables/sftpConnection'
+import { EditorWindows, Hosts, Sessions, message, type EditorDraft, type Host, type OpenEditorRequest } from './desktop'
 
 const TerminalWorkspace = defineAsyncComponent(() => import('./components/TerminalWorkspace.vue'))
 const SftpWorkspace = defineAsyncComponent(() => import('./components/SftpWorkspace.vue'))
@@ -72,7 +75,15 @@ const home = useTemplateRef('home')
 const titlebar = useTemplateRef('titlebar')
 const recent = useRecentConnections(hosts)
 const library = useTemplateRef('library')
-const panes = useTemplateRef('panes')
+type PaneInstance = {
+  focus?: () => void
+  getTransferPayload?: () => { sessionId: string; draft?: EditorDraft }
+}
+const paneRefs = new Map<number, PaneInstance>()
+function setPaneRef(key: number, el: unknown) {
+  if (el) paneRefs.set(key, el as PaneInstance)
+  else paneRefs.delete(key)
+}
 const { sidebar, width, minWidth, maxWidth, preview, setWidth } = useSidebar()
 const autoReconnect = shallowRef(localStorage.getItem('autoReconnect') === 'true')
 const activeTab = computed(() => tabs.value.find((t) => t.key === active.value))
@@ -136,6 +147,7 @@ function imported(items: Host[], prefs?: Backup['preferences']) {
   refreshTerminalHighlights()
   refreshLocalShell()
   refreshSessionPresets()
+  refreshFileOpenMode()
   sidebar.value = prefs.sidebar !== 'hidden'
   setWidth(prefs.sidebarWidth)
   autoReconnect.value = prefs.autoReconnect
@@ -153,6 +165,7 @@ function onReset(scope: ResetScope) {
     refreshServerMonitor()
     refreshConfirmCloseTab()
     refreshDraftRecovery()
+    refreshFileOpenMode()
     sidebar.value = true
     setWidth(undefined)
     autoReconnect.value = false
@@ -178,13 +191,75 @@ function onReset(scope: ResetScope) {
 
 function openHost(host: Host, forceNew = false) {
   const switched = openOrFocusHost(host, forceNew)
-  if (switched) void nextTick(() => panes.value?.find((pane) => pane?.$props.active)?.focus())
+  if (switched) void nextTick(() => paneRefs.get(active.value)?.focus?.())
 }
 
 function selectTab(key: number) {
-  if (key && key === active.value) panes.value?.find((pane) => pane?.$props.active)?.focus()
+  if (key && key === active.value) paneRefs.get(active.value)?.focus?.()
   active.value = key
 }
+
+function openFileEditor(
+  host: Host | null,
+  file: { path: string; name: string },
+  connection?: SftpConnection,
+  afterTabKey?: number,
+  mode: FileOpenMode = fileOpenMode.value,
+) {
+  if (mode === 'window' && System.IsDesktop()) {
+    void EditorWindows.Open({
+      host: host ?? undefined,
+      path: file.path,
+      name: file.name,
+      sessionId: connection?.id.value || '',
+      light: activeTheme.value === 'light',
+    }).catch((e) => toast.error(message(e)))
+    return
+  }
+  openRemoteFile(host, file, connection, afterTabKey)
+}
+
+async function popoutEditorTab(tabKey: number, payload?: { sessionId: string; draft?: EditorDraft }) {
+  const tab = tabs.value.find((item) => item.key === tabKey)
+  if (!tab || tab.kind !== 'editor' || tab.activity.edits?.saving || !System.IsDesktop()) return
+  const transfer = payload ?? paneRefs.get(tabKey)?.getTransferPayload?.() ?? {
+    sessionId: tab.connection?.id.value || tab.leasedSessionId || '',
+  }
+  try {
+    await EditorWindows.Open({
+      host: tab.host ?? undefined,
+      path: tab.file.path,
+      name: tab.file.name,
+      sessionId: transfer.sessionId,
+      draft: transfer.draft,
+      light: activeTheme.value === 'light',
+    })
+    close(tabKey)
+  } catch (e) {
+    toast.error(message(e))
+  }
+}
+
+onBeforeUnmount(
+  Events.On('editor:dock-to-main', ({ data }) => {
+    const req = data as OpenEditorRequest | undefined
+    if (!req?.path || !req?.name) return
+    const created = openRemoteFile(req.host ?? null, { path: req.path, name: req.name }, undefined, undefined, {
+      leasedSessionId: req.sessionId || undefined,
+      initialDraft: req.draft ?? undefined,
+    })
+    if (!created && req.sessionId) {
+      void Sessions.Close(req.sessionId)
+    }
+  }),
+)
+
+onBeforeUnmount(
+  Events.On('editor:open-sftp', ({ data }) => {
+    const payload = data as { host?: Host; path?: string } | undefined
+    if (payload?.host) openSftpAt(payload.host, payload.path ?? '')
+  }),
+)
 
 watch(hosts, (items) => {
   if (items) syncHosts(items)
@@ -256,6 +331,7 @@ onMounted(async () => {
       @select="selectTab"
       @local="openLocal"
       @duplicate="duplicate"
+      @popout="popoutEditorTab"
       @rename="rename"
       @files="files"
       @move="move"
@@ -317,18 +393,22 @@ onMounted(async () => {
         <template v-for="tab in workspaces" :key="tab.key">
           <RemoteFileWorkspace
             v-if="tab.kind === 'editor'"
-            ref="panes"
+            :ref="(el) => setPaneRef(tab.key, el)"
             :host="tab.host"
             :file="tab.file"
             :connection="tab.connection"
+            :leased-session-id="tab.leasedSessionId"
+            :owns-lease="!!tab.leasedSessionId"
+            :initial-draft="tab.initialDraft"
             :active="active === tab.key"
             @edits="tab.activity.edits = $event"
             @transfers="tab.activity.transfers = $event"
             @open-sftp="(h, p) => openSftpAt(h, p, tab.key)"
+            @popout="(payload) => popoutEditorTab(tab.key, payload)"
           />
           <SftpWorkspace
             v-else-if="tab.kind === 'sftp'"
-            ref="panes"
+            :ref="(el) => setPaneRef(tab.key, el)"
             :host="tab.host"
             :hosts="hosts ?? []"
             :initial-path="tab.initialPath"
@@ -336,13 +416,13 @@ onMounted(async () => {
             :active="active === tab.key"
             @choose="setTarget(tab.key, $event)"
             @transfers="tab.activity.transfers = $event"
-            @open-editor="(h, f, c) => openRemoteFile(h, f, c, tab.key)"
+            @open-editor="(h, f, c, mode) => openFileEditor(h, f, c, tab.key, mode)"
             @open-terminal="(h, p) => openTerminalAt(h, p, tab.key)"
             @navigate="setSftpPath(tab.key, $event)"
           />
           <TerminalWorkspace
             v-else
-            ref="panes"
+            :ref="(el) => setPaneRef(tab.key, el)"
             :tab-key="tab.key"
             :title="tab.title"
             :layout="tab.layout"
@@ -354,7 +434,7 @@ onMounted(async () => {
             :active="active === tab.key"
             @connected="recent.record"
             @open-sftp="(h, p) => openSftpAt(h, p, tab.key)"
-            @open-editor="(h, f, c) => openRemoteFile(h, f, c, tab.key)"
+            @open-editor="(h, f, c, mode) => openFileEditor(h, f, c, tab.key, mode)"
             @edits="tab.activity.edits = $event"
             @transfers="tab.activity.transfers = $event"
             @hosts-updated="restore"

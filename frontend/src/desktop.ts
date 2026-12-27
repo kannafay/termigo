@@ -39,10 +39,15 @@ export {
   type SSHConfigPreview,
 } from '../bindings/github.com/kannafay/termigo/internal/host'
 export {
+  EditorWindows,
   Service as Sessions,
   type ArchiveRequest,
+  type EditorDraft,
+  type EditorWindowInit,
+  type EditorWindowSummary,
   type LocalShell,
   type Login,
+  type OpenEditorRequest,
   type OpenResult,
   type RemoteSearchHit,
   type ServerMetrics,

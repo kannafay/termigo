@@ -1,6 +1,7 @@
 import { t } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
 import {
+  AppWindow,
   ArrowRightToLine,
   Columns2,
   CopyPlus,
@@ -85,6 +86,7 @@ export function useTabActions(
   files: (host: Host) => void,
   rename?: (key: number) => void,
   shouldConfirmClose: () => boolean = () => confirmCloseTab.value,
+  popout?: (key: number) => void,
 ) {
   const confirming = shallowRef(false)
   const request = shallowRef({
@@ -161,6 +163,16 @@ export function useTabActions(
     }
 
     return [
+      ...(popout && tab.kind === 'editor'
+        ? [
+            {
+              label: t('在新窗口中打开'),
+              icon: AppWindow,
+              disabled: !!tab.activity.edits?.saving,
+              run: () => popout(key),
+            },
+          ]
+        : []),
       { label: t('复制会话'), icon: CopyPlus, run: () => duplicate(key) },
       ...(rename && tab.kind === 'terminal' && !host
         ? [{ label: t('重命名'), icon: Pencil, run: () => rename(key) }]

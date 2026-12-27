@@ -1,5 +1,5 @@
 import { computed, shallowReactive, shallowRef } from 'vue'
-import type { Host } from '../desktop'
+import type { EditorDraft, Host } from '../desktop'
 import type { EditStatus } from './useExitProtection'
 import type { SftpConnection } from './sftpConnection'
 import { createPaneLayout, type PaneLayout, type SplitSnapshot } from '../terminal/layout.ts'
@@ -35,6 +35,8 @@ export type Tab = {
       host: Host | null
       file: { path: string; name: string }
       connection?: SftpConnection
+      leasedSessionId?: string
+      initialDraft?: EditorDraft
       activity: Activity
     }
 )
@@ -181,7 +183,8 @@ export function useTabs() {
     file: { path: string; name: string },
     connection?: SftpConnection,
     afterTabKey?: number,
-  ) {
+    options?: { leasedSessionId?: string; initialDraft?: EditorDraft },
+  ): boolean {
     const existing = tabs.value.find(
       (tab) =>
         tab.kind === 'editor' &&
@@ -191,7 +194,7 @@ export function useTabs() {
     )
     if (existing) {
       active.value = existing.key
-      return
+      return false
     }
     const index =
       afterTabKey === undefined ? tabs.value.length : tabs.value.findIndex((t) => t.key === afterTabKey) + 1
@@ -203,10 +206,13 @@ export function useTabs() {
         title: file.name,
         file: { path: file.path, name: file.name },
         connection,
+        leasedSessionId: options?.leasedSessionId || undefined,
+        initialDraft: options?.initialDraft,
         activity: createActivity(),
       },
       index > 0 ? index : tabs.value.length,
     )
+    return true
   }
 
   function setTarget(key: number, host: Host | null) {
@@ -240,8 +246,20 @@ export function useTabs() {
     const index = tabs.value.findIndex((tab) => tab.key === key)
     const tab = tabs.value[index]
     if (tab?.kind === 'sftp') files(tab.host, index + 1)
-    else if (tab?.kind === 'editor') insert({ ...tab, key: next++, activity: createActivity() }, index + 1)
-    else if (tab) open(tab.host, index + 1, true, tab.shell)
+    else if (tab?.kind === 'editor') {
+      insert(
+        {
+          key: next++,
+          kind: 'editor',
+          host: tab.host,
+          title: tab.title,
+          file: { ...tab.file },
+          connection: tab.connection,
+          activity: createActivity(),
+        },
+        index + 1,
+      )
+    } else if (tab) open(tab.host, index + 1, true, tab.shell)
   }
 
   function move(key: number, index: number) {

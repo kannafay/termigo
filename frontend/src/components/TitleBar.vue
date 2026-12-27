@@ -42,6 +42,7 @@ const emit = defineEmits<{
   close: [keys: number | number[]]
   move: [key: number, index: number]
   duplicate: [key: number]
+  popout: [key: number]
   rename: [key: number, title: string]
   files: [host: Host]
   local: [shell?: string]
@@ -72,6 +73,8 @@ const { actions, confirming, request, impact, description, closeOne, confirmClos
   (key) => emit('duplicate', key),
   (host) => emit('files', host),
   queueRename,
+  undefined,
+  System.IsDesktop() ? (key) => emit('popout', key) : undefined,
 )
 function onConfirmTabClose(dontAsk: boolean) {
   const suppress = dontAsk && request.value.canSuppress && !impact.value.needsConfirmation

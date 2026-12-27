@@ -48,6 +48,7 @@ test('versioned backups carry public host fields and normalized preferences only
   assert.equal(preferences.language, 'en')
   assert.equal(preferences.accent, 'blue')
   assert.equal(preferences.rememberConnections, false)
+  assert.equal(preferences.fileOpenMode, 'window')
   assert.equal(preferences.localShell, 'gitbash')
   assert.equal(preferences.terminalAppearance.size, 18)
   assert.deepEqual(preferences.hostGroupOrder, ['Production', 'Empty'])
@@ -62,6 +63,7 @@ test('invalid backup data fails before any writes and unknown keys do not reach 
     d => d.version++, d => d.preferences.language = 'fr', d => d.preferences.accent = 'neon', d => d.groups.push(' '), d => d.preferences.shortcuts.local = 'Ctrl+K',
     d => d.preferences.sidebarWidth = 2000, d => d.preferences.terminalAppearance.size = '12px',
     d => d.preferences.localShell = 'C:\\bad.exe',
+    d => d.preferences.fileOpenMode = 'popup',
     d => d.preferences.terminalHighlights = { enabled: 'yes', rules: [] },
   ]) {
     const d = JSON.parse(raw)
@@ -126,6 +128,7 @@ test('resetConfigStorage selectively clears only chosen categories and encrypted
   store.setItem('serverMonitorBar', 'true')
   store.setItem('recoverDrafts', 'true')
   store.setItem('autoReconnect', 'true')
+  store.setItem('fileOpenMode', 'tab')
   store.setItem('dismissedPasswordPrompts', '["h1"]')
   store.setItem('termigo.proxyCorePrerelease', '1')
   store.setItem('draft.abc', 'sealed-1')
@@ -140,6 +143,7 @@ test('resetConfigStorage selectively clears only chosen categories and encrypted
   assert.equal(store.getItem('serverMonitorBar'), null)
   assert.equal(store.getItem('recoverDrafts'), null)
   assert.equal(store.getItem('autoReconnect'), null)
+  assert.equal(store.getItem('fileOpenMode'), null)
   assert.equal(store.getItem('hostCollapsedGroups'), null)
   assert.equal(store.getItem('termigo.proxyCorePrerelease'), null)
   assert.equal(store.getItem('hostFolders'), '["Existing"]')

@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import type { SftpConnection } from '../composables/sftpConnection'
+import type { FileOpenMode } from '../editor/preferences'
 import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
 import { nextSftpDock, type SftpDock } from '../terminal/dock'
@@ -40,7 +41,7 @@ const emit = defineEmits<{
   toggleDock: []
   toggleFollow: []
   popout: [path: string]
-  openEditor: [file: { path: string; name: string }, connection?: SftpConnection]
+  openEditor: [file: { path: string; name: string }, connection?: SftpConnection, mode?: FileOpenMode]
   syncToTerminal: [path: string]
   dockDragStart: [point: { x: number; y: number }]
   dockDragMove: [point: { x: number; y: number }]
@@ -251,7 +252,7 @@ onBeforeUnmount(cancelDrag)
         :initial-path="initialPath"
         :sync-path="syncPath"
         embedded
-        @open-editor="(file, conn) => emit('openEditor', file, conn)"
+        @open-editor="(file, conn, mode) => emit('openEditor', file, conn, mode)"
         @open-terminal="(_, path) => emit('syncToTerminal', path)"
         @navigate="onNavigate"
       />
@@ -265,7 +266,7 @@ onBeforeUnmount(cancelDrag)
         terminal-action="sync"
         @navigate="onNavigate"
         @open-terminal="emit('syncToTerminal', $event)"
-        @edit-text="(target) => emit('openEditor', { path: target.path, name: target.name })"
+        @edit-text="(target, mode) => emit('openEditor', { path: target.path, name: target.name }, undefined, mode)"
       />
     </div>
     <TransferQueue />

@@ -19,6 +19,7 @@ type connections struct {
 
 	mu      sync.Mutex
 	tabs    map[string]connection
+	refs    map[string]int
 	pending map[string]context.CancelFunc
 	stopped bool
 	// Register work under mu before a connection can disappear from tabs.
@@ -74,6 +75,10 @@ func (s *connections) open(ctx context.Context, target *host.Host, login Login, 
 		return OpenResult{}, errors.New("连接已取消")
 	}
 	s.tabs[id] = t
+	if s.refs == nil {
+		s.refs = make(map[string]int)
+	}
+	s.refs[id] = 1
 	s.mu.Unlock()
 	result.ID = id
 	return result, nil
@@ -91,6 +96,38 @@ func (s *connections) file(id string) *fileSession {
 	defer s.mu.Unlock()
 	f, _ := s.tabs[id].(*fileSession)
 	return f
+}
+
+// RetainSFTP increments the reference count for an active SFTP session so
+// detached editor windows can share the authenticated channel safely.
+//
+//wails:ignore
+func (s *connections) RetainSFTP(id string) bool {
+	if id == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped {
+		return false
+	}
+	f, ok := s.tabs[id].(*fileSession)
+	if !ok || f == nil {
+		return false
+	}
+	select {
+	case <-f.done:
+		return false
+	default:
+	}
+	if s.refs == nil {
+		s.refs = make(map[string]int)
+	}
+	if s.refs[id] <= 0 {
+		s.refs[id] = 1
+	}
+	s.refs[id]++
+	return true
 }
 
 // CancelOpen interrupts a pending dial without discarding the Open response.
@@ -111,7 +148,13 @@ func (s *connections) Close(id string) {
 		s.mu.Unlock()
 		return
 	}
+	if s.refs[id] > 1 {
+		s.refs[id]--
+		s.mu.Unlock()
+		return
+	}
 	delete(s.tabs, id)
+	delete(s.refs, id)
 	s.draining.Add(1)
 	s.mu.Unlock()
 	defer s.draining.Done()
@@ -129,6 +172,7 @@ func (s *connections) Shutdown() {
 		s.draining.Go(t.stop)
 	}
 	clear(s.tabs)
+	clear(s.refs)
 	s.mu.Unlock()
 	s.draining.Wait()
 }

@@ -61,6 +61,7 @@ func main() {
 		log.Printf("加载应用图标失败: %v", err)
 	}
 	var window *application.WebviewWindow
+	var editors *session.EditorWindows
 	var flushWindow func()
 	chooseBackup := func() (string, error) {
 		return application.Get().Dialog.SaveFile().AttachToWindow(window).
@@ -101,6 +102,9 @@ func main() {
 			},
 		},
 		OnShutdown: func() {
+			if editors != nil {
+				editors.CloseAll()
+			}
 			if flushWindow != nil {
 				flushWindow()
 			}
@@ -154,6 +158,8 @@ func main() {
 		return dialog.PromptForSingleSelection()
 	})
 	app.RegisterService(application.NewService(newOpener(window)))
+	editors = configureEditorWindows(app, window, sessions)
+	app.RegisterService(application.NewService(editors))
 	window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
 		target := event.Context().DropTargetDetails()
 		if target != nil && strings.HasPrefix(target.ElementID, "sftp-drop-") {
@@ -175,6 +181,9 @@ func main() {
 				app.Dialog.Error().SetTitle("无法重启 Termigo").SetMessage(err.Error()).Show()
 				return
 			}
+		}
+		if editors != nil {
+			editors.CloseAll()
 		}
 		app.Quit()
 	})
