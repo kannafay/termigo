@@ -476,27 +476,41 @@ kbd {
   font-size: 13px;
   line-height: 20px;
 }
-.form input {
+.form input,
+.form textarea {
   width: 100%;
   min-width: 0;
-  height: var(--control-height);
   border: 1px solid var(--input-border);
   background: var(--field-surface);
-  padding: 0 12px;
   border-radius: var(--control-radius);
   color: var(--ink);
   box-shadow: 0 0 0 1px transparent;
   font: 14px/1.5 var(--font);
 }
-.form input:focus {
+.form input {
+  height: var(--control-height);
+  padding: 0 12px;
+}
+.form textarea {
+  padding: 9px 12px;
+  user-select: text;
+}
+.form input::placeholder,
+.form textarea::placeholder {
+  color: var(--placeholder);
+}
+.form input:focus,
+.form textarea:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
 }
-.form input[aria-invalid='true'] {
+.form input[aria-invalid='true'],
+.form textarea[aria-invalid='true'] {
   border-color: var(--error);
 }
-.form input[aria-invalid='true']:focus {
+.form input[aria-invalid='true']:focus,
+.form textarea[aria-invalid='true']:focus {
   box-shadow: 0 0 0 1px var(--error);
 }
 .form .validated {
@@ -583,7 +597,8 @@ kbd {
       opacity 120ms var(--ease);
   }
   .input-group,
-  .form input {
+  .form input,
+  .form textarea {
     transition:
       border-color 110ms var(--focus-ease),
       box-shadow 110ms var(--focus-ease);

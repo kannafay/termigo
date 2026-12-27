@@ -437,9 +437,10 @@ function formatActiveEndpoint(node: ProxyNode): string {
 .pref {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px 16px;
   min-height: 48px;
   padding: 8px 14px;
 }
@@ -593,6 +594,7 @@ function formatActiveEndpoint(node: ProxyNode): string {
 .scope-copy {
   display: grid;
   gap: 2px;
+  flex: 1 1 200px;
   min-width: 0;
 }
 .scope-hint {

@@ -511,8 +511,10 @@ defineExpose({ openImport, openAddSubscription })
             rows="7"
             spellcheck="false"
             data-autofocus
+            :aria-invalid="!!importError"
             :placeholder="t('粘贴 vless://、vmess://、trojan://、ss://、hy2://、Base64 订阅或 Clash YAML')"
             @input="importError = ''"
+            @keydown.ctrl.enter.prevent="submitImport"
           />
         </label>
         <p class="dialog-hint">{{ t('支持一次粘贴多行分享链接、Base64 订阅内容以及 Clash / Mihomo YAML 配置。') }}</p>
@@ -595,9 +597,10 @@ defineExpose({ openImport, openAddSubscription })
 }
 .section-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   padding-inline: 14px 4px;
 }
 .section-head h3 {
@@ -935,11 +938,16 @@ defineExpose({ openImport, openAddSubscription })
   opacity: 0.45;
 }
 .import-textarea {
-  font-family: var(--mono);
-  font-size: 12px;
-  line-height: 1.5;
-  resize: vertical;
-  min-height: 140px;
+  font: 12.5px/1.55 var(--mono);
+  padding: 10px 12px;
+  min-height: 152px;
+  max-height: 280px;
+  resize: none;
+  overflow-wrap: anywhere;
+}
+.import-textarea::placeholder {
+  font-family: var(--font);
+  font-size: 13px;
 }
 .dialog-hint {
   margin: 0;
