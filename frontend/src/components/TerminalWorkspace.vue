@@ -13,10 +13,8 @@ import {
   PanelRight,
   PanelTop,
   Radio,
-  Rows2,
   Search,
   SquareTerminal,
-  SquareX,
   X,
 } from 'lucide-vue-next'
 import type { Host } from '../desktop'
@@ -37,6 +35,7 @@ import { toast } from '../toast'
 import ServerMonitorBar from './ServerMonitorBar.vue'
 import TerminalPane from './TerminalPane.vue'
 import TerminalSftpDrawer from './TerminalSftpDrawer.vue'
+import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
@@ -255,6 +254,11 @@ const broadcastLabel = computed(() =>
 
 const canSplitX = computed(() => props.layout.canSplit('x', props.layout.current))
 const canSplitY = computed(() => props.layout.canSplit('y', props.layout.current))
+const splitMenuItems = computed(() =>
+  splitActions(props.layout, props.layout.current, undefined, close).map((item) =>
+    item.command ? item : { ...item, separatorBefore: true },
+  ),
+)
 
 function focusedPaneRef() {
   return panes.value?.find((pane) => pane?.$props.paneKey === props.layout.current)
@@ -407,38 +411,24 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
           <span class="bar-label">{{ t('监控') }}</span>
         </button>
         <span class="bar-sep" aria-hidden="true" />
-        <AppTooltip :text="t('向右分屏')" side="bottom">
-          <button
-            type="button"
-            class="bar-icon"
-            :disabled="!canSplitX"
-            :aria-label="t('向右分屏')"
-            @click="layout.split('x', layout.current)"
-          >
-            <Columns2 :size="14" aria-hidden="true" />
-          </button>
-        </AppTooltip>
-        <AppTooltip :text="t('向下分屏')" side="bottom">
-          <button
-            type="button"
-            class="bar-icon"
-            :disabled="!canSplitY"
-            :aria-label="t('向下分屏')"
-            @click="layout.split('y', layout.current)"
-          >
-            <Rows2 :size="14" aria-hidden="true" />
-          </button>
-        </AppTooltip>
-        <AppTooltip v-if="hasSplits" :text="t('关闭当前分屏')" side="bottom">
-          <button
-            type="button"
-            class="bar-icon"
-            :aria-label="t('关闭当前分屏')"
-            @click="close(layout.current)"
-          >
-            <SquareX :size="14" aria-hidden="true" />
-          </button>
-        </AppTooltip>
+        <ActionMenu
+          :label="t('分屏')"
+          :tooltip="t('分屏')"
+          tooltip-side="bottom"
+          align="end"
+          :items="splitMenuItems"
+        >
+          <template #trigger>
+            <button
+              type="button"
+              class="bar-icon"
+              :disabled="!canSplitX && !canSplitY && !hasSplits"
+              :aria-label="t('分屏')"
+            >
+              <Columns2 :size="14" aria-hidden="true" />
+            </button>
+          </template>
+        </ActionMenu>
         <AppTooltip :text="t('广播输入')" side="bottom">
           <button
             type="button"
@@ -697,7 +687,8 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
   color: var(--muted);
 }
 .bar-btn:enabled:hover,
-.bar-icon:enabled:hover {
+.bar-icon:enabled:hover,
+.bar-icon[data-state='open'] {
   background: var(--hover);
   color: var(--ink);
 }

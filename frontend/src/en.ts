@@ -480,6 +480,7 @@ export const english = {
   '关闭其他': 'Close others',
   '关闭右边': 'Close to the right',
   '全部关闭': 'Close all',
+  '分屏': 'Split pane',
   '向右分屏': 'Split right',
   '向下分屏': 'Split down',
   '关闭当前分屏': 'Close split',
