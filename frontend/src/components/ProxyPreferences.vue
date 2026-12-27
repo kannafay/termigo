@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { Ban, Check, ClipboardPaste, Globe, Monitor, PlugZap, Radio, RefreshCw } from 'lucide-vue-next'
-import { message, type ProxyNode, type ProxyUpdate } from '../desktop'
+import { Ban, ClipboardPaste, Globe, Monitor, PlugZap, Plus, Radio, RefreshCw } from 'lucide-vue-next'
+import { message, type CustomProxy, type ProxyNode, type ProxyUpdate } from '../desktop'
 import {
+  findCustomProxy,
   findProxyNode,
   formatCoreLabel,
   formatProtocolLabel,
@@ -14,34 +15,34 @@ import {
   loadSystemProxy,
   proxyNodes,
   saveGlobalProxy,
+  selectCustomProxy,
   systemProxy,
+  testCustomProxy,
   testGlobalProxy,
 } from '../proxy'
 import { toast } from '../toast'
-import EndpointFields from './EndpointFields.vue'
+import CustomProxiesPanel from './CustomProxiesPanel.vue'
 import ProxyNodesPanel from './ProxyNodesPanel.vue'
-import AppSelect from './ui/AppSelect.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 import AppTooltip from './ui/AppTooltip.vue'
-import PasswordInput from './ui/PasswordInput.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
-const kind = shallowRef(globalProxy.value.type || '')
-const lastManualProtocol = shallowRef<'http' | 'socks5'>(globalProxy.value.type === 'socks5' ? 'socks5' : 'http')
-const address = shallowRef(globalProxy.value.address ?? '')
-const port = shallowRef(globalProxy.value.port ?? 0)
-const user = shallowRef(globalProxy.value.user ?? '')
-const hasPassword = shallowRef(!!globalProxy.value.hasPassword)
-const password = shallowRef('')
-const clearPassword = shallowRef(false)
-const nodeId = shallowRef(globalProxy.value.nodeId ?? '')
+type ViewMode = '' | 'system' | 'custom' | 'node'
+
+function deriveViewMode(proxyType: string): ViewMode {
+  if (proxyType === 'system') return 'system'
+  if (proxyType === 'http' || proxyType === 'socks5') return 'custom'
+  if (proxyType === 'node') return 'node'
+  return ''
+}
+
+const viewMode = shallowRef<ViewMode>(deriveViewMode(globalProxy.value.type || ''))
 const core = shallowRef(globalProxy.value.core || '')
 const applyApp = shallowRef(globalProxy.value.applyApp)
 const applySsh = shallowRef(globalProxy.value.applySsh)
 const bypassLocal = shallowRef(globalProxy.value.bypassLocal)
-const endpoint = useTemplateRef('endpoint')
+const customPanel = useTemplateRef('customPanel')
 const nodesPanel = useTemplateRef('nodesPanel')
-const userInvalid = shallowRef(false)
 const saving = shallowRef(false)
 const testing = shallowRef(false)
 const refreshingSystem = shallowRef(false)
@@ -53,37 +54,28 @@ const modes = [
   { value: 'node', get label() { return t('代理节点') }, icon: Radio },
 ] as const
 
-const protocolOptions = [
-  { value: 'http', label: 'HTTP' },
-  { value: 'socks5', label: 'SOCKS5' },
-] as const
-
 const coreModes = [
   { value: '', get label() { return t('自动') } },
   { value: 'xray', label: 'Xray' },
   { value: 'mihomo', label: 'mihomo' },
 ] as const
 
-const mode = computed(() => (kind.value === 'http' || kind.value === 'socks5' ? 'custom' : kind.value))
-const manualProtocol = computed(() => (kind.value === 'socks5' ? 'socks5' : 'http'))
-const activeNode = computed(() => findProxyNode(nodeId.value))
-const activeGlobalNodeId = computed(() => (kind.value === 'node' ? nodeId.value : ''))
+const customProxies = computed(() => globalProxy.value.customProxies ?? [])
+const activeGlobalCustomId = computed(() =>
+  globalProxy.value.type === 'http' || globalProxy.value.type === 'socks5'
+    ? (globalProxy.value.customId ?? '')
+    : '',
+)
+const activeCustom = computed(() => findCustomProxy(activeGlobalCustomId.value))
+const activeGlobalNodeId = computed(() =>
+  globalProxy.value.type === 'node' ? (globalProxy.value.nodeId ?? '') : '',
+)
+const activeNode = computed(() => findProxyNode(activeGlobalNodeId.value))
 const systemEndpoint = computed(() => formatSystemProxyEndpoint(systemProxy.value))
 
-function syncFromStore() {
+function syncScopeFromStore() {
   const cfg = globalProxy.value
-  kind.value = cfg.type || ''
-  if (cfg.type === 'http' || cfg.type === 'socks5') {
-    lastManualProtocol.value = cfg.type
-  }
-  address.value = cfg.address ?? ''
-  port.value = cfg.port ?? 0
-  user.value = cfg.user ?? ''
-  hasPassword.value = !!cfg.hasPassword
-  nodeId.value = cfg.nodeId ?? ''
   core.value = cfg.core || ''
-  password.value = ''
-  clearPassword.value = false
   applyApp.value = cfg.applyApp
   applySsh.value = cfg.applySsh
   bypassLocal.value = cfg.bypassLocal
@@ -91,121 +83,110 @@ function syncFromStore() {
 
 onMounted(async () => {
   await Promise.all([loadGlobalProxy(), loadProxyNodes(), loadSystemProxy()])
-  syncFromStore()
+  viewMode.value = deriveViewMode(globalProxy.value.type || '')
+  syncScopeFromStore()
 })
 
-watch(globalProxy, () => {
-  if (!saving.value) syncFromStore()
+watch(globalProxy, (cfg) => {
+  syncScopeFromStore()
+  if (cfg.type) {
+    viewMode.value = deriveViewMode(cfg.type)
+  }
 })
 
-const dirty = computed(() => {
+function buildPayloadFromStore(overrides: Partial<ProxyUpdate> = {}): ProxyUpdate {
   const cfg = globalProxy.value
-  return (
-    kind.value !== (cfg.type || '') ||
-    address.value.trim() !== (cfg.address ?? '') ||
-    port.value !== (cfg.port ?? 0) ||
-    user.value.trim() !== (cfg.user ?? '') ||
-    nodeId.value !== (cfg.nodeId ?? '') ||
-    core.value !== (cfg.core || '') ||
-    password.value !== '' ||
-    clearPassword.value ||
-    applyApp.value !== cfg.applyApp ||
-    applySsh.value !== cfg.applySsh ||
-    bypassLocal.value !== cfg.bypassLocal
-  )
-})
-
-function buildPayload(): ProxyUpdate {
-  const passwordAction = password.value ? 'store' : clearPassword.value ? 'clear' : ''
   return {
-    type: kind.value,
-    address: address.value.trim(),
-    port: port.value || 0,
-    user: user.value.trim(),
-    hasPassword: hasPassword.value,
-    nodeId: nodeId.value,
+    type: cfg.type || '',
+    address: cfg.address ?? '',
+    port: cfg.port ?? 0,
+    user: cfg.user ?? '',
+    hasPassword: !!cfg.hasPassword,
+    customId: cfg.customId ?? '',
+    nodeId: cfg.nodeId ?? '',
     core: core.value,
     applyApp: applyApp.value,
     applySsh: applySsh.value,
     bypassLocal: bypassLocal.value,
-    passwordAction,
-    password: password.value,
+    passwordAction: '',
+    password: '',
+    ...overrides,
   }
 }
 
-function validateFields(): boolean {
-  userInvalid.value = false
-  if (!kind.value || kind.value === 'system') return true
-  if (kind.value === 'node') {
-    if (!nodeId.value || !findProxyNode(nodeId.value)) {
-      toast.error(t('请先选择一个代理节点'))
-      return false
-    }
-    return true
+async function persistUpdate(overrides: Partial<ProxyUpdate>, successToast?: string) {
+  if (saving.value) return
+  saving.value = true
+  try {
+    await saveGlobalProxy(buildPayloadFromStore(overrides))
+    if (successToast) toast.success(successToast)
+  } catch (e) {
+    toast.error(message(e))
+  } finally {
+    saving.value = false
   }
-  if (!endpoint.value?.validate()) return false
-  const trimmedUser = user.value.trim()
-  if (
-    (kind.value === 'http' && trimmedUser.includes(':')) ||
-    new TextEncoder().encode(trimmedUser).length > 255 ||
-    /\p{Cc}/u.test(trimmedUser)
-  ) {
-    userInvalid.value = true
-    return false
-  }
-  return true
 }
 
 function selectMode(next: string) {
-  const previous = kind.value
-  userInvalid.value = false
-  endpoint.value?.reset()
-  if (next === 'custom') {
-    if (previous === 'http' || previous === 'socks5') return
-    const target = lastManualProtocol.value
-    kind.value = target
-    if (!port.value) {
-      port.value = target === 'http' ? 8080 : 1080
+  if (saving.value) return
+  const target: ViewMode =
+    next === 'system' || next === 'custom' || next === 'node' ? next : ''
+  viewMode.value = target
+  const currentType = globalProxy.value.type || ''
+
+  if (target === '') {
+    if (currentType !== '') {
+      void persistUpdate({ type: '' }, t('已关闭全局代理'))
     }
     return
   }
-  kind.value = next
-  if (next === 'system') {
+
+  if (target === 'system') {
     void loadSystemProxy()
-    if (previous !== 'system') {
-      void persist(t('已启用系统代理'))
+    if (currentType !== 'system') {
+      void persistUpdate({ type: 'system' }, t('已启用系统代理'))
     }
     return
   }
-  if (next === 'node') {
-    const chosen = findProxyNode(nodeId.value) ?? proxyNodes.value[0]
-    if (chosen) {
-      nodeId.value = chosen.id
-      void persist(t('已启用全局节点：{0}', chosen.name))
+
+  if (target === 'custom') {
+    if (currentType !== 'http' && currentType !== 'socks5') {
+      const chosen = findCustomProxy(globalProxy.value.customId) ?? customProxies.value[0]
+      if (chosen) {
+        void activateCustomProxy(chosen, true)
+      }
     }
     return
   }
-  if (previous !== '') {
-    void persist(t('已关闭全局代理'))
+
+  if (target === 'node') {
+    if (currentType !== 'node') {
+      const chosen = findProxyNode(globalProxy.value.nodeId) ?? proxyNodes.value[0]
+      if (chosen) {
+        void activateNode(chosen, true)
+      }
+    }
   }
 }
 
-function selectProtocol(next: string) {
-  const target = next === 'socks5' ? 'socks5' : 'http'
-  const previous = kind.value
-  if (previous === target) return
-  kind.value = target
-  lastManualProtocol.value = target
-  userInvalid.value = false
-  if (!port.value || port.value === (previous === 'http' ? 8080 : 1080)) {
-    port.value = target === 'http' ? 8080 : 1080
+async function activateCustomProxy(item: CustomProxy, enabling = false) {
+  if (saving.value) return
+  saving.value = true
+  try {
+    await selectCustomProxy(item.id)
+    toast.success(enabling ? t('已启用自定义代理：{0}', item.name) : t('已切换自定义代理：{0}', item.name))
+  } catch (e) {
+    toast.error(message(e))
+  } finally {
+    saving.value = false
   }
 }
 
-function activateNode(node: ProxyNode) {
-  kind.value = 'node'
-  nodeId.value = node.id
-  void persist(t('已切换全局节点：{0}', node.name))
+async function activateNode(node: ProxyNode, enabling = false) {
+  await persistUpdate(
+    { type: 'node', nodeId: node.id },
+    enabling ? t('已启用全局节点：{0}', node.name) : t('已切换全局节点：{0}', node.name),
+  )
 }
 
 async function selectCore(next: string) {
@@ -213,23 +194,9 @@ async function selectCore(next: string) {
   const prev = core.value
   core.value = next
   const label = next === 'xray' ? 'Xray' : next === 'mihomo' ? 'mihomo' : t('自动')
-  const cfg = globalProxy.value
   saving.value = true
   try {
-    await saveGlobalProxy({
-      type: cfg.type || '',
-      address: cfg.address ?? '',
-      port: cfg.port ?? 0,
-      user: cfg.user ?? '',
-      hasPassword: !!cfg.hasPassword,
-      nodeId: cfg.nodeId ?? '',
-      core: next,
-      applyApp: cfg.applyApp,
-      applySsh: cfg.applySsh,
-      bypassLocal: cfg.bypassLocal,
-      passwordAction: '',
-      password: '',
-    })
+    await saveGlobalProxy(buildPayloadFromStore({ core: next }))
     toast.success(t('已切换代理内核：{0}', label))
   } catch (e) {
     core.value = prev
@@ -256,49 +223,34 @@ async function refreshSystemProxy() {
 }
 
 function onScopeChange() {
-  if (!kind.value || (globalProxy.value.type === kind.value && !dirty.value)) {
-    void persist()
-    return
-  }
-  const cfg = globalProxy.value
-  const endpointUnchanged =
-    kind.value === (cfg.type || '') &&
-    (kind.value === 'system'
-      ? true
-      : kind.value === 'node'
-        ? nodeId.value === (cfg.nodeId ?? '') && !!activeNode.value
-        : address.value.trim() === (cfg.address ?? '') &&
-          port.value === (cfg.port ?? 0) &&
-          user.value.trim() === (cfg.user ?? '') &&
-          password.value === '' &&
-          !clearPassword.value)
-  if (endpointUnchanged) {
-    void persist()
-  }
+  void persistUpdate({})
 }
 
-async function persist(successToast?: string) {
-  if (saving.value) return
-  if (!validateFields()) return
-  saving.value = true
-  try {
-    await saveGlobalProxy(buildPayload())
-    syncFromStore()
-    if (successToast) toast.success(successToast)
-  } catch (e) {
-    toast.error(message(e))
-  } finally {
-    saving.value = false
-  }
-}
-
-async function test() {
+async function testActive() {
   if (testing.value || saving.value) return
-  if (!validateFields()) return
   testing.value = true
   try {
-    const ms = await testGlobalProxy(buildPayload())
-    toast.success(t('代理连接正常 · {0} ms', ms))
+    if (viewMode.value === 'custom' && activeCustom.value) {
+      const item = activeCustom.value
+      const ms = await testCustomProxy({
+        id: item.id,
+        type: item.type,
+        address: item.address,
+        port: item.port,
+        user: item.user ?? '',
+      })
+      toast.success(t('代理连接正常 · {0} ms', ms))
+      return
+    }
+    if (viewMode.value === 'system') {
+      const ms = await testGlobalProxy(buildPayloadFromStore({ type: 'system' }))
+      toast.success(t('代理连接正常 · {0} ms', ms))
+      return
+    }
+    if (viewMode.value === 'node' && activeNode.value) {
+      const ms = await testGlobalProxy(buildPayloadFromStore({ type: 'node', nodeId: activeNode.value.id }))
+      toast.success(t('代理连接正常 · {0} ms', ms))
+    }
   } catch (e) {
     toast.error(message(e))
   } finally {
@@ -306,9 +258,9 @@ async function test() {
   }
 }
 
-function formatActiveEndpoint(node: ProxyNode): string {
-  const host = node.server.includes(':') ? `[${node.server}]` : node.server
-  return node.port > 0 ? `${host}:${node.port}` : host
+function formatHostPort(host: string, portNum: number): string {
+  const formatted = host.includes(':') ? `[${host}]` : host
+  return portNum > 0 ? `${formatted}:${portNum}` : formatted
 }
 </script>
 
@@ -320,7 +272,7 @@ function formatActiveEndpoint(node: ProxyNode): string {
         <div class="pref">
           <span class="pref-label">{{ t('代理类型') }}</span>
           <SegmentedControl
-            :model-value="mode"
+            :model-value="viewMode"
             class="mode-control"
             :label="t('代理类型')"
             :items="modes"
@@ -328,7 +280,8 @@ function formatActiveEndpoint(node: ProxyNode): string {
             @update:model-value="selectMode"
           />
         </div>
-        <div v-if="kind === 'system'" class="active-node-row">
+
+        <div v-if="viewMode === 'system'" class="active-node-row">
           <template v-if="systemEndpoint">
             <div class="active-node-info">
               <span class="active-dot" aria-hidden="true" />
@@ -358,7 +311,7 @@ function formatActiveEndpoint(node: ProxyNode): string {
                   <RefreshCw :size="14" :class="{ spin: refreshingSystem }" aria-hidden="true" />
                 </button>
               </AppTooltip>
-              <button type="button" class="button compact-btn" :disabled="testing || saving" @click="test">
+              <button type="button" class="button compact-btn" :disabled="testing || saving" @click="testActive">
                 <PlugZap :size="14" aria-hidden="true" />
                 {{ testing ? t('测试中…') : t('测试代理') }}
               </button>
@@ -383,7 +336,38 @@ function formatActiveEndpoint(node: ProxyNode): string {
             </button>
           </template>
         </div>
-        <div v-else-if="kind === 'node'" class="active-node-row">
+
+        <div v-else-if="viewMode === 'custom'" class="active-node-row">
+          <template v-if="activeCustom">
+            <div class="active-node-info">
+              <span class="active-dot" aria-hidden="true" />
+              <div class="active-node-copy">
+                <div class="active-node-title">
+                  <span class="active-node-name truncate">{{ activeCustom.name }}</span>
+                  <span class="proto-tag">{{ activeCustom.type.toUpperCase() }}</span>
+                </div>
+                <span class="active-node-meta truncate">
+                  {{ formatHostPort(activeCustom.address, activeCustom.port) }}
+                  <template v-if="activeCustom.user"> · {{ activeCustom.user }}</template>
+                </span>
+              </div>
+            </div>
+            <button type="button" class="button compact-btn" :disabled="testing || saving" @click="testActive">
+              <PlugZap :size="14" aria-hidden="true" />
+              {{ testing ? t('测试中…') : t('测试代理') }}
+            </button>
+          </template>
+          <template v-else-if="!customProxies.length">
+            <p class="empty-node-hint">{{ t('尚未添加自定义代理，请先添加 HTTP 或 SOCKS5 代理。') }}</p>
+            <button type="button" class="button compact-btn" @click="customPanel?.openCreate()">
+              <Plus :size="14" aria-hidden="true" />
+              {{ t('添加代理') }}
+            </button>
+          </template>
+          <p v-else class="empty-node-hint">{{ t('请在下方自定义代理列表中点击一项启用。') }}</p>
+        </div>
+
+        <div v-else-if="viewMode === 'node'" class="active-node-row">
           <template v-if="activeNode">
             <div class="active-node-info">
               <span class="active-dot" aria-hidden="true" />
@@ -395,10 +379,10 @@ function formatActiveEndpoint(node: ProxyNode): string {
                     {{ formatCoreLabel(activeNode.activeCore) }}
                   </span>
                 </div>
-                <span class="active-node-meta truncate">{{ formatActiveEndpoint(activeNode) }}</span>
+                <span class="active-node-meta truncate">{{ formatHostPort(activeNode.server, activeNode.port) }}</span>
               </div>
             </div>
-            <button type="button" class="button compact-btn" :disabled="testing || saving" @click="test">
+            <button type="button" class="button compact-btn" :disabled="testing || saving" @click="testActive">
               <PlugZap :size="14" aria-hidden="true" />
               {{ testing ? t('测试中…') : t('测试节点') }}
             </button>
@@ -412,78 +396,19 @@ function formatActiveEndpoint(node: ProxyNode): string {
           </template>
           <p v-else class="empty-node-hint">{{ t('请在下方节点列表中点击一个节点启用。') }}</p>
         </div>
-        <form
-          v-else-if="kind"
-          class="proxy-fields form"
-          novalidate
-          autocomplete="off"
-          @submit.prevent="persist(t('代理设置已保存'))"
-        >
-          <div class="endpoint-row">
-            <AppSelect
-              :model-value="manualProtocol"
-              :label="t('协议')"
-              :items="protocolOptions"
-              @update:model-value="selectProtocol"
-            />
-            <EndpointFields ref="endpoint" :label="t('代理地址')" v-model:address="address" v-model:port="port" />
-          </div>
-          <div class="auth-grid">
-            <label>
-              {{ t('代理用户名') }}
-              <input
-                v-model.trim="user"
-                maxlength="255"
-                spellcheck="false"
-                :placeholder="t('无需认证时留空')"
-                :aria-invalid="userInvalid"
-                @input="userInvalid = false"
-              />
-              <span v-if="userInvalid" class="warning" role="alert">{{ t('请输入有效的代理用户名') }}</span>
-            </label>
-            <div class="field">
-              <div class="pass-head">
-                <span class="pass-label">{{ t('代理密码') }}</span>
-                <button
-                  v-if="hasPassword && !clearPassword && !password && user.trim()"
-                  type="button"
-                  class="clear-pass"
-                  @click="clearPassword = true"
-                >
-                  {{ t('清除已保存') }}
-                </button>
-              </div>
-              <PasswordInput
-                v-model="password"
-                autocomplete="new-password"
-                :disabled="!user.trim()"
-                :placeholder="
-                  !user.trim()
-                    ? t('填写用户名后可用')
-                    : hasPassword && !clearPassword
-                      ? t('已保存，留空保持不变')
-                      : t('无需认证时留空')
-                "
-                @update:model-value="clearPassword = false"
-              />
-            </div>
-          </div>
-          <div class="proxy-actions">
-            <button type="button" class="button compact-btn" :disabled="testing || saving" @click="test">
-              <PlugZap :size="14" aria-hidden="true" />
-              {{ testing ? t('测试中…') : t('测试代理') }}
-            </button>
-            <button type="submit" class="button primary compact-btn" :disabled="saving || !dirty">
-              <Check :size="14" aria-hidden="true" />
-              {{ saving ? t('保存中…') : t('保存设置') }}
-            </button>
-          </div>
-        </form>
       </div>
     </section>
 
-    <template v-if="kind === 'node'">
-      <ProxyNodesPanel ref="nodesPanel" :active-node-id="activeGlobalNodeId" :busy="saving" @select="activateNode" />
+    <CustomProxiesPanel
+      v-if="viewMode === 'custom'"
+      ref="customPanel"
+      :active-custom-id="activeGlobalCustomId"
+      :busy="saving"
+      @select="(item) => activateCustomProxy(item)"
+    />
+
+    <template v-else-if="viewMode === 'node'">
+      <ProxyNodesPanel ref="nodesPanel" :active-node-id="activeGlobalNodeId" :busy="saving" @select="(node) => activateNode(node)" />
 
       <section class="pref-section">
         <h3>{{ t('代理引擎') }}</h3>
@@ -568,7 +493,6 @@ function formatActiveEndpoint(node: ProxyNode): string {
   padding: 8px 14px;
 }
 .pref + .pref::before,
-.pref + .proxy-fields::before,
 .pref + .active-node-row::before {
   content: '';
   position: absolute;
@@ -705,51 +629,6 @@ function formatActiveEndpoint(node: ProxyNode): string {
   font-size: 12.5px;
   line-height: 1.45;
 }
-.proxy-fields {
-  position: relative;
-  padding: 14px;
-}
-.endpoint-row {
-  display: grid;
-  grid-template-columns: 118px minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-}
-.auth-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.pass-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 20px;
-}
-.pass-label {
-  color: var(--label);
-  font-size: 13px;
-  line-height: 20px;
-}
-.clear-pass {
-  font-size: 12px;
-  color: var(--muted);
-  border-radius: 5px;
-  padding: 0 5px;
-  height: 20px;
-}
-.clear-pass:hover {
-  color: var(--error);
-  background: var(--danger-soft);
-}
-.proxy-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding-top: 2px;
-}
 .compact-btn {
   height: 32px;
   padding-inline: 12px;
@@ -771,11 +650,5 @@ function formatActiveEndpoint(node: ProxyNode): string {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
-}
-@media (max-width: 560px) {
-  .endpoint-row,
-  .auth-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

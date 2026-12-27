@@ -1,6 +1,8 @@
 import { shallowRef } from 'vue'
 import {
   Config,
+  type CustomProxy,
+  type CustomProxyUpdate,
   type ProxyConfig,
   type ProxyCoresSnapshot,
   type ProxyNode,
@@ -68,6 +70,11 @@ export function findProxyNode(id?: string): ProxyNode | undefined {
   return proxyNodes.value.find((item) => item.id === id)
 }
 
+export function findCustomProxy(id?: string): CustomProxy | undefined {
+  if (!id) return undefined
+  return (globalProxy.value.customProxies ?? []).find((item) => item.id === id)
+}
+
 export async function loadGlobalProxy(): Promise<ProxyConfig> {
   try {
     const cfg = await Config.GetProxy()
@@ -124,6 +131,28 @@ export async function testGlobalProxy(update: ProxyUpdate): Promise<number> {
     mergeTestResults([{ id: update.nodeId, latencyMs: ms, testedAt: new Date().toISOString() }])
   }
   return ms
+}
+
+export async function saveCustomProxy(update: CustomProxyUpdate): Promise<ProxyConfig> {
+  const next = await Config.SaveCustomProxy(update)
+  globalProxy.value = next
+  return next
+}
+
+export async function selectCustomProxy(id: string): Promise<ProxyConfig> {
+  const next = await Config.SelectCustomProxy(id)
+  globalProxy.value = next
+  return next
+}
+
+export async function deleteCustomProxy(id: string): Promise<ProxyConfig> {
+  const next = await Config.DeleteCustomProxy(id)
+  globalProxy.value = next
+  return next
+}
+
+export async function testCustomProxy(update: CustomProxyUpdate): Promise<number> {
+  return await Config.TestCustomProxy(update)
 }
 
 export async function importProxyNodes(raw: string): Promise<ProxyNodeImportResult> {

@@ -2,6 +2,8 @@ export { Service as Crashes, type Entry as CrashEntry } from '../bindings/github
 export { Service as Updates } from '../bindings/github.com/kannafay/termigo/internal/update'
 export {
   Service as Config,
+  type CustomProxy,
+  type CustomProxyUpdate,
   type Profile,
   type ProxyConfig,
   type ProxyCoreRelease,

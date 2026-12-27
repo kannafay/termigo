@@ -33,21 +33,48 @@ const (
 	ProxyCoreMihomo = "mihomo"
 )
 
+// CustomProxy is the public view of one saved custom HTTP/SOCKS5 proxy profile.
+// Plaintext proxy passwords never cross the Wails RPC boundary.
+type CustomProxy struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Type        string `json:"type"` // "http" | "socks5"
+	Address     string `json:"address"`
+	Port        int    `json:"port"`
+	User        string `json:"user,omitempty"`
+	HasPassword bool   `json:"hasPassword,omitempty"`
+}
+
+// CustomProxyUpdate carries create/edit/test fields for one custom HTTP/SOCKS5 proxy profile.
+type CustomProxyUpdate struct {
+	ID             string `json:"id,omitempty"` // "" = create new
+	Name           string `json:"name,omitempty"`
+	Type           string `json:"type"` // "http" | "socks5"
+	Address        string `json:"address"`
+	Port           int    `json:"port"`
+	User           string `json:"user,omitempty"`
+	PasswordAction string `json:"passwordAction,omitempty"` // "", "store", "clear"
+	Password       string `json:"password,omitempty"`
+	Activate       bool   `json:"activate,omitempty"`
+}
+
 // ProxyConfig is the public view of Termigo's global proxy settings.
 // Plaintext proxy passwords never cross the Wails RPC boundary.
 type ProxyConfig struct {
-	Type          string `json:"type"`
-	Address       string `json:"address,omitempty"`
-	Port          int    `json:"port,omitempty"`
-	User          string `json:"user,omitempty"`
-	HasPassword   bool   `json:"hasPassword,omitempty"`
-	NodeID        string `json:"nodeId,omitempty"`
-	Core          string `json:"core,omitempty"`          // "", "xray", "mihomo"
-	XrayVersion   string `json:"xrayVersion,omitempty"`   // "" = builtin, or installed tag
-	MihomoVersion string `json:"mihomoVersion,omitempty"` // "" = builtin, or installed tag
-	ApplyApp      bool   `json:"applyApp"`
-	ApplySSH      bool   `json:"applySsh"`
-	BypassLocal   bool   `json:"bypassLocal"`
+	Type          string        `json:"type"`
+	Address       string        `json:"address,omitempty"`
+	Port          int           `json:"port,omitempty"`
+	User          string        `json:"user,omitempty"`
+	HasPassword   bool          `json:"hasPassword,omitempty"`
+	CustomID      string        `json:"customId,omitempty"`
+	CustomProxies []CustomProxy `json:"customProxies,omitempty"`
+	NodeID        string        `json:"nodeId,omitempty"`
+	Core          string        `json:"core,omitempty"`          // "", "xray", "mihomo"
+	XrayVersion   string        `json:"xrayVersion,omitempty"`   // "" = builtin, or installed tag
+	MihomoVersion string        `json:"mihomoVersion,omitempty"` // "" = builtin, or installed tag
+	ApplyApp      bool          `json:"applyApp"`
+	ApplySSH      bool          `json:"applySsh"`
+	BypassLocal   bool          `json:"bypassLocal"`
 }
 
 // ProxyUpdate carries user changes from Settings -> Proxy.
@@ -67,20 +94,44 @@ type ResolvedProxy struct {
 	NodeID   string
 }
 
-type storedProxy struct {
-	Version        int    `json:"version"`
+type storedCustomProxy struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
 	Type           string `json:"type"`
-	Address        string `json:"address,omitempty"`
-	Port           int    `json:"port,omitempty"`
+	Address        string `json:"address"`
+	Port           int    `json:"port"`
 	User           string `json:"user,omitempty"`
 	SealedPassword []byte `json:"sealedPassword,omitempty"`
-	NodeID         string `json:"nodeId,omitempty"`
-	Core           string `json:"core,omitempty"`
-	XrayVersion    string `json:"xrayVersion,omitempty"`
-	MihomoVersion  string `json:"mihomoVersion,omitempty"`
-	ApplyApp       bool   `json:"applyApp"`
-	ApplySSH       bool   `json:"applySsh"`
-	BypassLocal    bool   `json:"bypassLocal"`
+}
+
+func (c storedCustomProxy) public() CustomProxy {
+	return CustomProxy{
+		ID:          c.ID,
+		Name:        c.Name,
+		Type:        c.Type,
+		Address:     c.Address,
+		Port:        c.Port,
+		User:        c.User,
+		HasPassword: len(c.SealedPassword) > 0,
+	}
+}
+
+type storedProxy struct {
+	Version        int                 `json:"version"`
+	Type           string              `json:"type"`
+	Address        string              `json:"address,omitempty"`
+	Port           int                 `json:"port,omitempty"`
+	User           string              `json:"user,omitempty"`
+	SealedPassword []byte              `json:"sealedPassword,omitempty"`
+	CustomID       string              `json:"customId,omitempty"`
+	CustomProxies  []storedCustomProxy `json:"customProxies,omitempty"`
+	NodeID         string              `json:"nodeId,omitempty"`
+	Core           string              `json:"core,omitempty"`
+	XrayVersion    string              `json:"xrayVersion,omitempty"`
+	MihomoVersion  string              `json:"mihomoVersion,omitempty"`
+	ApplyApp       bool                `json:"applyApp"`
+	ApplySSH       bool                `json:"applySsh"`
+	BypassLocal    bool                `json:"bypassLocal"`
 }
 
 func defaultStoredProxy() storedProxy {
@@ -93,12 +144,18 @@ func defaultStoredProxy() storedProxy {
 }
 
 func (p storedProxy) public() ProxyConfig {
+	customs := make([]CustomProxy, 0, len(p.CustomProxies))
+	for _, cp := range p.CustomProxies {
+		customs = append(customs, cp.public())
+	}
 	return ProxyConfig{
 		Type:          p.Type,
 		Address:       p.Address,
 		Port:          p.Port,
 		User:          p.User,
 		HasPassword:   len(p.SealedPassword) > 0,
+		CustomID:      p.CustomID,
+		CustomProxies: customs,
 		NodeID:        p.NodeID,
 		Core:          p.Core,
 		XrayVersion:   p.XrayVersion,
@@ -187,9 +244,28 @@ func (s *Service) loadProxyLocked() (storedProxy, error) {
 	if item.MihomoVersion != "" && !validCoreVersion(item.MihomoVersion) {
 		item.MihomoVersion = ""
 	}
+	item = normalizeStoredCustomProxies(item)
 	s.proxy = item
 	s.proxyLoaded = true
 	return s.proxy, nil
+}
+
+func (s *Service) persistProxyLocked(next storedProxy) error {
+	data, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return errors.New("保存代理配置失败")
+	}
+	data = append(data, '\n')
+	if err := storage.Replace(s.proxyPath(), "proxy-*.tmp", func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	}); err != nil {
+		return errors.New("保存代理配置失败")
+	}
+	s.proxy = next
+	s.proxyLoaded = true
+	s.proxyGen++
+	return nil
 }
 
 // GetProxy returns the current public global proxy settings.
@@ -326,13 +402,23 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 		}
 	}
 
-	return storedProxy{
+	customs := cloneStoredCustomProxies(existing.CustomProxies)
+	customID := existing.CustomID
+	if requested := strings.TrimSpace(update.CustomID); requested != "" {
+		if idx := findStoredCustomProxyIndex(customs, requested); idx >= 0 {
+			customID = requested
+		}
+	}
+
+	next := storedProxy{
 		Version:        1,
 		Type:           kind,
 		Address:        addr,
 		Port:           port,
 		User:           user,
 		SealedPassword: sealed,
+		CustomID:       customID,
+		CustomProxies:  customs,
 		NodeID:         nodeID,
 		Core:           corePref,
 		XrayVersion:    xrayVer,
@@ -340,7 +426,11 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 		ApplyApp:       update.ApplyApp,
 		ApplySSH:       update.ApplySSH,
 		BypassLocal:    update.BypassLocal,
-	}, nil
+	}
+	if kind == ProxyHTTP || kind == ProxySOCKS5 {
+		next = syncCustomProxyFromActive(next)
+	}
+	return next, nil
 }
 
 // SaveProxy validates, persists, and immediately activates global proxy settings.
@@ -366,20 +456,9 @@ func (s *Service) SaveProxy(update ProxyUpdate) (ProxyConfig, error) {
 	if err != nil {
 		return existing.public(), err
 	}
-	data, err := json.MarshalIndent(next, "", "  ")
-	if err != nil {
+	if err := s.persistProxyLocked(next); err != nil {
 		return existing.public(), err
 	}
-	data = append(data, '\n')
-	if err := storage.Replace(s.proxyPath(), "proxy-*.tmp", func(w io.Writer) error {
-		_, err := w.Write(data)
-		return err
-	}); err != nil {
-		return existing.public(), errors.New("保存代理配置失败")
-	}
-	s.proxy = next
-	s.proxyLoaded = true
-	s.proxyGen++
 	return next.public(), nil
 }
 
