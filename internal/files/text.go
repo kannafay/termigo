@@ -126,6 +126,9 @@ func (d remoteFolder) readText(ctx context.Context, name string) (textSource, er
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
+		if d.activity != nil {
+			d.activity()
+		}
 		return file.Read(p)
 	})
 	if info.Size() > maxTextSize {

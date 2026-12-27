@@ -202,17 +202,39 @@ func FileAuthentication(h Host, passphrase string) ssh.AuthMethod {
 // Authentication stays off the Wails service's exported method set. The SSH
 // callbacks read credentials only after host verification and recheck the lock.
 func Authentication(s *Service, h Host) ssh.AuthMethod {
+	return AuthMethods(s, h)[0]
+}
+
+// AuthMethods returns the ordered SSH auth methods for a vaulted host,
+// including single-prompt keyboard-interactive fallback for PAM-only servers.
+func AuthMethods(s *Service, h Host) []ssh.AuthMethod {
 	if h.Auth == AuthPassword {
-		return ssh.PasswordCallback(func() (string, error) {
+		secret := func() (string, error) {
 			data, err := s.credential(h)
 			if err != nil {
 				return "", err
 			}
 			defer clear(data)
 			return string(data), nil
-		})
+		}
+		return []ssh.AuthMethod{
+			ssh.PasswordCallback(secret),
+			ssh.KeyboardInteractive(func(user, instruction string, questions []string, echos []bool) ([]string, error) {
+				if len(questions) == 0 {
+					return nil, nil
+				}
+				if len(questions) != 1 || echos[0] {
+					return nil, errors.New("服务器要求交互式多步验证")
+				}
+				pw, err := secret()
+				if err != nil {
+					return nil, err
+				}
+				return []string{pw}, nil
+			}),
+		}
 	}
-	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+	return []ssh.AuthMethod{ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
 		data, err := s.credential(h)
 		if err != nil {
 			return nil, err
@@ -223,7 +245,7 @@ func Authentication(s *Service, h Host) ssh.AuthMethod {
 			return nil, ErrInvalidCredential
 		}
 		return []ssh.Signer{signer}, nil
-	})
+	})}
 }
 
 var ErrInvalidCredential = errors.New("凭据无法验证，请检查主机信息或重新保存凭据")

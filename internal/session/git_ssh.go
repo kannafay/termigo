@@ -115,6 +115,7 @@ func (s *gitService) withGitTimeout(
 				activity()
 				command, cancel := context.WithTimeout(ctx, timeout)
 				defer cancel()
+				defer keepActivityAlive(command, activity)()
 				return f.runGit(command, script, input)
 			}})
 		},

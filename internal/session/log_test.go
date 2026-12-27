@@ -106,3 +106,23 @@ func TestSessionStartStopAndExportLog(t *testing.T) {
 		t.Fatalf("exported content = %q", string(rawExport))
 	}
 }
+
+func TestAttachLoggerRejectsExitedTerminal(t *testing.T) {
+	t.Parallel()
+	closed := make(chan struct{})
+	close(closed)
+	term := &terminal{cancel: make(chan struct{}), done: closed, exited: true}
+	logPath := filepath.Join(t.TempDir(), "exited.log")
+	logger, err := newSessionLogger(logPath, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = logger.close() }()
+
+	if term.attachLogger(logger) {
+		t.Fatal("expected attachLogger to reject exited terminal")
+	}
+	if term.logger != nil {
+		t.Fatal("exited terminal retained attached logger")
+	}
+}

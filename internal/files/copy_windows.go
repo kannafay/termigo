@@ -11,6 +11,11 @@ import (
 	"path/filepath"
 )
 
+var (
+	errSourceChanged     = errors.New("源文件已变化，请刷新后重试")
+	errSourceSizeChanged = errors.New("源文件大小已变化，请刷新后重试")
+)
+
 func (t *transfer) source(local, remote string) (fs.FileInfo, error) {
 	t.activity()
 	var info fs.FileInfo
@@ -39,7 +44,7 @@ func (t *transfer) copy(ctx context.Context, local, remote string, node sourceTr
 		return err
 	}
 	if info.IsDir() != node.directory || (!node.directory && info.Size() != node.size) {
-		return errors.New("源文件已变化，请刷新后重试")
+		return errSourceChanged
 	}
 	if !node.directory {
 		if err := t.copyFile(ctx, local, remote, node.size); err != nil {
@@ -125,13 +130,15 @@ func (t *transfer) copyFile(ctx context.Context, local, remote string, size int6
 		return errors.Join(err, closeErr)
 	}
 	if n != size {
-		return errors.New("源文件大小已变化，请刷新后重试")
+		return errSourceSizeChanged
 	}
 	return nil
 }
 
 // copyResumableFile checks for a matching partial staging file and resumes
-// copying from its written offset when valid.
+// copying from its written offset when valid. Resumable uploads write
+// sequentially so an abrupt disconnect never leaves sparse holes before the
+// remote file's reported size.
 func (t *transfer) copyResumableFile(ctx context.Context, local, remote string, size int64) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -141,7 +148,7 @@ func (t *transfer) copyResumableFile(ctx context.Context, local, remote string, 
 		return 0, err
 	}
 	if info.IsDir() || info.Size() != size {
-		return 0, errors.New("源文件已变化，请刷新后重试")
+		return 0, errSourceChanged
 	}
 
 	var offset int64
@@ -163,23 +170,36 @@ func (t *transfer) copyResumableFile(ctx context.Context, local, remote string, 
 		}
 	}
 
-	if offset == 0 {
+	// Resumable downloads at offset 0 can use copyFile because sftp.File.WriteTo
+	// writes sequentially to the local file. Resumable uploads must NOT use
+	// ReadFromWithConcurrency, whose out-of-order writes can create sparse holes
+	// on disconnect and corrupt subsequent resumes.
+	if offset == 0 && !t.upload {
 		if err := t.copyFile(ctx, local, remote, size); err != nil {
 			return 0, fmt.Errorf("传输「%s」失败，%w", path.Base(remote), err)
 		}
 		return 0, nil
 	}
 
-	t.meter.bytes.Store(offset)
-	if t.upload {
-		t.created = append(t.created, stagedEntry{remote, false})
-	} else {
-		t.created = append(t.created, stagedEntry{local, false})
-	}
-	if offset == size {
-		return offset, nil
+	if offset > 0 {
+		t.meter.bytes.Store(offset)
+		if t.upload {
+			t.created = append(t.created, stagedEntry{remote, false})
+		} else {
+			t.created = append(t.created, stagedEntry{local, false})
+		}
+		if offset == size {
+			if t.upload && t.replace != nil {
+				if err := restrictReplacement(t.remote, remote); err != nil {
+					return offset, err
+				}
+			}
+			return offset, nil
+		}
 	}
 
+	const bufSize = 256 << 10
+	buf := make([]byte, bufSize)
 	var written int64
 	var copyErr, closeErr error
 	if t.upload {
@@ -188,18 +208,35 @@ func (t *transfer) copyResumableFile(ctx context.Context, local, remote string, 
 			return offset, e
 		}
 		defer func() { _ = src.Close() }()
-		if _, e := src.Seek(offset, io.SeekStart); e != nil {
-			return offset, e
+		if offset > 0 {
+			if _, e := src.Seek(offset, io.SeekStart); e != nil {
+				return offset, e
+			}
 		}
-		dst, e := t.remote.OpenFile(remote, os.O_WRONLY)
+		flags := os.O_WRONLY
+		if offset == 0 {
+			flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
+		}
+		dst, e := t.remote.OpenFile(remote, flags)
 		if e != nil {
 			return offset, e
 		}
-		if _, e := dst.Seek(offset, io.SeekStart); e != nil {
-			_ = dst.Close()
-			return offset, e
+		if offset == 0 {
+			t.created = append(t.created, stagedEntry{remote, false})
 		}
-		written, copyErr = io.Copy(dst, readerFunc(func(p []byte) (int, error) {
+		if t.replace != nil {
+			if err := restrictReplacement(t.remote, remote); err != nil {
+				_ = dst.Close()
+				return offset, err
+			}
+		}
+		if offset > 0 {
+			if _, e := dst.Seek(offset, io.SeekStart); e != nil {
+				_ = dst.Close()
+				return offset, e
+			}
+		}
+		written, copyErr = io.CopyBuffer(dst, readerFunc(func(p []byte) (int, error) {
 			if err := ctx.Err(); err != nil {
 				return 0, err
 			}
@@ -207,7 +244,7 @@ func (t *transfer) copyResumableFile(ctx context.Context, local, remote string, 
 			count, e := src.Read(p)
 			t.meter.bytes.Add(int64(count))
 			return count, e
-		}))
+		}), buf)
 		closeErr = dst.Close()
 	} else {
 		src, e := t.remote.Open(remote)
@@ -226,7 +263,7 @@ func (t *transfer) copyResumableFile(ctx context.Context, local, remote string, 
 			_ = dst.Close()
 			return offset, e
 		}
-		written, copyErr = io.Copy(writerFunc(func(p []byte) (int, error) {
+		written, copyErr = io.CopyBuffer(writerFunc(func(p []byte) (int, error) {
 			if err := ctx.Err(); err != nil {
 				return 0, err
 			}
@@ -234,14 +271,14 @@ func (t *transfer) copyResumableFile(ctx context.Context, local, remote string, 
 			count, e := dst.Write(p)
 			t.meter.bytes.Add(int64(count))
 			return count, e
-		}), src)
+		}), src, buf)
 		closeErr = dst.Close()
 	}
 	if copyErr != nil || closeErr != nil {
 		return offset, errors.Join(copyErr, closeErr)
 	}
 	if offset+written != size {
-		return offset, errors.New("源文件大小已变化，请刷新后重试")
+		return offset, errSourceSizeChanged
 	}
 	return offset, nil
 }

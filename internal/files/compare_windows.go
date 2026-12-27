@@ -33,7 +33,7 @@ func Compare(
 	activity func(),
 ) (FileDiff, error) {
 	if !validName(localName) || !validName(remoteName) ||
-		!filepath.IsAbs(localDir) || len(filepath.VolumeName(localDir)) != 2 ||
+		!isValidLocalDir(localDir) ||
 		!path.IsAbs(remoteDir) || strings.ContainsRune(remoteDir, 0) {
 		return FileDiff{}, errors.New("无效的文件路径或文件名")
 	}
@@ -66,30 +66,36 @@ func Compare(
 		return FileDiff{}, err
 	}
 
-	remoteDoc, err := ReadText(ctx, client, remoteDir, remoteName, activity)
+	remoteSrc, err := (remoteFolder{client, remoteDir, activity}).readText(ctx, remoteName)
 	if err != nil {
 		return FileDiff{}, err
 	}
 
-	localText := strings.TrimPrefix(string(localRaw), bom)
-	localText = strings.ReplaceAll(strings.ReplaceAll(localText, "\r\n", "\n"), "\r", "\n")
-	remoteText := remoteDoc.Text
+	localText := normalizeDiffText(localRaw)
+	remoteText := normalizeDiffText(remoteSrc.data)
 
 	result := FileDiff{
 		LocalPath:  filepath.Join(filepath.Clean(localDir), localName),
 		RemotePath: path.Join(path.Clean(remoteDir), remoteName),
 		LocalSize:  localInfo.Size(),
-		RemoteSize: int64(len(remoteText)),
+		RemoteSize: int64(len(remoteSrc.data)),
 	}
 	if localText == remoteText {
 		result.Identical = true
 		return result, nil
 	}
-	patch, added, removed := unifiedDiff(splitDiffLines(localText), splitDiffLines(remoteText), 3)
+	aNoNL := len(localText) > 0 && !strings.HasSuffix(localText, "\n")
+	bNoNL := len(remoteText) > 0 && !strings.HasSuffix(remoteText, "\n")
+	patch, added, removed := unifiedDiffWithNewline(splitDiffLines(localText), splitDiffLines(remoteText), aNoNL, bNoNL, 3)
 	result.Patch = patch
 	result.Added = added
 	result.Removed = removed
 	return result, nil
+}
+
+func normalizeDiffText(raw []byte) string {
+	text := strings.TrimPrefix(string(raw), bom)
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 }
 
 func splitDiffLines(text string) []string {
@@ -108,7 +114,18 @@ type diffOp struct {
 // unifiedDiff computes a compact Myers/LCS line diff (falling back to whole-hunk
 // diff when files exceed 4000 lines to keep memory and latency bounded).
 func unifiedDiff(a, b []string, context int) (string, int, int) {
+	return unifiedDiffWithNewline(a, b, false, false, context)
+}
+
+func unifiedDiffWithNewline(a, b []string, aNoNL, bNoNL bool, context int) (string, int, int) {
 	ops := diffLines(a, b)
+	// When the final line text is identical but only one file has a trailing newline,
+	// turn the last context op into a -/+ pair so the diff hunk is never empty.
+	if aNoNL != bNoNL && len(ops) > 0 && ops[len(ops)-1].kind == ' ' {
+		last := ops[len(ops)-1].line
+		ops[len(ops)-1] = diffOp{'-', last}
+		ops = append(ops, diffOp{'+', last})
+	}
 	added, removed := 0, 0
 	for _, op := range ops {
 		switch op.kind {
@@ -125,12 +142,15 @@ func unifiedDiff(a, b []string, context int) (string, int, int) {
 	}
 	seq := make([]indexedOp, len(ops))
 	oi, ni := 1, 1
+	lastOldIdx, lastNewIdx := -1, -1
 	for i, op := range ops {
 		seq[i] = indexedOp{op: op, oldL: oi, newL: ni}
 		if op.kind != '+' {
+			lastOldIdx = i
 			oi++
 		}
 		if op.kind != '-' {
+			lastNewIdx = i
 			ni++
 		}
 	}
@@ -176,6 +196,11 @@ func unifiedDiff(a, b []string, context int) (string, int, int) {
 			out.WriteByte(seq[j].op.kind)
 			out.WriteString(seq[j].op.line)
 			out.WriteByte('\n')
+			if aNoNL && j == lastOldIdx && seq[j].op.kind != '+' {
+				out.WriteString("\\ No newline at end of file\n")
+			} else if bNoNL && j == lastNewIdx && seq[j].op.kind != '-' {
+				out.WriteString("\\ No newline at end of file\n")
+			}
 		}
 		i = end
 	}

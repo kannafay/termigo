@@ -58,7 +58,7 @@ type stagedEntry struct {
 // Transfer stages one selection, including its entire directory tree, beside
 // the destination. Only a complete selection is renamed into place.
 func Transfer(ctx context.Context, client *sftp.Client, req TransferRequest, meter *Meter, activity func()) (TransferResult, error) {
-	if !validName(req.Name) || !filepath.IsAbs(req.Local) || len(filepath.VolumeName(req.Local)) != 2 ||
+	if !validName(req.Name) || !isValidLocalDir(req.Local) ||
 		!path.IsAbs(req.Remote) || strings.ContainsRune(req.Remote, 0) {
 		return TransferResult{}, errors.New("无效的传输目录或文件名")
 	}
@@ -124,14 +124,15 @@ func Transfer(ctx context.Context, client *sftp.Client, req TransferRequest, met
 	if err == nil {
 		err = ctx.Err()
 	}
+	copied := err == nil
 	if err == nil {
 		err = t.publish(ctx, req.Remote, tmp, result.Name, tree.size)
 	}
 	if err != nil {
-		// Keep a resumable single-file partial on network/transport failure so a
-		// retry or reconnect can continue from the written offset. Always remove
-		// staging files on explicit user cancellation.
-		if !resumable || errors.Is(err, context.Canceled) {
+		// Keep a resumable single-file partial on mid-copy network/transport failure
+		// so a retry or reconnect can continue from the written offset. Always remove
+		// staging files on explicit cancellation, source mutation, or publish failure.
+		if !resumable || copied || errors.Is(err, context.Canceled) || errors.Is(err, errSourceChanged) || errors.Is(err, errSourceSizeChanged) {
 			t.rollback()
 		}
 		return TransferResult{}, err

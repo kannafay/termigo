@@ -23,6 +23,9 @@ type windowStateTracker struct {
 	lastSaved config.WindowState
 	dirty     bool
 	timer     *time.Timer
+	saveGen   uint64
+
+	saveMu sync.Mutex
 }
 
 func screenWorkAreas(app *application.App) ([]config.WorkArea, int) {
@@ -125,14 +128,24 @@ func (t *windowStateTracker) applyInitial() {
 	t.state = initial
 	t.lastSaved = initial
 	t.dirty = false
+	t.saveGen++
 	t.mu.Unlock()
 	t.ready.Store(true)
 }
 
-func (t *windowStateTracker) resetToDefault() {
-	if !t.ready.Load() {
+func (t *windowStateTracker) persist(gen uint64, st config.WindowState) {
+	t.saveMu.Lock()
+	defer t.saveMu.Unlock()
+	t.mu.Lock()
+	if gen != t.saveGen {
+		t.mu.Unlock()
 		return
 	}
+	t.mu.Unlock()
+	_ = t.cfg.SaveWindowState(st)
+}
+
+func (t *windowStateTracker) resetToDefault() {
 	t.suppressing.Store(true)
 	defer t.suppressing.Store(false)
 
@@ -142,7 +155,16 @@ func (t *windowStateTracker) resetToDefault() {
 		t.timer = nil
 	}
 	t.dirty = false
+	t.saveGen++
 	t.mu.Unlock()
+
+	// Wait for any in-flight debounced save to finish so it cannot recreate window.json.
+	t.saveMu.Lock()
+	t.saveMu.Unlock()
+
+	if !t.ready.Load() {
+		return
+	}
 
 	areas, primary := screenWorkAreas(t.app)
 	resolved := config.ResolveWindowBounds(config.WindowState{}, areas, primary)
@@ -174,6 +196,7 @@ func (t *windowStateTracker) resetToDefault() {
 	t.state = baseline
 	t.lastSaved = baseline
 	t.dirty = false
+	t.saveGen++
 	t.mu.Unlock()
 }
 
@@ -226,8 +249,10 @@ func (t *windowStateTracker) capture(immediate bool) {
 		toSave := t.state
 		t.lastSaved = toSave
 		t.dirty = false
+		t.saveGen++
+		gen := t.saveGen
 		t.mu.Unlock()
-		_ = t.cfg.SaveWindowState(toSave)
+		t.persist(gen, toSave)
 		return
 	}
 	if t.timer != nil {
@@ -247,8 +272,10 @@ func (t *windowStateTracker) saveDebounced() {
 	toSave := t.state
 	t.lastSaved = toSave
 	t.dirty = false
+	t.saveGen++
+	gen := t.saveGen
 	t.mu.Unlock()
-	_ = t.cfg.SaveWindowState(toSave)
+	t.persist(gen, toSave)
 }
 
 func (t *windowStateTracker) flush() {
@@ -263,11 +290,16 @@ func (t *windowStateTracker) flush() {
 	}
 	if !t.dirty {
 		t.mu.Unlock()
+		// Ensure any already-running debounced save finishes before process exit.
+		t.saveMu.Lock()
+		t.saveMu.Unlock()
 		return
 	}
 	toSave := t.state
 	t.lastSaved = toSave
 	t.dirty = false
+	t.saveGen++
+	gen := t.saveGen
 	t.mu.Unlock()
-	_ = t.cfg.SaveWindowState(toSave)
+	t.persist(gen, toSave)
 }

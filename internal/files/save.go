@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 
@@ -48,9 +49,12 @@ func SaveText(ctx context.Context, client *sftp.Client, edit TextEdit, activity 
 			_ = client.Remove(tmp)
 		}
 	}()
-	err = writeDraft(ctx, client, file, tmp, data)
+	err = writeDraft(ctx, client, file, tmp, data, activity)
 	if err = errors.Join(err, file.Close()); err != nil {
 		return "", changeError(err)
+	}
+	if activity != nil {
+		activity()
 	}
 	if err := verifyReplacement(client, tmp, int64(len(data)), src.stat); err != nil {
 		return "", err
@@ -68,6 +72,9 @@ func SaveText(ctx context.Context, client *sftp.Client, edit TextEdit, activity 
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if activity != nil {
+		activity()
+	}
 	if err := client.PosixRename(tmp, path.Join(edit.Path, edit.Name)); err != nil {
 		return "", fmt.Errorf("无法替换远程文件，%w", err)
 	}
@@ -75,15 +82,32 @@ func SaveText(ctx context.Context, client *sftp.Client, edit TextEdit, activity 
 	return revision, nil
 }
 
-func writeDraft(ctx context.Context, client *sftp.Client, file *sftp.File, tmp string, data []byte) error {
+func writeDraft(ctx context.Context, client *sftp.Client, file *sftp.File, tmp string, data []byte, activity func()) error {
+	if activity != nil {
+		activity()
+	}
 	if err := restrictReplacement(client, tmp); err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
+	const chunkSize = 64 << 10
+	for len(data) > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if activity != nil {
+			activity()
+		}
+		n := min(len(data), chunkSize)
+		written, err := file.Write(data[:n])
+		if err != nil {
+			return err
+		}
+		if written == 0 {
+			return io.ErrShortWrite
+		}
+		data = data[written:]
 	}
-	_, err := file.Write(data)
-	return err
+	return nil
 }
 
 // A server may acknowledge chmod without actually applying it.

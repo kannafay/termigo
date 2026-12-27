@@ -110,10 +110,10 @@ func (s *fileService) CompressRemote(ctx context.Context, id string, req Archive
 	switch req.Format {
 	case "tar.gz":
 		cmd = `command -v tar >/dev/null 2>&1 || exit 82
-tar -czf "$archive" -- "$@"`
+tar -czf "./$archive" -- "$@"`
 	case "zip":
 		cmd = `command -v zip >/dev/null 2>&1 || exit 82
-zip -rq -- "$archive" "$@"`
+zip -rq -- "./$archive" "$@"`
 	default:
 		return errors.New("仅支持 tar.gz 或 zip 格式")
 	}
@@ -141,6 +141,7 @@ done
 	f := s.sessions.file(id)
 	return f.withOperation(ctx, "", nil, func(ctx context.Context, activity func()) error {
 		activity()
+		defer keepActivityAlive(ctx, activity)()
 		_, err := runRemoteShell(ctx, f.transport, 120*time.Second, 64<<10, script, input.String())
 		return err
 	})
@@ -159,19 +160,19 @@ func (s *fileService) ExtractRemote(ctx context.Context, id, dir, name string) e
 	switch kind {
 	case "targz":
 		cmd = `command -v tar >/dev/null 2>&1 || exit 82
-tar -xzf "$file"`
+tar -xzf "./$file"`
 	case "tarbz2":
 		cmd = `command -v tar >/dev/null 2>&1 || exit 82
-tar -xjf "$file"`
+tar -xjf "./$file"`
 	case "tarxz":
 		cmd = `command -v tar >/dev/null 2>&1 || exit 82
-tar -xJf "$file"`
+tar -xJf "./$file"`
 	case "tar":
 		cmd = `command -v tar >/dev/null 2>&1 || exit 82
-tar -xf "$file"`
+tar -xf "./$file"`
 	case "zip":
 		cmd = `command -v unzip >/dev/null 2>&1 || exit 82
-unzip -oq -- "$file"`
+unzip -oq "./$file"`
 	}
 	script := `sh -c '
 IFS= read -r dir || exit 81
@@ -182,6 +183,7 @@ cd -P "$dir" 2>/dev/null && [ "$PWD" = "$dir" ] || exit 81
 	f := s.sessions.file(id)
 	return f.withOperation(ctx, "", nil, func(ctx context.Context, activity func()) error {
 		activity()
+		defer keepActivityAlive(ctx, activity)()
 		_, err := runRemoteShell(ctx, f.transport, 120*time.Second, 64<<10, script, dir+"\n"+name+"\n")
 		return err
 	})

@@ -96,3 +96,41 @@ func TestReadAndSaveLocalText(t *testing.T) {
 		t.Fatalf("expected errTextTooLarge for oversized text, got %v", err)
 	}
 }
+
+func TestSaveLocalTextReadOnlyDoesNotLeakTemp(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "readonly.txt")
+	if err := os.WriteFile(filePath, []byte("locked\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filePath, 0444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filePath, 0644) })
+
+	doc, err := ReadLocalText(t.Context(), dir, "readonly.txt")
+	if err != nil {
+		t.Fatalf("ReadLocalText: %v", err)
+	}
+	if _, err := SaveLocalText(t.Context(), TextEdit{
+		Path:     dir,
+		Name:     "readonly.txt",
+		Revision: doc.Revision,
+		Text:     "changed\n",
+	}); err == nil {
+		t.Fatal("expected SaveLocalText to fail on read-only Windows file")
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "readonly.txt" {
+		names := make([]string, len(entries))
+		for i, e := range entries {
+			names[i] = e.Name()
+		}
+		t.Fatalf("expected no leaked temp files, found: %v", names)
+	}
+}

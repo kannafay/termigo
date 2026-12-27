@@ -246,6 +246,7 @@ type terminal struct {
 	console      console
 	sshClient    *ssh.Client
 	local        bool
+	shared       bool
 	wslPath      string
 	wslDistro    string
 	kill         func() error
@@ -336,10 +337,18 @@ func encodeOutput(data []byte) string {
 }
 
 func (t *terminal) attachLogger(logger *sessionLogger) bool {
+	t.mu.Lock()
+	exited := t.exited
+	t.mu.Unlock()
+	if exited {
+		return false
+	}
 	t.logMu.Lock()
 	defer t.logMu.Unlock()
 	select {
 	case <-t.cancel:
+		return false
+	case <-t.done:
 		return false
 	default:
 	}
@@ -404,6 +413,15 @@ func (t *terminal) Write(data []byte) (int, error) {
 func (t *terminal) stop() {
 	close(t.cancel)
 	_ = t.kill()
-	<-t.done
+	if t.shared {
+		// Shared workspace shells close only their SSH channel; a remote process
+		// holding the PTY open can delay SSH_MSG_CHANNEL_CLOSE indefinitely.
+		select {
+		case <-t.done:
+		case <-time.After(2 * time.Second):
+		}
+	} else {
+		<-t.done
+	}
 	_ = t.closeLog()
 }

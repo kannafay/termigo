@@ -109,3 +109,34 @@ func (f *fileSession) withOperation(ctx context.Context, task string, meter *fil
 	defer expiry.Stop()
 	return run(ctx, func() { expiry.Reset(idle) })
 }
+
+// keepActivityAlive periodically refreshes the session idle watchdog while a
+// bounded remote exec command (e.g. 120s archive or 60s git network op) runs
+// under its own context timeout, so a slow command never tears down the shared
+// SSH transport and workspace terminals.
+func keepActivityAlive(ctx context.Context, activity func()) func() {
+	stopCh := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(20 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				activity()
+			case <-stopCh:
+				return
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(stopCh)
+			<-done
+		})
+	}
+}

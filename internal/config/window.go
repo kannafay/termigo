@@ -224,14 +224,17 @@ func (s *Service) SaveWindowState(state WindowState) error {
 // ResetWindowState removes saved window bounds and restores the default centered window size.
 func (s *Service) ResetWindowState() error {
 	s.windowMu.Lock()
-	err := os.Remove(s.windowStatePath())
 	fn := s.resetWindow
+	s.windowMu.Unlock()
+	if fn != nil {
+		// Stop and drain any in-flight debounced save before removing window.json.
+		fn()
+	}
+	s.windowMu.Lock()
+	err := os.Remove(s.windowStatePath())
 	s.windowMu.Unlock()
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.New("重置窗口配置失败")
-	}
-	if fn != nil {
-		fn()
 	}
 	return nil
 }

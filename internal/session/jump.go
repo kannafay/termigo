@@ -54,19 +54,35 @@ func sameJumpSnapshot(jumps []host.Host, login Login) bool {
 	return login.Jump != nil && len(jumps) == 1 && sameConnection(*login.Jump, jumps[0])
 }
 
-func (s *sshConnector) authentication(h host.Host, password string) ssh.AuthMethod {
+func (s *sshConnector) authMethods(h host.Host, password string) []ssh.AuthMethod {
 	switch {
 	case h.HasSecret:
-		return host.Authentication(s.book, h)
+		return host.AuthMethods(s.book, h)
 	case h.Auth == host.AuthKey:
-		return host.FileAuthentication(h, password)
+		return []ssh.AuthMethod{host.FileAuthentication(h, password)}
 	default:
-		return ssh.PasswordCallback(func() (string, error) {
+		secret := func() (string, error) {
 			if password == "" {
 				return "", errPasswordRequired
 			}
 			return password, nil
-		})
+		}
+		return []ssh.AuthMethod{
+			ssh.PasswordCallback(secret),
+			ssh.KeyboardInteractive(func(user, instruction string, questions []string, echos []bool) ([]string, error) {
+				if len(questions) == 0 {
+					return nil, nil
+				}
+				if len(questions) != 1 || echos[0] {
+					return nil, errors.New("服务器要求交互式多步验证")
+				}
+				pw, err := secret()
+				if err != nil {
+					return nil, err
+				}
+				return []string{pw}, nil
+			}),
+		}
 	}
 }
 
@@ -106,7 +122,7 @@ func (s *sshConnector) dialRoute(ctx context.Context, target host.Host, jumps []
 			}
 			conn = next
 		}
-		client, err := s.sshClient(ctx, conn, hop, login.jumpConfirmedFor(hop, i), s.authentication(hop, login.jumpSecretFor(hop, i)))
+		client, err := s.sshClient(ctx, conn, hop, login.jumpConfirmedFor(hop, i), s.authMethods(hop, login.jumpSecretFor(hop, i))...)
 		if err != nil {
 			_ = conn.Close()
 			_ = closeClients()

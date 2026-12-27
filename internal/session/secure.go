@@ -58,7 +58,7 @@ func keepAlive(client *ssh.Client, done <-chan struct{}, interval time.Duration)
 
 func (s *terminalService) openSecure(ctx context.Context, conn net.Conn, h host.Host, cols, rows int, confirmed string) (*terminal, error) {
 	transport := &monitoredConn{Conn: conn}
-	client, err := s.sessions.sshClient(ctx, transport, h, confirmed, host.Authentication(s.sessions.book, h))
+	client, err := s.sessions.sshClient(ctx, transport, h, confirmed, host.AuthMethods(s.sessions.book, h)...)
 	if err != nil {
 		return nil, err
 	}
@@ -104,10 +104,10 @@ func (s *terminalService) openSecure(ctx context.Context, conn net.Conn, h host.
 	return t, nil
 }
 
-func (s *sshConnector) sshClient(ctx context.Context, conn net.Conn, h host.Host, confirmed string, auth ssh.AuthMethod) (*ssh.Client, error) {
+func (s *sshConnector) sshClient(ctx context.Context, conn net.Conn, h host.Host, confirmed string, auth ...ssh.AuthMethod) (*ssh.Client, error) {
 	// Prefer the same common host key as Windows OpenSSH.
 	config := &ssh.ClientConfig{
-		User: h.User, Auth: []ssh.AuthMethod{auth},
+		User: h.User, Auth: auth,
 		HostKeyCallback: s.verifyHost(confirmed),
 		HostKeyAlgorithms: []string{
 			ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384,
@@ -207,6 +207,7 @@ func openSharedShell(ctx context.Context, client *ssh.Client, cols, rows int) (*
 	}
 	t := newTerminal(remoteConsole{in, shell}, shell.Close)
 	t.sshClient = client
+	t.shared = true
 	shell.Stdout, shell.Stderr = t, t
 	if err := shell.RequestPty("xterm-256color", clamp(rows), clamp(cols), ssh.TerminalModes{}); err != nil {
 		stop()
@@ -220,7 +221,14 @@ func openSharedShell(ctx context.Context, client *ssh.Client, cols, rows int) (*
 	}
 	ready := stop()
 	if !ready || ctx.Err() != nil {
+		close(t.cancel)
 		_ = shell.Close()
+		go func() {
+			_ = shell.Wait()
+			_ = t.closeLog()
+			close(t.out)
+			close(t.done)
+		}()
 		return nil, errors.New("连接超时或已取消")
 	}
 	go func() {

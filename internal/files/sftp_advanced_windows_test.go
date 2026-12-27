@@ -126,4 +126,26 @@ func TestCompareLocalAndRemote(t *testing.T) {
 	if err != nil || !same.Identical {
 		t.Fatalf("expected identical diff: %+v %v", same, err)
 	}
+
+	// Trailing-newline-only difference must produce a visible patch and raw RemoteSize.
+	if err := os.WriteFile(filepath.Join(dir, "nl.txt"), []byte("line1\nline2\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rawRemote := []byte(bom + "line1\r\nline2")
+	nf, err := client.Create("/nl.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = nf.Write(rawRemote)
+	_ = nf.Close()
+	nlDiff, err := Compare(t.Context(), client, dir, "nl.txt", "/", "nl.txt", func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nlDiff.Identical || nlDiff.Added != 1 || nlDiff.Removed != 1 || !strings.Contains(nlDiff.Patch, `\ No newline at end of file`) {
+		t.Fatalf("expected trailing-newline patch, got: %+v", nlDiff)
+	}
+	if nlDiff.RemoteSize != int64(len(rawRemote)) {
+		t.Fatalf("RemoteSize = %d, want raw %d", nlDiff.RemoteSize, len(rawRemote))
+	}
 }

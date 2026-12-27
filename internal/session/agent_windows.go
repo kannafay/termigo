@@ -39,7 +39,7 @@ func dialLocalAgent() (io.ReadWriteCloser, error) {
 			0,
 			nil,
 			windows.OPEN_EXISTING,
-			0,
+			windows.FILE_FLAG_OVERLAPPED,
 			0,
 		)
 		if err == nil {

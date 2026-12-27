@@ -29,7 +29,7 @@ func (s *fileService) connectSFTP(ctx context.Context, h *host.Host, jumps []hos
 	if err != nil {
 		return nil, err
 	}
-	client, err := s.sessions.sshClient(ctx, conn, *h, login.Confirmed, s.sessions.authentication(*h, login.Secret))
+	client, err := s.sessions.sshClient(ctx, conn, *h, login.Confirmed, s.sessions.authMethods(*h, login.Secret)...)
 	if errors.Is(err, errPasswordRequired) || errors.Is(err, host.ErrPassphrase) {
 		return nil, errFileLogin
 	}

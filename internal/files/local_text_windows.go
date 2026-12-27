@@ -133,12 +133,10 @@ func SaveLocalText(ctx context.Context, edit TextEdit) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	perm := src.mode.Perm()
-	if perm == 0 {
-		perm = 0644
-	}
+	// Always create the staging file writable (0600) so defer cleanup succeeds
+	// if MoveFileEx fails (e.g. when the target file is read-only on Windows).
 	tmpName := ".termigo-tmp-" + rand.Text()
-	tmp, err := root.OpenFile(tmpName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+	tmp, err := root.OpenFile(tmpName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return "", changeError(err)
 	}
