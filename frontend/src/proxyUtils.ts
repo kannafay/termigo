@@ -4,9 +4,22 @@ export interface GlobalProxySummary {
   port?: number
   user?: string
   hasPassword?: boolean
+  nodeId?: string
   applyApp: boolean
   applySsh: boolean
   bypassLocal: boolean
+}
+
+export interface ProxyNodeSummary {
+  id: string
+  name: string
+  protocol: string
+  server: string
+  port: number
+  subscriptionId?: string
+  latencyMs?: number
+  lastError?: string
+  testedAt?: string
 }
 
 export function defaultGlobalProxy(): GlobalProxySummary {
@@ -16,16 +29,82 @@ export function defaultGlobalProxy(): GlobalProxySummary {
     port: 0,
     user: '',
     hasPassword: false,
+    nodeId: '',
     applyApp: true,
     applySsh: true,
     bypassLocal: true,
   }
 }
 
-export function formatGlobalProxyEndpoint(cfg: Pick<GlobalProxySummary, 'type' | 'address' | 'port'>): string {
-  if (!cfg.type || !cfg.address || !cfg.port) return ''
+const PROTOCOL_LABELS: Record<string, string> = {
+  vless: 'VLESS',
+  vmess: 'VMess',
+  trojan: 'Trojan',
+  ss: 'SS',
+  ssr: 'SSR',
+  hysteria: 'Hysteria',
+  hysteria2: 'HY2',
+  tuic: 'TUIC',
+  socks5: 'SOCKS5',
+  http: 'HTTP',
+  anytls: 'AnyTLS',
+  mieru: 'Mieru',
+  wireguard: 'WireGuard',
+}
+
+export function formatProtocolLabel(protocol: string): string {
+  const key = protocol.trim().toLowerCase()
+  if (!key) return ''
+  return PROTOCOL_LABELS[key] ?? key.toUpperCase()
+}
+
+export function latencyTone(latencyMs?: number): 'idle' | 'good' | 'warn' | 'bad' {
+  if (!latencyMs) return 'idle'
+  if (latencyMs < 0) return 'bad'
+  if (latencyMs <= 200) return 'good'
+  if (latencyMs <= 500) return 'warn'
+  return 'bad'
+}
+
+export function formatGlobalProxyEndpoint(
+  cfg: Pick<GlobalProxySummary, 'type' | 'address' | 'port' | 'nodeId'>,
+  nodes?: readonly ProxyNodeSummary[],
+): string {
+  if (!cfg.type) return ''
+  if (cfg.type === 'node') {
+    if (!cfg.nodeId || !nodes?.length) return ''
+    const node = nodes.find((item) => item.id === cfg.nodeId)
+    if (!node) return ''
+    const proto = formatProtocolLabel(node.protocol)
+    return proto ? `${node.name} (${proto})` : node.name
+  }
+  if (!cfg.address || !cfg.port) return ''
   const host = cfg.address.includes(':') ? `[${cfg.address}]` : cfg.address
   return `${cfg.type.toUpperCase()} · ${host}:${cfg.port}`
+}
+
+export function filterProxyNodes<T extends ProxyNodeSummary>(
+  nodes: readonly T[],
+  options: { source?: string; query?: string },
+): T[] {
+  const source = options.source ?? 'all'
+  const q = (options.query ?? '').trim().toLowerCase()
+  return nodes.filter((node) => {
+    if (source === 'manual') {
+      if (node.subscriptionId) return false
+    } else if (source !== 'all') {
+      if (node.subscriptionId !== source) return false
+    }
+    if (!q) return true
+    const proto = formatProtocolLabel(node.protocol).toLowerCase()
+    return (
+      node.name.toLowerCase().includes(q) ||
+      node.server.toLowerCase().includes(q) ||
+      node.protocol.toLowerCase().includes(q) ||
+      proto.includes(q) ||
+      String(node.port).includes(q)
+    )
+  })
 }
 
 export function isLocalTargetHost(address: string): boolean {

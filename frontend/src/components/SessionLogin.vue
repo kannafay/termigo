@@ -42,8 +42,13 @@ const trustTitle = computed(() => {
   return hopCount.value > 1 ? t('确认跳板机指纹（{0}/{1}）', hopNumber.value, hopCount.value) : t('确认跳板机指纹')
 })
 const endpoint = computed(() => {
-  if (current.value?.step === 'proxy' && proxy.value)
-    return proxy.value.type.toUpperCase() + ' · ' + formatTarget(proxy.value)
+  if (current.value?.step === 'proxy' && proxy.value) {
+    return (
+      proxy.value.type.toUpperCase() +
+      ' · ' +
+      formatTarget({ address: proxy.value.address ?? '', port: proxy.value.port ?? 0, user: proxy.value.user })
+    )
+  }
   return formatTarget((trustJump.value || jumpLogin.value) && activeJump.value ? activeJump.value : props.host)
 })
 

@@ -23,9 +23,10 @@ import (
 )
 
 const (
-	ProxyOff    = ""
-	ProxyHTTP   = "http"
-	ProxySOCKS5 = "socks5"
+	ProxyOff      = ""
+	ProxyHTTP     = "http"
+	ProxySOCKS5   = "socks5"
+	ProxyTypeNode = "node"
 )
 
 // ProxyConfig is the public view of Termigo's global proxy settings.
@@ -36,6 +37,7 @@ type ProxyConfig struct {
 	Port        int    `json:"port,omitempty"`
 	User        string `json:"user,omitempty"`
 	HasPassword bool   `json:"hasPassword,omitempty"`
+	NodeID      string `json:"nodeId,omitempty"`
 	ApplyApp    bool   `json:"applyApp"`
 	ApplySSH    bool   `json:"applySsh"`
 	BypassLocal bool   `json:"bypassLocal"`
@@ -55,6 +57,7 @@ type ResolvedProxy struct {
 	Port     int
 	User     string
 	Password string
+	NodeID   string
 }
 
 type storedProxy struct {
@@ -64,6 +67,7 @@ type storedProxy struct {
 	Port           int    `json:"port,omitempty"`
 	User           string `json:"user,omitempty"`
 	SealedPassword []byte `json:"sealedPassword,omitempty"`
+	NodeID         string `json:"nodeId,omitempty"`
 	ApplyApp       bool   `json:"applyApp"`
 	ApplySSH       bool   `json:"applySsh"`
 	BypassLocal    bool   `json:"bypassLocal"`
@@ -85,6 +89,7 @@ func (p storedProxy) public() ProxyConfig {
 		Port:        p.Port,
 		User:        p.User,
 		HasPassword: len(p.SealedPassword) > 0,
+		NodeID:      p.NodeID,
 		ApplyApp:    p.ApplyApp,
 		ApplySSH:    p.ApplySSH,
 		BypassLocal: p.BypassLocal,
@@ -157,7 +162,7 @@ func (s *Service) loadProxyLocked() (storedProxy, error) {
 	if item.Version == 0 {
 		item.Version = 1
 	}
-	if item.Type != ProxyOff && item.Type != ProxyHTTP && item.Type != ProxySOCKS5 {
+	if item.Type != ProxyOff && item.Type != ProxyHTTP && item.Type != ProxySOCKS5 && item.Type != ProxyTypeNode {
 		item.Type = ProxyOff
 	}
 	s.proxy = item
@@ -178,13 +183,19 @@ func (s *Service) GetProxy() (ProxyConfig, error) {
 
 func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy, error) {
 	kind := strings.ToLower(strings.TrimSpace(update.Type))
-	if kind != ProxyOff && kind != ProxyHTTP && kind != ProxySOCKS5 {
+	if kind != ProxyOff && kind != ProxyHTTP && kind != ProxySOCKS5 && kind != ProxyTypeNode {
 		return storedProxy{}, errors.New("不支持的代理类型")
 	}
 	addr := cleanProxyAddress(update.Address)
 	user := strings.TrimSpace(update.User)
 	port := update.Port
-	if kind != ProxyOff {
+	nodeID := strings.TrimSpace(update.NodeID)
+	if len(nodeID) > 128 || strings.IndexFunc(nodeID, unicode.IsControl) >= 0 {
+		return storedProxy{}, errors.New("代理节点标识无效")
+	}
+
+	switch kind {
+	case ProxyHTTP, ProxySOCKS5:
 		if !validProxyAddress(addr) {
 			return storedProxy{}, errors.New("请输入有效的代理地址")
 		}
@@ -194,7 +205,23 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 		if len(user) > 255 || strings.IndexFunc(user, unicode.IsControl) >= 0 || (kind == ProxyHTTP && strings.Contains(user, ":")) {
 			return storedProxy{}, errors.New("代理用户名无效")
 		}
-	} else {
+		if nodeID == "" {
+			nodeID = existing.NodeID
+		}
+	case ProxyTypeNode:
+		if nodeID == "" {
+			return storedProxy{}, errors.New("请选择一个代理节点")
+		}
+		if !validProxyAddress(addr) {
+			addr = existing.Address
+		}
+		if port < 1 || port > 65535 {
+			port = existing.Port
+		}
+		if len(user) > 255 || strings.IndexFunc(user, unicode.IsControl) >= 0 {
+			user = existing.User
+		}
+	default:
 		if !validProxyAddress(addr) {
 			addr = ""
 		}
@@ -203,6 +230,9 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 		}
 		if len(user) > 255 || strings.IndexFunc(user, unicode.IsControl) >= 0 {
 			user = ""
+		}
+		if nodeID == "" {
+			nodeID = existing.NodeID
 		}
 	}
 
@@ -243,6 +273,7 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 		Port:           port,
 		User:           user,
 		SealedPassword: sealed,
+		NodeID:         nodeID,
 		ApplyApp:       update.ApplyApp,
 		ApplySSH:       update.ApplySSH,
 		BypassLocal:    update.BypassLocal,
@@ -251,6 +282,17 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 
 // SaveProxy validates, persists, and immediately activates global proxy settings.
 func (s *Service) SaveProxy(update ProxyUpdate) (ProxyConfig, error) {
+	if strings.ToLower(strings.TrimSpace(update.Type)) == ProxyTypeNode {
+		nodeID := strings.TrimSpace(update.NodeID)
+		if nodeID == "" {
+			cfg, _ := s.GetProxy()
+			return cfg, errors.New("请选择一个代理节点")
+		}
+		if !s.hasProxyNode(nodeID) {
+			cfg, _ := s.GetProxy()
+			return cfg, ErrProxyNodeNotFound
+		}
+	}
 	s.proxyMu.Lock()
 	defer s.proxyMu.Unlock()
 	existing, err := s.loadProxyLocked()
@@ -278,8 +320,12 @@ func (s *Service) SaveProxy(update ProxyUpdate) (ProxyConfig, error) {
 	return next.public(), nil
 }
 
-// ResetProxy removes proxy.json and restores default global proxy settings immediately.
+// ResetProxy removes proxy.json and proxy_nodes.json, restoring default global proxy settings immediately.
 func (s *Service) ResetProxy() (ProxyConfig, error) {
+	if err := s.resetProxyNodes(); err != nil {
+		cfg, _ := s.GetProxy()
+		return cfg, err
+	}
 	s.proxyMu.Lock()
 	defer s.proxyMu.Unlock()
 	if err := os.Remove(s.proxyPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -291,16 +337,34 @@ func (s *Service) ResetProxy() (ProxyConfig, error) {
 	return s.proxy.public(), nil
 }
 
-// TestProxy checks connectivity (and SOCKS5 authentication handshake if configured)
-// against the given proxy settings, returning elapsed latency in milliseconds.
+// TestProxy checks connectivity against the given proxy settings,
+// returning elapsed latency in milliseconds.
 func (s *Service) TestProxy(ctx context.Context, update ProxyUpdate) (int, error) {
+	kind := strings.ToLower(strings.TrimSpace(update.Type))
+	if kind == ProxyTypeNode {
+		nodeID := strings.TrimSpace(update.NodeID)
+		if nodeID == "" {
+			return 0, errors.New("请先选择一个代理节点")
+		}
+		res, err := s.TestProxyNode(ctx, nodeID)
+		if err != nil {
+			return 0, err
+		}
+		if res.LatencyMs <= 0 {
+			if res.Error != "" {
+				return 0, errors.New(res.Error)
+			}
+			return 0, errors.New("代理节点测速失败")
+		}
+		return res.LatencyMs, nil
+	}
+
 	s.proxyMu.Lock()
 	existing, _ := s.loadProxyLocked()
 	s.proxyMu.Unlock()
 
-	kind := strings.ToLower(strings.TrimSpace(update.Type))
 	if kind != ProxyHTTP && kind != ProxySOCKS5 {
-		return 0, errors.New("请先选择 HTTP 或 SOCKS5 代理类型")
+		return 0, errors.New("请先选择代理类型")
 	}
 	addr := cleanProxyAddress(update.Address)
 	user := strings.TrimSpace(update.User)
@@ -406,7 +470,7 @@ func (s *Service) resolveLocked(scopeApp bool, targetHost string) (ResolvedProxy
 	if err != nil {
 		return ResolvedProxy{}, s.proxyGen, false, nil
 	}
-	if item.Type == ProxyOff {
+	if item.Type == ProxyOff || (item.Type == ProxyTypeNode && item.NodeID == "") {
 		return ResolvedProxy{}, s.proxyGen, false, nil
 	}
 	if scopeApp && !item.ApplyApp {
@@ -419,7 +483,7 @@ func (s *Service) resolveLocked(scopeApp bool, targetHost string) (ResolvedProxy
 		return ResolvedProxy{}, s.proxyGen, false, nil
 	}
 	var password string
-	if item.User != "" && len(item.SealedPassword) > 0 {
+	if item.Type != ProxyTypeNode && item.User != "" && len(item.SealedPassword) > 0 {
 		plain, err := unprotectProxySecret(item.SealedPassword)
 		if err != nil {
 			return ResolvedProxy{}, s.proxyGen, false, err
@@ -433,6 +497,7 @@ func (s *Service) resolveLocked(scopeApp bool, targetHost string) (ResolvedProxy
 		Port:     item.Port,
 		User:     item.User,
 		Password: password,
+		NodeID:   item.NodeID,
 	}, s.proxyGen, true, nil
 }
 
@@ -441,11 +506,11 @@ func (s *Service) resolveAppConfigLocked() (ResolvedProxy, uint64, bool, bool, e
 	if err != nil {
 		return ResolvedProxy{}, s.proxyGen, false, false, nil
 	}
-	if item.Type == ProxyOff || !item.ApplyApp {
+	if item.Type == ProxyOff || !item.ApplyApp || (item.Type == ProxyTypeNode && item.NodeID == "") {
 		return ResolvedProxy{}, s.proxyGen, false, item.BypassLocal, nil
 	}
 	var password string
-	if item.User != "" && len(item.SealedPassword) > 0 {
+	if item.Type != ProxyTypeNode && item.User != "" && len(item.SealedPassword) > 0 {
 		plain, err := unprotectProxySecret(item.SealedPassword)
 		if err != nil {
 			return ResolvedProxy{}, s.proxyGen, false, item.BypassLocal, err
@@ -459,6 +524,7 @@ func (s *Service) resolveAppConfigLocked() (ResolvedProxy, uint64, bool, bool, e
 		Port:     item.Port,
 		User:     item.User,
 		Password: password,
+		NodeID:   item.NodeID,
 	}, s.proxyGen, true, item.BypassLocal, nil
 }
 
@@ -519,9 +585,9 @@ func (a *appProxyTransport) transportFor(gen uint64, active bool, cfg ResolvedPr
 		DialContext:           baseDialer.DialContext,
 	}
 	if active {
-		endpoint := net.JoinHostPort(cfg.Address, strconv.Itoa(cfg.Port))
 		switch cfg.Type {
 		case ProxyHTTP:
+			endpoint := net.JoinHostPort(cfg.Address, strconv.Itoa(cfg.Port))
 			proxyURL := &url.URL{Scheme: "http", Host: endpoint}
 			if cfg.User != "" {
 				proxyURL.User = url.UserPassword(cfg.User, cfg.Password)
@@ -533,6 +599,7 @@ func (a *appProxyTransport) transportFor(gen uint64, active bool, cfg ResolvedPr
 				return proxyURL, nil
 			}
 		case ProxySOCKS5:
+			endpoint := net.JoinHostPort(cfg.Address, strconv.Itoa(cfg.Port))
 			var auth *proxy.Auth
 			if cfg.User != "" {
 				auth = &proxy.Auth{User: cfg.User, Password: cfg.Password}
@@ -547,6 +614,15 @@ func (a *appProxyTransport) transportFor(gen uint64, active bool, cfg ResolvedPr
 					return nil, err
 				}
 				return d.(proxy.ContextDialer).DialContext(ctx, network, addr)
+			}
+		case ProxyTypeNode:
+			nodeID := cfg.NodeID
+			tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				targetHost, _, splitErr := net.SplitHostPort(addr)
+				if splitErr == nil && bypassLocal && IsLocalAddress(targetHost) {
+					return baseDialer.DialContext(ctx, network, addr)
+				}
+				return a.service.DialProxyNode(ctx, nodeID, network, addr)
 			}
 		}
 	}

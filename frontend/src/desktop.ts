@@ -4,6 +4,12 @@ export {
   Service as Config,
   type Profile,
   type ProxyConfig,
+  type ProxyNode,
+  type ProxyNodeImportResult,
+  type ProxyNodeSnapshot,
+  type ProxyNodeTestResult,
+  type ProxySubscription,
+  type ProxySubscriptionResult,
   type ProxyUpdate,
 } from '../bindings/github.com/kannafay/termigo/internal/config'
 export { Opener, type Program } from '../bindings/github.com/kannafay/termigo/internal/files'

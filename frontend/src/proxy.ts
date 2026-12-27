@@ -1,10 +1,64 @@
 import { shallowRef } from 'vue'
-import { Config, type ProxyConfig, type ProxyUpdate } from './desktop'
-import { defaultGlobalProxy, formatGlobalProxyEndpoint, isLocalTargetHost } from './proxyUtils'
+import {
+  Config,
+  type ProxyConfig,
+  type ProxyNode,
+  type ProxyNodeImportResult,
+  type ProxyNodeSnapshot,
+  type ProxyNodeTestResult,
+  type ProxySubscription,
+  type ProxySubscriptionResult,
+  type ProxyUpdate,
+} from './desktop'
+import {
+  defaultGlobalProxy,
+  filterProxyNodes,
+  formatGlobalProxyEndpoint,
+  formatProtocolLabel,
+  isLocalTargetHost,
+  latencyTone,
+} from './proxyUtils'
 
-export { defaultGlobalProxy, formatGlobalProxyEndpoint, isLocalTargetHost }
+export {
+  defaultGlobalProxy,
+  filterProxyNodes,
+  formatGlobalProxyEndpoint,
+  formatProtocolLabel,
+  isLocalTargetHost,
+  latencyTone,
+}
 
 export const globalProxy = shallowRef<ProxyConfig>(defaultGlobalProxy())
+export const proxyNodes = shallowRef<ProxyNode[]>([])
+export const proxySubscriptions = shallowRef<ProxySubscription[]>([])
+
+function applySnapshot(snapshot: ProxyNodeSnapshot | null | undefined): ProxyNodeSnapshot {
+  const subscriptions = snapshot?.subscriptions ?? []
+  const nodes = snapshot?.nodes ?? []
+  proxySubscriptions.value = subscriptions
+  proxyNodes.value = nodes
+  return { subscriptions, nodes }
+}
+
+function mergeTestResults(results: readonly ProxyNodeTestResult[]) {
+  if (!results.length) return
+  const byId = new Map(results.map((item) => [item.id, item]))
+  proxyNodes.value = proxyNodes.value.map((node) => {
+    const res = byId.get(node.id)
+    if (!res) return node
+    return {
+      ...node,
+      latencyMs: res.latencyMs,
+      lastError: res.error ?? '',
+      testedAt: res.testedAt ?? node.testedAt,
+    }
+  })
+}
+
+export function findProxyNode(id?: string): ProxyNode | undefined {
+  if (!id) return undefined
+  return proxyNodes.value.find((item) => item.id === id)
+}
 
 export async function loadGlobalProxy(): Promise<ProxyConfig> {
   try {
@@ -13,6 +67,15 @@ export async function loadGlobalProxy(): Promise<ProxyConfig> {
     return cfg
   } catch {
     return globalProxy.value
+  }
+}
+
+export async function loadProxyNodes(): Promise<ProxyNodeSnapshot> {
+  try {
+    const snapshot = await Config.ListProxyNodes()
+    return applySnapshot(snapshot)
+  } catch {
+    return { subscriptions: proxySubscriptions.value, nodes: proxyNodes.value }
   }
 }
 
@@ -25,9 +88,76 @@ export async function saveGlobalProxy(update: ProxyUpdate): Promise<ProxyConfig>
 export async function resetGlobalProxy(): Promise<ProxyConfig> {
   const next = await Config.ResetProxy()
   globalProxy.value = next
+  proxySubscriptions.value = []
+  proxyNodes.value = []
   return next
 }
 
 export async function testGlobalProxy(update: ProxyUpdate): Promise<number> {
-  return await Config.TestProxy(update)
+  const ms = await Config.TestProxy(update)
+  if (update.type === 'node' && update.nodeId) {
+    mergeTestResults([{ id: update.nodeId, latencyMs: ms, testedAt: new Date().toISOString() }])
+  }
+  return ms
+}
+
+export async function importProxyNodes(raw: string): Promise<ProxyNodeImportResult> {
+  const res = await Config.ImportProxyNodes(raw)
+  applySnapshot(res.snapshot)
+  return res
+}
+
+export async function addProxySubscription(
+  name: string,
+  url: string,
+  useProxy: boolean,
+): Promise<ProxySubscriptionResult> {
+  const res = await Config.AddProxySubscription(name, url, useProxy)
+  applySnapshot(res.snapshot)
+  return res
+}
+
+export async function refreshProxySubscription(id: string): Promise<ProxySubscriptionResult> {
+  try {
+    const res = await Config.RefreshProxySubscription(id)
+    applySnapshot(res.snapshot)
+    await loadGlobalProxy()
+    return res
+  } catch (e) {
+    await loadProxyNodes()
+    throw e
+  }
+}
+
+export async function deleteProxySubscription(id: string): Promise<ProxyNodeSnapshot> {
+  const snap = await Config.DeleteProxySubscription(id)
+  applySnapshot(snap)
+  await loadGlobalProxy()
+  return snap
+}
+
+export async function deleteProxyNode(id: string): Promise<ProxyNodeSnapshot> {
+  const snap = await Config.DeleteProxyNode(id)
+  applySnapshot(snap)
+  await loadGlobalProxy()
+  return snap
+}
+
+export async function clearManualProxyNodes(): Promise<ProxyNodeSnapshot> {
+  const snap = await Config.ClearManualProxyNodes()
+  applySnapshot(snap)
+  await loadGlobalProxy()
+  return snap
+}
+
+export async function testProxyNode(id: string): Promise<ProxyNodeTestResult> {
+  const res = await Config.TestProxyNode(id)
+  mergeTestResults([res])
+  return res
+}
+
+export async function testProxyNodes(ids: string[] = []): Promise<ProxyNodeTestResult[]> {
+  const results = (await Config.TestProxyNodes(ids)) ?? []
+  mergeTestResults(results)
+  return results
 }

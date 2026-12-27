@@ -1,0 +1,949 @@
+<script setup lang="ts">
+import { t } from '../i18n.ts'
+import { computed, ref, shallowRef } from 'vue'
+import {
+  Activity,
+  Check,
+  ClipboardPaste,
+  Link2,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-vue-next'
+import { message, type ProxyNode, type ProxySubscription } from '../desktop'
+import {
+  addProxySubscription,
+  clearManualProxyNodes,
+  deleteProxyNode,
+  deleteProxySubscription,
+  filterProxyNodes,
+  formatProtocolLabel,
+  importProxyNodes,
+  latencyTone,
+  proxyNodes,
+  proxySubscriptions,
+  refreshProxySubscription,
+  testProxyNode,
+  testProxyNodes,
+} from '../proxy'
+import { toast } from '../toast'
+import AppCheckbox from './ui/AppCheckbox.vue'
+import AppDialog from './ui/AppDialog.vue'
+import AppSelect, { type SelectOption } from './ui/AppSelect.vue'
+import AppTooltip from './ui/AppTooltip.vue'
+import ConfirmDialog from './ui/ConfirmDialog.vue'
+import ScrollArea from './ui/ScrollArea.vue'
+
+const props = defineProps<{
+  activeNodeId: string
+  busy?: boolean
+}>()
+const emit = defineEmits<{
+  select: [node: ProxyNode]
+}>()
+
+const source = shallowRef('all')
+const search = shallowRef('')
+const batchTesting = shallowRef(false)
+const testingIds = ref<Set<string>>(new Set())
+const refreshingSubIds = ref<Set<string>>(new Set())
+
+// Paste import dialog
+const importOpen = shallowRef(false)
+const importText = shallowRef('')
+const importing = shallowRef(false)
+const importError = shallowRef('')
+
+// Add subscription dialog
+const subOpen = shallowRef(false)
+const subName = shallowRef('')
+const subUrl = shallowRef('')
+const subUseProxy = shallowRef(false)
+const subSaving = shallowRef(false)
+const subError = shallowRef('')
+
+// Delete subscription confirmation
+const deletingSub = shallowRef<ProxySubscription>()
+const deletingSubView = computed<ProxySubscription | undefined>((prev) => deletingSub.value ?? prev)
+const deletingSubBusy = shallowRef(false)
+
+const subscriptionNameMap = computed(() => new Map(proxySubscriptions.value.map((item) => [item.id, item.name])))
+
+const manualCount = computed(() => proxyNodes.value.filter((item) => !item.subscriptionId).length)
+
+const sourceOptions = computed<SelectOption[]>(() => {
+  const options: SelectOption[] = [
+    { value: 'all', label: t('全部来源（{0}）', proxyNodes.value.length) },
+  ]
+  if (manualCount.value > 0 || proxySubscriptions.value.length > 0) {
+    options.push({ value: 'manual', label: t('手动导入（{0}）', manualCount.value) })
+  }
+  for (const sub of proxySubscriptions.value) {
+    options.push({ value: sub.id, label: `${sub.name}（${sub.nodeCount}）` })
+  }
+  return options
+})
+
+const effectiveSource = computed(() => {
+  if (source.value === 'all' || source.value === 'manual') return source.value
+  return subscriptionNameMap.value.has(source.value) ? source.value : 'all'
+})
+
+const filteredNodes = computed(() =>
+  filterProxyNodes(proxyNodes.value, {
+    source: effectiveSource.value,
+    query: search.value,
+  }),
+)
+
+function openImport() {
+  importText.value = ''
+  importError.value = ''
+  importOpen.value = true
+}
+
+function closeImport() {
+  if (importing.value) return
+  importOpen.value = false
+  importError.value = ''
+}
+
+async function submitImport() {
+  if (importing.value) return
+  if (!importText.value.trim()) {
+    importError.value = t('请输入分享链接或 Clash 配置内容')
+    return
+  }
+  importing.value = true
+  importError.value = ''
+  try {
+    const res = await importProxyNodes(importText.value)
+    importOpen.value = false
+    importText.value = ''
+    if (res.skipped > 0) {
+      toast.success(t('已导入 {0} 个节点，跳过 {1} 个无效项', res.added, res.skipped))
+    } else {
+      toast.success(t('已导入 {0} 个节点', res.added))
+    }
+  } catch (e) {
+    importError.value = message(e)
+  } finally {
+    importing.value = false
+  }
+}
+
+function openAddSubscription() {
+  subName.value = ''
+  subUrl.value = ''
+  subUseProxy.value = false
+  subError.value = ''
+  subOpen.value = true
+}
+
+function closeAddSubscription() {
+  if (subSaving.value) return
+  subOpen.value = false
+  subError.value = ''
+}
+
+async function submitSubscription() {
+  if (subSaving.value) return
+  if (!subUrl.value.trim()) {
+    subError.value = t('请输入有效的订阅链接')
+    return
+  }
+  subSaving.value = true
+  subError.value = ''
+  try {
+    const res = await addProxySubscription(subName.value.trim(), subUrl.value.trim(), subUseProxy.value)
+    subOpen.value = false
+    subName.value = ''
+    subUrl.value = ''
+    if (res.skipped > 0) {
+      toast.success(t('已添加订阅，导入 {0} 个节点，跳过 {1} 个无效项', res.added, res.skipped))
+    } else {
+      toast.success(t('已添加订阅，导入 {0} 个节点', res.added))
+    }
+  } catch (e) {
+    subError.value = message(e)
+  } finally {
+    subSaving.value = false
+  }
+}
+
+async function refreshSub(sub: ProxySubscription) {
+  if (refreshingSubIds.value.has(sub.id)) return
+  const next = new Set(refreshingSubIds.value)
+  next.add(sub.id)
+  refreshingSubIds.value = next
+  try {
+    const res = await refreshProxySubscription(sub.id)
+    toast.success(t('已更新「{0}」，共 {1} 个节点', res.subscription.name, res.added))
+  } catch (e) {
+    toast.error(message(e))
+  } finally {
+    const after = new Set(refreshingSubIds.value)
+    after.delete(sub.id)
+    refreshingSubIds.value = after
+  }
+}
+
+async function confirmDeleteSub() {
+  const sub = deletingSub.value
+  if (!sub || deletingSubBusy.value) return
+  deletingSubBusy.value = true
+  try {
+    await deleteProxySubscription(sub.id)
+    if (source.value === sub.id) source.value = 'all'
+    deletingSub.value = undefined
+    toast.success(t('已删除订阅「{0}」', sub.name))
+  } catch (e) {
+    toast.error(message(e))
+  } finally {
+    deletingSubBusy.value = false
+  }
+}
+
+async function removeNode(node: ProxyNode) {
+  if (props.busy) return
+  try {
+    await deleteProxyNode(node.id)
+    toast.success(t('已删除节点「{0}」', node.name))
+  } catch (e) {
+    toast.error(message(e))
+  }
+}
+
+async function removeAllManual() {
+  if (props.busy || manualCount.value === 0) return
+  try {
+    await clearManualProxyNodes()
+    toast.success(t('已清空手动导入节点'))
+  } catch (e) {
+    toast.error(message(e))
+  }
+}
+
+async function testSingle(node: ProxyNode) {
+  if (testingIds.value.has(node.id) || batchTesting.value) return
+  const next = new Set(testingIds.value)
+  next.add(node.id)
+  testingIds.value = next
+  try {
+    const res = await testProxyNode(node.id)
+    if (res.latencyMs > 0) {
+      toast.success(t('「{0}」延迟 {1} ms', node.name, res.latencyMs))
+    } else {
+      toast.error(res.error || t('节点测速失败'))
+    }
+  } catch (e) {
+    toast.error(message(e))
+  } finally {
+    const after = new Set(testingIds.value)
+    after.delete(node.id)
+    testingIds.value = after
+  }
+}
+
+async function testVisible() {
+  if (batchTesting.value || !filteredNodes.value.length) return
+  const ids = filteredNodes.value.map((item) => item.id)
+  batchTesting.value = true
+  testingIds.value = new Set(ids)
+  try {
+    const results = await testProxyNodes(ids)
+    const ok = results.filter((item) => item.latencyMs > 0).length
+    toast.success(t('测速完成：{0} / {1} 个节点可用', ok, results.length))
+  } catch (e) {
+    toast.error(message(e))
+  } finally {
+    batchTesting.value = false
+    testingIds.value = new Set()
+  }
+}
+
+function formatUpdatedAt(iso?: string): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const diffMs = Date.now() - date.getTime()
+  if (diffMs < 60_000) return t('刚刚更新')
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function formatEndpoint(node: ProxyNode): string {
+  const host = node.server.includes(':') ? `[${node.server}]` : node.server
+  return node.port > 0 ? `${host}:${node.port}` : host
+}
+
+function latencyLabel(node: ProxyNode): string {
+  if (!node.latencyMs) return t('测速')
+  if (node.latencyMs < 0) return t('超时')
+  return `${node.latencyMs} ms`
+}
+
+defineExpose({ openImport, openAddSubscription })
+</script>
+
+<template>
+  <div class="nodes-panel">
+    <section class="pref-section">
+      <div class="section-head">
+        <h3>{{ t('订阅管理') }}</h3>
+        <button type="button" class="head-action" :disabled="busy" @click="openAddSubscription">
+          <Plus :size="13" aria-hidden="true" />
+          {{ t('添加订阅') }}
+        </button>
+      </div>
+      <div class="pref-card">
+        <div v-if="!proxySubscriptions.length" class="empty-row">
+          <p class="empty-copy">{{ t('支持 Clash / Mihomo YAML 与 v2rayN Base64 订阅链接') }}</p>
+          <button type="button" class="button compact-btn" :disabled="busy" @click="openAddSubscription">
+            <Link2 :size="14" aria-hidden="true" />
+            {{ t('添加订阅') }}
+          </button>
+        </div>
+        <div v-for="sub in proxySubscriptions" :key="sub.id" class="sub-row">
+          <div class="sub-main">
+            <div class="sub-title-line">
+              <span class="sub-name truncate">{{ sub.name }}</span>
+              <span v-if="sub.useProxy" class="subtle-tag">{{ t('代理拉取') }}</span>
+            </div>
+            <p class="sub-meta truncate" :class="{ failed: !!sub.lastError }">
+              <template v-if="sub.lastError">{{ sub.lastError }}</template>
+              <template v-else>
+                {{ t('{0} 个节点', sub.nodeCount) }}
+                <template v-if="formatUpdatedAt(sub.updatedAt)"> · {{ formatUpdatedAt(sub.updatedAt) }}</template>
+              </template>
+            </p>
+          </div>
+          <div class="row-actions">
+            <AppTooltip :text="t('更新订阅')">
+              <button
+                type="button"
+                class="icon-btn"
+                :aria-label="t('更新订阅')"
+                :disabled="refreshingSubIds.has(sub.id)"
+                @click="refreshSub(sub)"
+              >
+                <RefreshCw :size="14" :class="{ spin: refreshingSubIds.has(sub.id) }" aria-hidden="true" />
+              </button>
+            </AppTooltip>
+            <AppTooltip :text="t('删除订阅')">
+              <button
+                type="button"
+                class="icon-btn danger"
+                :aria-label="t('删除订阅')"
+                :disabled="refreshingSubIds.has(sub.id)"
+                @click="deletingSub = sub"
+              >
+                <Trash2 :size="14" aria-hidden="true" />
+              </button>
+            </AppTooltip>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pref-section">
+      <div class="section-head">
+        <h3>
+          {{ t('代理节点') }}
+          <span v-if="proxyNodes.length" class="section-count">· {{ proxyNodes.length }}</span>
+        </h3>
+        <div class="head-actions">
+          <button
+            v-if="effectiveSource === 'manual' && manualCount > 0"
+            type="button"
+            class="head-action danger"
+            :disabled="busy || batchTesting"
+            @click="removeAllManual"
+          >
+            <Trash2 :size="13" aria-hidden="true" />
+            {{ t('清空手动') }}
+          </button>
+          <button type="button" class="head-action" :disabled="busy" @click="openImport">
+            <ClipboardPaste :size="13" aria-hidden="true" />
+            {{ t('粘贴导入') }}
+          </button>
+          <button
+            type="button"
+            class="head-action"
+            :disabled="busy || batchTesting || !filteredNodes.length"
+            @click="testVisible"
+          >
+            <LoaderCircle v-if="batchTesting" :size="13" class="spin" aria-hidden="true" />
+            <Activity v-else :size="13" aria-hidden="true" />
+            {{ batchTesting ? t('测速中…') : t('全部测速') }}
+          </button>
+        </div>
+      </div>
+      <div class="pref-card">
+        <div v-if="!proxyNodes.length" class="empty-row">
+          <p class="empty-copy">{{ t('支持粘贴 vless、vmess、trojan、ss、hy2、tuic 等分享链接或 Clash YAML') }}</p>
+          <button type="button" class="button compact-btn" :disabled="busy" @click="openImport">
+            <ClipboardPaste :size="14" aria-hidden="true" />
+            {{ t('粘贴导入') }}
+          </button>
+        </div>
+        <template v-else>
+          <div class="filter-bar">
+            <div class="search-box">
+              <Search :size="14" class="search-icon" aria-hidden="true" />
+              <input
+                v-model="search"
+                type="text"
+                class="search-input"
+                spellcheck="false"
+                :placeholder="t('搜索节点名称、地址或协议…')"
+                :aria-label="t('搜索节点名称、地址或协议…')"
+              />
+              <button
+                v-if="search"
+                type="button"
+                class="search-clear"
+                :aria-label="t('清除搜索')"
+                @click="search = ''"
+              >
+                <X :size="13" aria-hidden="true" />
+              </button>
+            </div>
+            <AppSelect
+              v-if="proxySubscriptions.length > 0"
+              v-model="source"
+              class="source-select"
+              :label="t('节点来源')"
+              :items="sourceOptions"
+              hide-label
+              compact
+            />
+          </div>
+          <div v-if="!filteredNodes.length" class="empty-match">
+            {{ t('没有匹配的代理节点') }}
+          </div>
+          <ScrollArea v-else class="nodes-scroll">
+            <div class="nodes-list" role="list">
+              <div
+                v-for="node in filteredNodes"
+                :key="node.id"
+                class="node-row"
+                :class="{ active: activeNodeId === node.id }"
+                role="listitem"
+              >
+                <button
+                  type="button"
+                  class="node-main"
+                  :aria-pressed="activeNodeId === node.id"
+                  :disabled="busy"
+                  @click="emit('select', node)"
+                >
+                  <span class="radio-mark" :class="{ checked: activeNodeId === node.id }" aria-hidden="true">
+                    <Check v-if="activeNodeId === node.id" :size="11" :stroke-width="2.6" />
+                  </span>
+                  <span class="node-copy">
+                    <span class="node-title-line">
+                      <span class="node-name truncate">{{ node.name }}</span>
+                      <span class="proto-tag">{{ formatProtocolLabel(node.protocol) }}</span>
+                    </span>
+                    <span class="node-meta truncate">
+                      {{ formatEndpoint(node) }}
+                      <template v-if="effectiveSource === 'all' && node.subscriptionId && subscriptionNameMap.get(node.subscriptionId)">
+                        · {{ subscriptionNameMap.get(node.subscriptionId) }}
+                      </template>
+                    </span>
+                  </span>
+                </button>
+                <div class="row-actions">
+                  <AppTooltip :text="node.lastError || t('点击测速')">
+                    <button
+                      type="button"
+                      class="latency-pill"
+                      :data-tone="testingIds.has(node.id) ? 'testing' : latencyTone(node.latencyMs)"
+                      :disabled="testingIds.has(node.id) || batchTesting"
+                      @click="testSingle(node)"
+                    >
+                      <LoaderCircle v-if="testingIds.has(node.id)" :size="12" class="spin" aria-hidden="true" />
+                      <span v-else>{{ latencyLabel(node) }}</span>
+                    </button>
+                  </AppTooltip>
+                  <AppTooltip :text="t('删除节点')">
+                    <button
+                      type="button"
+                      class="icon-btn danger"
+                      :aria-label="t('删除节点')"
+                      :disabled="busy || testingIds.has(node.id)"
+                      @click="removeNode(node)"
+                    >
+                      <Trash2 :size="14" aria-hidden="true" />
+                    </button>
+                  </AppTooltip>
+                </div>
+              </div>
+            </div>
+          </ScrollArea>
+        </template>
+      </div>
+    </section>
+
+    <AppDialog
+      :open="importOpen"
+      :width="480"
+      :title="t('粘贴导入节点')"
+      :icon="ClipboardPaste"
+      :busy="importing"
+      :error="importError"
+      @close="closeImport"
+    >
+      <form class="form" novalidate autocomplete="off" @submit.prevent="submitImport">
+        <label>
+          {{ t('节点分享链接或 Clash 配置') }}
+          <textarea
+            v-model="importText"
+            class="import-textarea"
+            rows="7"
+            spellcheck="false"
+            data-autofocus
+            :placeholder="t('粘贴 vless://、vmess://、trojan://、ss://、hy2://、Base64 订阅或 Clash YAML')"
+            @input="importError = ''"
+          />
+        </label>
+        <p class="dialog-hint">{{ t('支持一次粘贴多行分享链接、Base64 订阅内容以及 Clash / Mihomo YAML 配置。') }}</p>
+        <div class="actions">
+          <button type="button" class="button" :disabled="importing" @click="closeImport">{{ t('取消') }}</button>
+          <button type="submit" class="button primary" :disabled="importing || !importText.trim()">
+            {{ importing ? t('导入中…') : t('导入节点') }}
+          </button>
+        </div>
+      </form>
+    </AppDialog>
+
+    <AppDialog
+      :open="subOpen"
+      :width="460"
+      :title="t('添加订阅')"
+      :icon="Link2"
+      :busy="subSaving"
+      :error="subError"
+      @close="closeAddSubscription"
+    >
+      <form class="form" novalidate autocomplete="off" @submit.prevent="submitSubscription">
+        <label>
+          {{ t('订阅名称') }}
+          <input
+            v-model.trim="subName"
+            maxlength="80"
+            spellcheck="false"
+            :placeholder="t('可选，留空自动识别')"
+          />
+        </label>
+        <label>
+          {{ t('订阅地址') }}
+          <input
+            v-model.trim="subUrl"
+            type="url"
+            maxlength="4096"
+            spellcheck="false"
+            data-autofocus
+            placeholder="https://example.com/sub"
+            @input="subError = ''"
+          />
+        </label>
+        <AppCheckbox v-model="subUseProxy" :disabled="subSaving">
+          {{ t('通过当前全局代理拉取订阅') }}
+        </AppCheckbox>
+        <div class="actions">
+          <button type="button" class="button" :disabled="subSaving" @click="closeAddSubscription">{{ t('取消') }}</button>
+          <button type="submit" class="button primary" :disabled="subSaving || !subUrl.trim()">
+            {{ subSaving ? t('拉取中…') : t('添加并拉取') }}
+          </button>
+        </div>
+      </form>
+    </AppDialog>
+
+    <ConfirmDialog
+      :open="!!deletingSub"
+      :title="t('删除订阅')"
+      :description="
+        deletingSubView
+          ? t('删除订阅「{0}」及其包含的 {1} 个节点？此操作无法撤销。', deletingSubView.name, deletingSubView.nodeCount)
+          : ''
+      "
+      :confirm-label="t('删除')"
+      :busy="deletingSubBusy"
+      @close="deletingSub = undefined"
+      @confirm="confirmDeleteSub"
+    />
+  </div>
+</template>
+
+<style scoped>
+.nodes-panel {
+  display: grid;
+  gap: 18px;
+}
+.pref-section {
+  display: grid;
+  gap: 6px;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline: 14px 4px;
+}
+.section-head h3 {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.section-count {
+  font-variant-numeric: tabular-nums;
+}
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.head-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+}
+.head-action:enabled:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.head-action.danger:enabled:hover {
+  background: var(--danger-soft);
+  color: var(--error);
+}
+.head-action:disabled {
+  opacity: 0.45;
+}
+.pref-card {
+  border-radius: 10px;
+  background: var(--group-surface);
+  overflow: hidden;
+}
+.empty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 52px;
+  padding: 10px 14px;
+}
+.empty-copy {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.compact-btn {
+  height: 30px;
+  padding-inline: 11px;
+  gap: 6px;
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+.sub-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 50px;
+  padding: 9px 14px;
+}
+.sub-row + .sub-row::before,
+.node-row + .node-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 0;
+  border-top: 1px solid var(--group-divider);
+  pointer-events: none;
+}
+.sub-main {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+.sub-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sub-name {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.subtle-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.sub-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.sub-meta.failed {
+  color: var(--error);
+}
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--group-divider);
+}
+.search-box {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.search-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 28px 0 30px;
+  border: 1px solid var(--input-border);
+  border-radius: 7px;
+  background: var(--field-surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+.search-input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+.search-clear {
+  position: absolute;
+  right: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.search-clear:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.source-select {
+  width: 170px;
+  flex: none;
+}
+.source-select :deep(.select-trigger.compact) {
+  height: 32px;
+  border-radius: 7px;
+  font-size: 12.5px;
+}
+.empty-match {
+  padding: 18px 14px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.nodes-scroll {
+  max-height: 292px;
+}
+.nodes-list {
+  display: grid;
+}
+.node-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 0;
+}
+.node-row.active {
+  background: var(--accent-soft);
+}
+.node-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 6px 9px 14px;
+  text-align: left;
+}
+.node-main:enabled:hover {
+  background: var(--hover);
+}
+.node-row.active .node-main:enabled:hover {
+  background: transparent;
+}
+.radio-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  color: var(--accent-ink);
+}
+.radio-mark.checked {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+}
+.node-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.node-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.node-name {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.node-row.active .node-name {
+  color: var(--accent);
+}
+.proto-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--label);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+}
+.node-meta {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.row-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.latency-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.latency-pill:enabled:hover {
+  background: var(--highlight);
+  color: var(--ink);
+}
+.latency-pill[data-tone='good'] {
+  color: var(--status-connected);
+}
+.latency-pill[data-tone='warn'] {
+  color: var(--favorite);
+}
+.latency-pill[data-tone='bad'] {
+  color: var(--error);
+}
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.icon-btn:enabled:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.icon-btn.danger:enabled:hover {
+  background: var(--danger-soft);
+  color: var(--error);
+}
+.icon-btn:disabled {
+  opacity: 0.45;
+}
+.import-textarea {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  min-height: 140px;
+}
+.dialog-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 560px) {
+  .filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .source-select {
+    width: 100%;
+  }
+}
+</style>

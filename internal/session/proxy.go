@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kannafay/termigo/internal/config"
 	"github.com/kannafay/termigo/internal/host"
 	"golang.org/x/net/proxy"
 )
@@ -27,7 +28,7 @@ type dialFailure struct{ error }
 // Route both SSH implementations through the same dialer. With a proxy, only
 // its address is resolved locally. Failed tunnels never fall back to direct TCP.
 func dialTarget(ctx context.Context, h host.Host, password string) (net.Conn, error) {
-	return dialWithProxy(ctx, h, h.Proxy, password)
+	return dialWithProxy(ctx, h, h.Proxy, password, nil)
 }
 
 func (s *sshConnector) effectiveProxy(h host.Host, loginPassword string) (host.Proxy, string, error) {
@@ -48,6 +49,7 @@ func (s *sshConnector) effectiveProxy(h host.Host, loginPassword string) (host.P
 				Address: resolved.Address,
 				Port:    resolved.Port,
 				User:    resolved.User,
+				NodeID:  resolved.NodeID,
 			}, resolved.Password, nil
 		}
 	}
@@ -59,10 +61,16 @@ func (s *sshConnector) dialHost(ctx context.Context, h host.Host, loginPassword 
 	if err != nil {
 		return nil, err
 	}
-	return dialWithProxy(ctx, h, p, password)
+	return dialWithProxy(ctx, h, p, password, s.nodeDialer)
 }
 
-func dialWithProxy(ctx context.Context, h host.Host, p host.Proxy, password string) (net.Conn, error) {
+func dialWithProxy(
+	ctx context.Context,
+	h host.Host,
+	p host.Proxy,
+	password string,
+	nodeDialer func(ctx context.Context, nodeID, network, addr string) (net.Conn, error),
+) (net.Conn, error) {
 	target := destination(h)
 	if p == (host.Proxy{}) || p.Type == host.ProxyDirect {
 		c, err := (&net.Dialer{}).DialContext(ctx, "tcp", target)
@@ -71,11 +79,27 @@ func dialWithProxy(ctx context.Context, h host.Host, p host.Proxy, password stri
 		}
 		return c, nil
 	}
-	addr := net.JoinHostPort(p.Address, strconv.Itoa(p.Port))
 	switch p.Type {
+	case host.ProxyNode:
+		if nodeDialer == nil {
+			return nil, errors.New("内置代理引擎未初始化")
+		}
+		if p.NodeID == "" {
+			return nil, errors.New("未选择代理节点")
+		}
+		c, err := nodeDialer(ctx, p.NodeID, "tcp", target)
+		if err != nil {
+			if errors.Is(err, config.ErrProxyNodeNotFound) {
+				return nil, err
+			}
+			return nil, &dialFailure{errors.New("无法通过代理节点连接目标主机，请检查节点状态和网络")}
+		}
+		return c, nil
 	case host.ProxyHTTP:
+		addr := net.JoinHostPort(p.Address, strconv.Itoa(p.Port))
 		return connectHTTP(ctx, addr, target, p.User, password)
 	case host.ProxySOCKS5:
+		addr := net.JoinHostPort(p.Address, strconv.Itoa(p.Port))
 		var login *proxy.Auth
 		if p.User != "" {
 			if len(password) > 255 {

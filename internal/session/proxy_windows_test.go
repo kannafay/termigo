@@ -368,3 +368,65 @@ func TestGlobalProxyAndDirectOverride(t *testing.T) {
 	}
 	s.Close(result.ID)
 }
+
+func TestProxyNodePerHostAndGlobalDialing(t *testing.T) {
+	dir := t.TempDir()
+	book := host.New(dir)
+	s := New(book, dir)
+	defer s.Shutdown()
+
+	_, key := testKey(t)
+	server := &ssh.ServerConfig{NoClientAuth: true}
+	server.AddHostKey(key)
+
+	var seenNodeID, seenTarget string
+	s.SetProxyResolver(func(targetHost string) (config.ResolvedProxy, bool, error) {
+		return config.ResolvedProxy{Type: config.ProxyTypeNode, NodeID: "pn_global"}, true, nil
+	})
+	s.SetProxyNodeDialer(func(ctx context.Context, nodeID, network, addr string) (net.Conn, error) {
+		seenNodeID = nodeID
+		seenTarget = addr
+		clientConn, serverConn := net.Pipe()
+		go func() {
+			defer serverConn.Close()
+			_ = replyMarker(serverConn, server)
+		}()
+		return clientConn, nil
+	})
+
+	// 1) Host following global inherits ProxyNode + global NodeID.
+	hGlobal := host.Host{Address: "global-node.invalid", User: "dev", Port: 22}
+	if p, pw, err := s.connections.effectiveProxy(hGlobal, ""); err != nil || p.Type != host.ProxyNode || p.NodeID != "pn_global" || pw != "" {
+		t.Fatalf("expected global proxy node: %+v %q %v", p, pw, err)
+	}
+
+	// 2) Host overriding with a specific node uses its own NodeID without prompting for proxy password.
+	hCustomNode := host.Host{
+		Address: "custom-node.invalid",
+		User:    "dev",
+		Port:    2222,
+		Proxy:   host.Proxy{Type: host.ProxyNode, NodeID: "pn_custom"},
+	}
+	items, err := book.Save(hCustomNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hCustomNode = items[0]
+	line := knownhosts.Line([]string{destination(hCustomNode)}, key.PublicKey()) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "known_hosts"), []byte(line), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := s.Open(t.Context(), &hCustomNode, 80, 24, Login{})
+	if err != nil || result.ID == "" || result.Step != "" {
+		t.Fatalf("open via custom proxy node: %+v %v", result, err)
+	}
+	if seenNodeID != "pn_custom" || seenTarget != "custom-node.invalid:2222" {
+		t.Fatalf("unexpected node dial args: nodeID=%q target=%q", seenNodeID, seenTarget)
+	}
+	readUntil(t, s, result.ID, "TERMIGO-PEER-OK")
+	if err := s.Write(result.ID, "received\r"); err != nil {
+		t.Fatal(err)
+	}
+	s.Close(result.ID)
+}

@@ -3,6 +3,7 @@ package session
 
 import (
 	"context"
+	"net"
 
 	"github.com/kannafay/termigo/internal/config"
 	"github.com/kannafay/termigo/internal/host"
@@ -40,4 +41,9 @@ func (s *Service) SetLogPicker(picker LogPicker) {
 //wails:ignore
 func (s *Service) SetProxyResolver(resolver func(targetHost string) (config.ResolvedProxy, bool, error)) {
 	s.connections.proxyResolver = resolver
+}
+
+//wails:ignore
+func (s *Service) SetProxyNodeDialer(dialer func(ctx context.Context, nodeID, network, addr string) (net.Conn, error)) {
+	s.connections.nodeDialer = dialer
 }

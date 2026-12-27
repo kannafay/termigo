@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"net"
 	"slices"
 	"sync"
 
@@ -14,6 +15,7 @@ type sshConnector struct {
 	book          *host.Service
 	directory     string
 	proxyResolver func(targetHost string) (config.ResolvedProxy, bool, error)
+	nodeDialer    func(ctx context.Context, nodeID, network, addr string) (net.Conn, error)
 	trustMu       sync.Mutex
 }
 

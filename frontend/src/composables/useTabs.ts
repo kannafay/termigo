@@ -61,7 +61,8 @@ function sameProjectHost(a: Host, b: Host) {
     a.proxy?.type === b.proxy?.type &&
     a.proxy?.address === b.proxy?.address &&
     a.proxy?.port === b.proxy?.port &&
-    a.proxy?.user === b.proxy?.user
+    a.proxy?.user === b.proxy?.user &&
+    (a.proxy?.nodeId ?? '') === (b.proxy?.nodeId ?? '')
   )
 }
 

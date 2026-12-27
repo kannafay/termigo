@@ -52,9 +52,10 @@ func (h Host) JumpChain() []string {
 // for a single connection and is never part of the host record.
 type Proxy struct {
 	Type    string `json:"type"`
-	Address string `json:"address"`
-	Port    int    `json:"port"`
+	Address string `json:"address,omitempty"`
+	Port    int    `json:"port,omitempty"`
 	User    string `json:"user,omitempty"`
+	NodeID  string `json:"nodeId,omitempty"`
 }
 
 const (
@@ -63,11 +64,12 @@ const (
 	ProxyDirect  = "direct"
 	ProxyHTTP    = "http"
 	ProxySOCKS5  = "socks5"
+	ProxyNode    = "node"
 )
 
-// HasCustom reports whether the host explicitly configures its own HTTP or SOCKS5 proxy.
+// HasCustom reports whether the host explicitly configures its own proxy or proxy node.
 func (p Proxy) HasCustom() bool {
-	return p.Type == ProxyHTTP || p.Type == ProxySOCKS5
+	return p.Type == ProxyHTTP || p.Type == ProxySOCKS5 || p.Type == ProxyNode
 }
 
 var (
@@ -106,9 +108,18 @@ func (p *Proxy) normalize() error {
 		*p = Proxy{Type: ProxyDirect}
 		return nil
 	}
+	if p.Type == ProxyNode {
+		nodeID := strings.TrimSpace(p.NodeID)
+		if nodeID == "" || len(nodeID) > 128 || strings.IndexFunc(nodeID, unicode.IsControl) >= 0 {
+			return errors.New("请选择有效的代理节点")
+		}
+		*p = Proxy{Type: ProxyNode, NodeID: nodeID}
+		return nil
+	}
 	if p.Type != ProxyHTTP && p.Type != ProxySOCKS5 {
 		return errors.New("不支持的代理类型")
 	}
+	p.NodeID = ""
 	p.Address = cleanAddress(p.Address)
 	p.User = strings.TrimSpace(p.User)
 	if !validAddress(p.Address) {

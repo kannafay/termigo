@@ -1,19 +1,75 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { defaultGlobalProxy, formatGlobalProxyEndpoint, isLocalTargetHost } from '../src/proxyUtils.ts'
+import {
+  defaultGlobalProxy,
+  filterProxyNodes,
+  formatGlobalProxyEndpoint,
+  formatProtocolLabel,
+  isLocalTargetHost,
+  latencyTone,
+} from '../src/proxyUtils.ts'
 
 test('defaultGlobalProxy enables app, ssh and local bypass while proxy is off', () => {
   const cfg = defaultGlobalProxy()
   assert.equal(cfg.type, '')
+  assert.equal(cfg.nodeId, '')
   assert.equal(cfg.applyApp, true)
   assert.equal(cfg.applySsh, true)
   assert.equal(cfg.bypassLocal, true)
 })
 
-test('formatGlobalProxyEndpoint formats IPv4, IPv6 and disabled states', () => {
+test('formatGlobalProxyEndpoint formats IPv4, IPv6, node and disabled states', () => {
+  const nodes = [
+    { id: 'pn_1', name: 'HK 01', protocol: 'vless', server: 'hk.example.com', port: 443 },
+    { id: 'pn_2', name: 'US HY2', protocol: 'hysteria2', server: 'us.example.com', port: 443 },
+  ]
   assert.equal(formatGlobalProxyEndpoint({ type: '', address: '127.0.0.1', port: 7890 }), '')
   assert.equal(formatGlobalProxyEndpoint({ type: 'http', address: '127.0.0.1', port: 7890 }), 'HTTP · 127.0.0.1:7890')
   assert.equal(formatGlobalProxyEndpoint({ type: 'socks5', address: '::1', port: 1080 }), 'SOCKS5 · [::1]:1080')
+  assert.equal(formatGlobalProxyEndpoint({ type: 'node', nodeId: 'pn_1' }, nodes), 'HK 01 (VLESS)')
+  assert.equal(formatGlobalProxyEndpoint({ type: 'node', nodeId: 'pn_2' }, nodes), 'US HY2 (HY2)')
+  assert.equal(formatGlobalProxyEndpoint({ type: 'node', nodeId: 'pn_missing' }, nodes), '')
+})
+
+test('formatProtocolLabel and latencyTone classify node labels and thresholds', () => {
+  assert.equal(formatProtocolLabel('vless'), 'VLESS')
+  assert.equal(formatProtocolLabel('vmess'), 'VMess')
+  assert.equal(formatProtocolLabel('hysteria2'), 'HY2')
+  assert.equal(formatProtocolLabel('ss'), 'SS')
+  assert.equal(formatProtocolLabel('trojan'), 'Trojan')
+
+  assert.equal(latencyTone(undefined), 'idle')
+  assert.equal(latencyTone(0), 'idle')
+  assert.equal(latencyTone(45), 'good')
+  assert.equal(latencyTone(200), 'good')
+  assert.equal(latencyTone(201), 'warn')
+  assert.equal(latencyTone(500), 'warn')
+  assert.equal(latencyTone(501), 'bad')
+  assert.equal(latencyTone(-1), 'bad')
+})
+
+test('filterProxyNodes filters by source and search query', () => {
+  const nodes = [
+    { id: '1', name: 'Hong Kong 01', protocol: 'vless', server: 'hk1.example.com', port: 443, subscriptionId: 'sub_a' },
+    { id: '2', name: 'Tokyo Direct', protocol: 'trojan', server: 'jp1.example.com', port: 8443 },
+    { id: '3', name: 'US West', protocol: 'hysteria2', server: 'us1.example.com', port: 443, subscriptionId: 'sub_b' },
+  ]
+  assert.deepEqual(
+    filterProxyNodes(nodes, { source: 'manual' }).map((n) => n.id),
+    ['2'],
+  )
+  assert.deepEqual(
+    filterProxyNodes(nodes, { source: 'sub_a' }).map((n) => n.id),
+    ['1'],
+  )
+  assert.deepEqual(
+    filterProxyNodes(nodes, { query: 'hy2' }).map((n) => n.id),
+    ['3'],
+  )
+  assert.deepEqual(
+    filterProxyNodes(nodes, { query: '8443' }).map((n) => n.id),
+    ['2'],
+  )
 })
 
 test('isLocalTargetHost matches localhost, loopback and RFC1918 LAN targets only', () => {

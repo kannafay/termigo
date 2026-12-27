@@ -1,11 +1,21 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, onMounted, shallowRef, useTemplateRef } from 'vue'
-import { Ban, Check, Globe, PlugZap, Shield } from 'lucide-vue-next'
-import { message, type ProxyUpdate } from '../desktop'
-import { globalProxy, loadGlobalProxy, saveGlobalProxy, testGlobalProxy } from '../proxy'
+import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { Ban, Check, ClipboardPaste, Globe, PlugZap, Radio, Shield } from 'lucide-vue-next'
+import { message, type ProxyNode, type ProxyUpdate } from '../desktop'
+import {
+  findProxyNode,
+  formatProtocolLabel,
+  globalProxy,
+  loadGlobalProxy,
+  loadProxyNodes,
+  proxyNodes,
+  saveGlobalProxy,
+  testGlobalProxy,
+} from '../proxy'
 import { toast } from '../toast'
 import EndpointFields from './EndpointFields.vue'
+import ProxyNodesPanel from './ProxyNodesPanel.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 import PasswordInput from './ui/PasswordInput.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
@@ -17,10 +27,12 @@ const user = shallowRef(globalProxy.value.user ?? '')
 const hasPassword = shallowRef(!!globalProxy.value.hasPassword)
 const password = shallowRef('')
 const clearPassword = shallowRef(false)
+const nodeId = shallowRef(globalProxy.value.nodeId ?? '')
 const applyApp = shallowRef(globalProxy.value.applyApp)
 const applySsh = shallowRef(globalProxy.value.applySsh)
 const bypassLocal = shallowRef(globalProxy.value.bypassLocal)
 const endpoint = useTemplateRef('endpoint')
+const nodesPanel = useTemplateRef('nodesPanel')
 const userInvalid = shallowRef(false)
 const saving = shallowRef(false)
 const testing = shallowRef(false)
@@ -29,7 +41,11 @@ const modes = [
   { value: '', get label() { return t('关闭') }, icon: Ban },
   { value: 'http', label: 'HTTP', icon: Globe },
   { value: 'socks5', label: 'SOCKS5', icon: Shield },
+  { value: 'node', get label() { return t('代理节点') }, icon: Radio },
 ] as const
+
+const activeNode = computed(() => findProxyNode(nodeId.value))
+const activeGlobalNodeId = computed(() => (kind.value === 'node' ? nodeId.value : ''))
 
 function syncFromStore() {
   const cfg = globalProxy.value
@@ -38,6 +54,7 @@ function syncFromStore() {
   port.value = cfg.port ?? 0
   user.value = cfg.user ?? ''
   hasPassword.value = !!cfg.hasPassword
+  nodeId.value = cfg.nodeId ?? ''
   password.value = ''
   clearPassword.value = false
   applyApp.value = cfg.applyApp
@@ -46,8 +63,12 @@ function syncFromStore() {
 }
 
 onMounted(async () => {
-  await loadGlobalProxy()
+  await Promise.all([loadGlobalProxy(), loadProxyNodes()])
   syncFromStore()
+})
+
+watch(globalProxy, () => {
+  if (!saving.value) syncFromStore()
 })
 
 const dirty = computed(() => {
@@ -57,6 +78,7 @@ const dirty = computed(() => {
     address.value.trim() !== (cfg.address ?? '') ||
     port.value !== (cfg.port ?? 0) ||
     user.value.trim() !== (cfg.user ?? '') ||
+    nodeId.value !== (cfg.nodeId ?? '') ||
     password.value !== '' ||
     clearPassword.value ||
     applyApp.value !== cfg.applyApp ||
@@ -73,6 +95,7 @@ function buildPayload(): ProxyUpdate {
     port: port.value || 0,
     user: user.value.trim(),
     hasPassword: hasPassword.value,
+    nodeId: nodeId.value,
     applyApp: applyApp.value,
     applySsh: applySsh.value,
     bypassLocal: bypassLocal.value,
@@ -84,6 +107,13 @@ function buildPayload(): ProxyUpdate {
 function validateFields(): boolean {
   userInvalid.value = false
   if (!kind.value) return true
+  if (kind.value === 'node') {
+    if (!nodeId.value || !findProxyNode(nodeId.value)) {
+      toast.error(t('请先选择一个代理节点'))
+      return false
+    }
+    return true
+  }
   if (!endpoint.value?.validate()) return false
   const trimmedUser = user.value.trim()
   if (
@@ -108,9 +138,23 @@ function selectMode(next: string) {
     }
     return
   }
+  if (next === 'node') {
+    const chosen = findProxyNode(nodeId.value) ?? proxyNodes.value[0]
+    if (chosen) {
+      nodeId.value = chosen.id
+      void persist(t('已启用全局节点：{0}', chosen.name))
+    }
+    return
+  }
   if (previous !== '') {
     void persist(t('已关闭全局代理'))
   }
+}
+
+function activateNode(node: ProxyNode) {
+  kind.value = 'node'
+  nodeId.value = node.id
+  void persist(t('已切换全局节点：{0}', node.name))
 }
 
 function onScopeChange() {
@@ -118,15 +162,16 @@ function onScopeChange() {
     void persist()
     return
   }
-  // If only scope toggles changed on an already-saved active proxy, save immediately.
   const cfg = globalProxy.value
   const endpointUnchanged =
     kind.value === (cfg.type || '') &&
-    address.value.trim() === (cfg.address ?? '') &&
-    port.value === (cfg.port ?? 0) &&
-    user.value.trim() === (cfg.user ?? '') &&
-    password.value === '' &&
-    !clearPassword.value
+    (kind.value === 'node'
+      ? nodeId.value === (cfg.nodeId ?? '') && !!activeNode.value
+      : address.value.trim() === (cfg.address ?? '') &&
+        port.value === (cfg.port ?? 0) &&
+        user.value.trim() === (cfg.user ?? '') &&
+        password.value === '' &&
+        !clearPassword.value)
   if (endpointUnchanged) {
     void persist()
   }
@@ -160,10 +205,15 @@ async function test() {
     testing.value = false
   }
 }
+
+function formatActiveEndpoint(node: ProxyNode): string {
+  const host = node.server.includes(':') ? `[${node.server}]` : node.server
+  return node.port > 0 ? `${host}:${node.port}` : host
+}
 </script>
 
 <template>
-  <form class="proxy-prefs" novalidate autocomplete="off" @submit.prevent="persist(t('代理设置已保存'))">
+  <div class="proxy-prefs">
     <section class="pref-section">
       <h3>{{ t('全局代理') }}</h3>
       <div class="pref-card">
@@ -178,7 +228,39 @@ async function test() {
             @update:model-value="selectMode"
           />
         </div>
-        <div v-if="kind" class="proxy-fields form">
+        <div v-if="kind === 'node'" class="active-node-row">
+          <template v-if="activeNode">
+            <div class="active-node-info">
+              <span class="active-dot" aria-hidden="true" />
+              <div class="active-node-copy">
+                <div class="active-node-title">
+                  <span class="active-node-name truncate">{{ activeNode.name }}</span>
+                  <span class="proto-tag">{{ formatProtocolLabel(activeNode.protocol) }}</span>
+                </div>
+                <span class="active-node-meta truncate">{{ formatActiveEndpoint(activeNode) }}</span>
+              </div>
+            </div>
+            <button type="button" class="button compact-btn" :disabled="testing || saving" @click="test">
+              <PlugZap :size="14" aria-hidden="true" />
+              {{ testing ? t('测试中…') : t('测试节点') }}
+            </button>
+          </template>
+          <template v-else-if="!proxyNodes.length">
+            <p class="empty-node-hint">{{ t('尚未导入代理节点，请先粘贴导入链接或添加订阅。') }}</p>
+            <button type="button" class="button compact-btn" @click="nodesPanel?.openImport()">
+              <ClipboardPaste :size="14" aria-hidden="true" />
+              {{ t('粘贴导入') }}
+            </button>
+          </template>
+          <p v-else class="empty-node-hint">{{ t('请在下方节点列表中点击一个节点启用。') }}</p>
+        </div>
+        <form
+          v-else-if="kind"
+          class="proxy-fields form"
+          novalidate
+          autocomplete="off"
+          @submit.prevent="persist(t('代理设置已保存'))"
+        >
           <EndpointFields ref="endpoint" :label="t('代理地址')" v-model:address="address" v-model:port="port" />
           <div class="auth-grid">
             <label>
@@ -230,7 +312,7 @@ async function test() {
               {{ saving ? t('保存中…') : t('保存设置') }}
             </button>
           </div>
-        </div>
+        </form>
       </div>
     </section>
 
@@ -260,7 +342,9 @@ async function test() {
         </div>
       </div>
     </section>
-  </form>
+
+    <ProxyNodesPanel ref="nodesPanel" :active-node-id="activeGlobalNodeId" :busy="saving" @select="activateNode" />
+  </div>
 </template>
 
 <style scoped>
@@ -295,7 +379,8 @@ async function test() {
   padding: 8px 14px;
 }
 .pref + .pref::before,
-.pref + .proxy-fields::before {
+.pref + .proxy-fields::before,
+.pref + .active-node-row::before {
   content: '';
   position: absolute;
   top: 0;
@@ -314,6 +399,68 @@ async function test() {
   width: auto;
   max-width: 100%;
   flex: none;
+}
+.active-node-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 14px;
+}
+.active-node-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.active-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--status-connected);
+}
+.active-node-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.active-node-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.active-node-name {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.proto-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--label);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.active-node-meta {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.empty-node-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 .proxy-fields {
   position: relative;
@@ -359,6 +506,7 @@ async function test() {
   padding-inline: 12px;
   gap: 6px;
   font-size: 13px;
+  flex-shrink: 0;
 }
 .scope-row {
   padding-block: 10px;

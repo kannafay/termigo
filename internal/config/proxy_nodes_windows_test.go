@@ -1,0 +1,447 @@
+package config
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestParseProxyContentFormats(t *testing.T) {
+	vmessJSON := `{"v":"2","ps":"VMess Tokyo","add":"tokyo.example.com","port":"443","id":"11111111-2222-3333-4444-555555555555","aid":"0","net":"ws","type":"none","host":"tokyo.example.com","path":"/ws","tls":"tls"}`
+	vmessLink := "vmess://" + base64.StdEncoding.EncodeToString([]byte(vmessJSON))
+	ssCred := base64.RawURLEncoding.EncodeToString([]byte("aes-256-gcm:super-ss-secret"))
+	links := strings.Join([]string{
+		"  # comment line should be ignored",
+		"vless://11111111-2222-3333-4444-555555555555@hk.example.com:443?encryption=none&security=tls&sni=hk.example.com&type=tcp#HK%20VLESS",
+		vmessLink,
+		"trojan://trojan-pass-123@sg.example.com:443?sni=sg.example.com#SG%20Trojan",
+		"ss://" + ssCred + "@jp.example.com:8388#JP%20SS",
+		"hy2://hy2-secret@us.example.com:443?sni=us.example.com#US%20HY2",
+		"socks5://alice:bob@127.0.0.1:1080#Local%20SOCKS5",
+		"http://user:pass@127.0.0.1:8080#Local%20HTTP",
+	}, "\r\n")
+
+	parsed, skipped, err := parseProxyContent([]byte(links))
+	if err != nil {
+		t.Fatalf("parse links: %v", err)
+	}
+	if skipped != 0 || len(parsed) != 7 {
+		t.Fatalf("expected 7 parsed nodes and 0 skipped, got len=%d skipped=%d", len(parsed), skipped)
+	}
+	wantProtos := []string{"vless", "vmess", "trojan", "ss", "hysteria2", "socks5", "http"}
+	for i, want := range wantProtos {
+		if parsed[i].Protocol != want {
+			t.Errorf("node %d protocol = %q, want %q (name=%q)", i, parsed[i].Protocol, want, parsed[i].Name)
+		}
+	}
+	if parsed[0].Name != "HK VLESS" || parsed[0].Server != "hk.example.com" || parsed[0].Port != 443 {
+		t.Fatalf("unexpected vless node metadata: %+v", parsed[0])
+	}
+
+	// Base64 subscription with line breaks.
+	b64 := base64.StdEncoding.EncodeToString([]byte(links))
+	wrappedB64 := b64[:32] + "\r\n" + b64[32:] + "\n"
+	parsedB64, _, err := parseProxyContent([]byte(wrappedB64))
+	if err != nil || len(parsedB64) != 7 {
+		t.Fatalf("parse wrapped base64: len=%d err=%v", len(parsedB64), err)
+	}
+
+	// Clash YAML with dangerous local-file keys and pseudo-proxies.
+	clashYAML := `
+proxies:
+  - name: "Safe Trojan"
+    type: trojan
+    server: edge.example.com
+    port: 443
+    password: secret-yaml-password
+    sni: edge.example.com
+    ca: "C:\\Windows\\System32\\drivers\\etc\\hosts"
+    certificate: "C:\\secret.pem"
+    private-key: "C:\\secret.key"
+    dialer-proxy: "OtherGroup"
+    interface-name: "eth0"
+  - name: "Direct Pseudo"
+    type: direct
+    server: 127.0.0.1
+    port: 80
+  - name: "Broken Node"
+    type: vless
+    server: ""
+    port: 443
+`
+	parsedYAML, skippedYAML, err := parseProxyContent([]byte(clashYAML))
+	if err != nil {
+		t.Fatalf("parse clash yaml: %v", err)
+	}
+	if len(parsedYAML) != 1 || skippedYAML != 2 {
+		t.Fatalf("expected 1 valid and 2 skipped, got len=%d skipped=%d", len(parsedYAML), skippedYAML)
+	}
+	cfgText := string(parsedYAML[0].ConfigJSON)
+	for _, forbidden := range []string{`"ca"`, `"certificate"`, `"private-key"`, `"dialer-proxy"`, `"interface-name"`} {
+		if strings.Contains(cfgText, forbidden) {
+			t.Fatalf("forbidden key %s survived sanitization: %s", forbidden, cfgText)
+		}
+	}
+}
+
+func TestProxyNodesStorageDPAPIAndSubscriptions(t *testing.T) {
+	dir := t.TempDir()
+	svc := New(Profile{Directory: dir}, nil)
+	defer svc.ShutdownProxyNodes()
+
+	// Manual import stores sealed DPAPI blob without leaking secrets on disk.
+	res, err := svc.ImportProxyNodes("trojan://ultra-secret-pass@sg.example.com:443?sni=sg.example.com#SG%2001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Added != 1 || len(res.Snapshot.Nodes) != 1 {
+		t.Fatalf("unexpected import result: %+v", res)
+	}
+	rawFile, err := os.ReadFile(filepath.Join(dir, "proxy_nodes.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(rawFile, []byte("ultra-secret-pass")) || bytes.Contains(rawFile, []byte("sg.example.com")) {
+		t.Fatal("plaintext node secrets leaked into proxy_nodes.json")
+	}
+
+	// Reload from disk in a fresh Service.
+	reloaded := New(Profile{Directory: dir}, nil)
+	defer reloaded.ShutdownProxyNodes()
+	snap, err := reloaded.ListProxyNodes()
+	if err != nil || len(snap.Nodes) != 1 || snap.Nodes[0].Name != "SG 01" {
+		t.Fatalf("reload failed: %+v %v", snap, err)
+	}
+
+	// Subscription server serving Clash YAML (version 1 then version 2).
+	var subBody atomic.Value
+	var lastUA atomic.Value
+	subBody.Store(`
+proxies:
+  - name: "HK 01"
+    type: trojan
+    server: hk1.example.com
+    port: 443
+    password: sub-secret-token-1
+  - name: "JP 01"
+    type: trojan
+    server: jp1.example.com
+    port: 443
+    password: sub-secret-token-2
+`)
+	subSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lastUA.Store(r.Header.Get("User-Agent"))
+		_, _ = io.WriteString(w, subBody.Load().(string))
+	}))
+	defer subSrv.Close()
+
+	addRes, err := reloaded.AddProxySubscription(context.Background(), "机场订阅", subSrv.URL+"?token=top-secret-sub-token", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if addRes.Added != 2 || addRes.Subscription.NodeCount != 2 || addRes.Subscription.Name != "机场订阅" {
+		t.Fatalf("unexpected add subscription result: %+v", addRes)
+	}
+	if ua, _ := lastUA.Load().(string); !strings.Contains(strings.ToLower(ua), "clash") {
+		t.Fatalf("expected Clash-compatible User-Agent, got %q", ua)
+	}
+	rawFile, _ = os.ReadFile(filepath.Join(dir, "proxy_nodes.json"))
+	if bytes.Contains(rawFile, []byte("top-secret-sub-token")) || bytes.Contains(rawFile, []byte("sub-secret-token-1")) {
+		t.Fatal("subscription token or node password leaked in plaintext")
+	}
+
+	var hkID, jpID string
+	for _, n := range addRes.Snapshot.Nodes {
+		switch n.Name {
+		case "HK 01":
+			hkID = n.ID
+		case "JP 01":
+			jpID = n.ID
+		}
+	}
+	if hkID == "" || jpID == "" {
+		t.Fatalf("missing expected subscription nodes: %+v", addRes.Snapshot.Nodes)
+	}
+
+	// Activate JP 01 as global proxy, then refresh subscription removing JP 01 while keeping HK 01.
+	if _, err := reloaded.SaveProxy(ProxyUpdate{
+		ProxyConfig: ProxyConfig{
+			Type:        ProxyTypeNode,
+			NodeID:      jpID,
+			ApplyApp:    true,
+			ApplySSH:    true,
+			BypassLocal: true,
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	subBody.Store(`
+proxies:
+  - name: "HK 01"
+    type: trojan
+    server: hk1-new.example.com
+    port: 8443
+    password: sub-secret-token-1b
+  - name: "US 01"
+    type: trojan
+    server: us1.example.com
+    port: 443
+    password: sub-secret-token-3
+`)
+	refRes, err := reloaded.RefreshProxySubscription(context.Background(), addRes.Subscription.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refRes.Added != 2 {
+		t.Fatalf("expected 2 nodes after refresh, got %+v", refRes)
+	}
+	var refreshedHKID string
+	for _, n := range refRes.Snapshot.Nodes {
+		if n.Name == "HK 01" {
+			refreshedHKID = n.ID
+		}
+	}
+	if refreshedHKID != hkID {
+		t.Fatalf("expected stable node ID for HK 01 across refresh: got %q want %q", refreshedHKID, hkID)
+	}
+
+	// Because JP 01 was removed by refresh, global proxy should auto-deactivate cleanly.
+	cfgAfter, err := reloaded.GetProxy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfgAfter.Type != ProxyOff || cfgAfter.NodeID != "" {
+		t.Fatalf("expected global proxy deactivated when active node removed, got %+v", cfgAfter)
+	}
+
+	// ClearManualProxyNodes removes only manual nodes, keeping subscription nodes.
+	snapAfterClear, err := reloaded.ClearManualProxyNodes()
+	if err != nil || len(snapAfterClear.Nodes) != 2 {
+		t.Fatalf("expected 2 subscription nodes left after ClearManualProxyNodes: %+v %v", snapAfterClear, err)
+	}
+
+	// DeleteProxySubscription removes subscription and its nodes.
+	snapAfterDel, err := reloaded.DeleteProxySubscription(addRes.Subscription.ID)
+	if err != nil || len(snapAfterDel.Subscriptions) != 0 || len(snapAfterDel.Nodes) != 0 {
+		t.Fatalf("expected empty snapshot after DeleteProxySubscription: %+v %v", snapAfterDel, err)
+	}
+}
+
+func TestProxyNodeDialingAppTransportAndLatency(t *testing.T) {
+	// Target HTTP server reachable through our local SOCKS5 proxy server.
+	var targetHits atomic.Int32
+	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHits.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer targetSrv.Close()
+
+	// Minimal authenticating SOCKS5 server forwarding TCP to the requested host:port.
+	socksListener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socksListener.Close()
+	var socksForwards atomic.Int32
+	go serveTestSOCKS5(t, socksListener, "nodeuser", "nodepass", &socksForwards)
+
+	socksPort := socksListener.Addr().(*net.TCPAddr).Port
+	dir := t.TempDir()
+	svc := New(Profile{Directory: dir}, nil)
+	svc.testURLOverride = targetSrv.URL
+	defer svc.ShutdownProxyNodes()
+
+	// Import one working node + one unreachable node.
+	links := fmt.Sprintf(
+		"socks5://nodeuser:nodepass@127.0.0.1:%d#WorkingNode\nsocks5://127.0.0.1:1#DeadNode",
+		socksPort,
+	)
+	imp, err := svc.ImportProxyNodes(links)
+	if err != nil || imp.Added != 2 {
+		t.Fatalf("import nodes: %+v %v", imp, err)
+	}
+	workingID := imp.Snapshot.Nodes[0].ID
+	deadID := imp.Snapshot.Nodes[1].ID
+
+	// 1) Direct DialProxyNode reaches target TCP endpoint through embedded mihomo core.
+	targetAddr := strings.TrimPrefix(targetSrv.URL, "http://")
+	conn, err := svc.DialProxyNode(context.Background(), workingID, "tcp", targetAddr)
+	if err != nil {
+		t.Fatalf("DialProxyNode failed: %v", err)
+	}
+	_ = conn.Close()
+	if socksForwards.Load() < 1 {
+		t.Fatalf("expected traffic via SOCKS5 node, forwards=%d", socksForwards.Load())
+	}
+
+	// 2) Single-node latency test succeeds via URLTest.
+	testRes, err := svc.TestProxyNode(context.Background(), workingID)
+	if err != nil || testRes.LatencyMs < 1 || testRes.Error != "" {
+		t.Fatalf("TestProxyNode failed: %+v %v", testRes, err)
+	}
+
+	// 3) Batch latency test returns positive ms for working node and -1 for dead node.
+	batch, err := svc.TestProxyNodes(context.Background(), []string{workingID, deadID})
+	if err != nil || len(batch) != 2 {
+		t.Fatalf("TestProxyNodes failed: %+v %v", batch, err)
+	}
+	if batch[0].LatencyMs < 1 || batch[1].LatencyMs != -1 || batch[1].Error == "" {
+		t.Fatalf("unexpected batch results: %+v", batch)
+	}
+
+	// 4) Global ProxyNode mode routes AppTransport through the node (when BypassLocal=false) and TestProxy delegates cleanly.
+	if _, err := svc.SaveProxy(ProxyUpdate{
+		ProxyConfig: ProxyConfig{
+			Type:        ProxyTypeNode,
+			NodeID:      workingID,
+			ApplyApp:    true,
+			ApplySSH:    true,
+			BypassLocal: false,
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ms, err := svc.TestProxy(context.Background(), ProxyUpdate{
+		ProxyConfig: ProxyConfig{Type: ProxyTypeNode, NodeID: workingID},
+	})
+	if err != nil || ms < 1 {
+		t.Fatalf("TestProxy(ProxyNode) failed: ms=%d err=%v", ms, err)
+	}
+
+	beforeForwards := socksForwards.Load()
+	client := &http.Client{Transport: svc.AppTransport()}
+	resp, err := client.Get(targetSrv.URL)
+	if err != nil {
+		t.Fatalf("AppTransport via ProxyNode failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent || socksForwards.Load() <= beforeForwards {
+		t.Fatalf("expected AppTransport request routed via ProxyNode: status=%d forwards=%d->%d", resp.StatusCode, beforeForwards, socksForwards.Load())
+	}
+
+	// 5) ResetProxy removes proxy_nodes.json as well as proxy.json.
+	if _, err := svc.ResetProxy(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "proxy_nodes.json")); !os.IsNotExist(err) {
+		t.Fatalf("expected proxy_nodes.json removed on ResetProxy, got %v", err)
+	}
+}
+
+func serveTestSOCKS5(t *testing.T, l net.Listener, wantUser, wantPass string, forwards *atomic.Int32) {
+	t.Helper()
+	for {
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		go func(c net.Conn) {
+			defer c.Close()
+			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+			head := make([]byte, 2)
+			if _, err := io.ReadFull(c, head); err != nil || head[0] != 5 {
+				return
+			}
+			methods := make([]byte, head[1])
+			if _, err := io.ReadFull(c, methods); err != nil {
+				return
+			}
+			if !bytes.Contains(methods, []byte{2}) {
+				_, _ = c.Write([]byte{5, 0xff})
+				return
+			}
+			_, _ = c.Write([]byte{5, 2})
+			authHead := make([]byte, 2)
+			if _, err := io.ReadFull(c, authHead); err != nil {
+				return
+			}
+			user := make([]byte, authHead[1])
+			if _, err := io.ReadFull(c, user); err != nil {
+				return
+			}
+			plen := make([]byte, 1)
+			if _, err := io.ReadFull(c, plen); err != nil {
+				return
+			}
+			pass := make([]byte, plen[0])
+			if _, err := io.ReadFull(c, pass); err != nil {
+				return
+			}
+			if string(user) != wantUser || string(pass) != wantPass {
+				_, _ = c.Write([]byte{1, 1})
+				return
+			}
+			_, _ = c.Write([]byte{1, 0})
+
+			req := make([]byte, 4)
+			if _, err := io.ReadFull(c, req); err != nil || req[0] != 5 || req[1] != 1 {
+				return
+			}
+			var host string
+			switch req[3] {
+			case 1:
+				ip := make([]byte, 4)
+				if _, err := io.ReadFull(c, ip); err != nil {
+					return
+				}
+				host = net.IP(ip).String()
+			case 3:
+				dlen := make([]byte, 1)
+				if _, err := io.ReadFull(c, dlen); err != nil {
+					return
+				}
+				dom := make([]byte, dlen[0])
+				if _, err := io.ReadFull(c, dom); err != nil {
+					return
+				}
+				host = string(dom)
+			case 4:
+				ip := make([]byte, 16)
+				if _, err := io.ReadFull(c, ip); err != nil {
+					return
+				}
+				host = net.IP(ip).String()
+			default:
+				return
+			}
+			portBuf := make([]byte, 2)
+			if _, err := io.ReadFull(c, portBuf); err != nil {
+				return
+			}
+			port := binary.BigEndian.Uint16(portBuf)
+			up, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", host, port), 3*time.Second)
+			if err != nil {
+				_, _ = c.Write([]byte{5, 5, 0, 1, 0, 0, 0, 0, 0, 0})
+				return
+			}
+			defer up.Close()
+			forwards.Add(1)
+			_, _ = c.Write([]byte{5, 0, 0, 1, 127, 0, 0, 1, 0, 0})
+			_ = c.SetDeadline(time.Time{})
+			done := make(chan struct{}, 2)
+			go func() {
+				_, _ = io.Copy(up, c)
+				done <- struct{}{}
+			}()
+			go func() {
+				_, _ = io.Copy(c, up)
+				done <- struct{}{}
+			}()
+			<-done
+		}(conn)
+	}
+}

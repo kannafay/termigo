@@ -67,6 +67,7 @@ func main() {
 	}
 	cfg := config.New(profile, chooseBackup)
 	sessions.SetProxyResolver(cfg.ResolveSSHProxy)
+	sessions.SetProxyNodeDialer(cfg.DialProxyNode)
 	key := sha256.Sum256([]byte(strings.ToLower(profile.Directory)))
 	app := application.New(application.Options{
 		Name:        "Termigo",
@@ -102,6 +103,7 @@ func main() {
 			}
 			hosts.LockVault()
 			sessions.Shutdown()
+			cfg.ShutdownProxyNodes()
 		},
 	})
 	var restarting atomic.Bool

@@ -1,12 +1,26 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, shallowRef, useTemplateRef } from 'vue'
-import { Globe, Network, Shield, Waypoints, Zap } from 'lucide-vue-next'
+import { computed, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
+import { Check, Globe, LoaderCircle, Network, Radio, Search, Shield, Waypoints, X, Zap } from 'lucide-vue-next'
 import EndpointFields from './EndpointFields.vue'
 import JumpPicker from './JumpPicker.vue'
-import type { Host } from '../desktop'
+import { message, type Host, type ProxyNode } from '../desktop'
 import { hostJumpChain, validateJumpSelection, wouldCreateJumpCycle } from '../hosts/jumpChain'
-import { formatGlobalProxyEndpoint, globalProxy } from '../proxy'
+import {
+  filterProxyNodes,
+  findProxyNode,
+  formatGlobalProxyEndpoint,
+  formatProtocolLabel,
+  globalProxy,
+  latencyTone,
+  loadProxyNodes,
+  proxyNodes,
+  proxySubscriptions,
+  testProxyNode,
+} from '../proxy'
+import { toast } from '../toast'
+import AppSelect, { type SelectOption } from './ui/AppSelect.vue'
+import AppTooltip from './ui/AppTooltip.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
@@ -21,18 +35,59 @@ const kind = shallowRef(selected.value.length ? 'jump' : proxy?.type || 'global'
 const address = shallowRef(proxy?.type === 'http' || proxy?.type === 'socks5' ? (proxy.address ?? '') : '')
 const port = shallowRef(proxy?.type === 'http' || proxy?.type === 'socks5' ? (proxy.port ?? 0) : 0)
 const user = shallowRef(proxy?.type === 'http' || proxy?.type === 'socks5' ? (proxy.user ?? '') : '')
+const nodeId = shallowRef(proxy?.type === 'node' ? (proxy.nodeId ?? '') : '')
+const nodeSearch = shallowRef('')
+const nodeSource = shallowRef('all')
+const testingIds = ref<Set<string>>(new Set())
 const endpoint = useTemplateRef('endpoint')
 const issue = shallowRef('')
+
 const modes = [
   { get label() { return t('跟随全局') }, value: 'global', icon: Globe },
   { get label() { return t('直连') }, value: 'direct', icon: Zap },
+  { get label() { return t('代理节点') }, value: 'node', icon: Radio },
   { label: 'HTTP', value: 'http', icon: Network },
   { label: 'SOCKS5', value: 'socks5', icon: Shield },
   { get label() { return t('跳板机') }, value: 'jump', icon: Waypoints },
 ]
+
+onMounted(() => {
+  void loadProxyNodes()
+})
+
 const globalActiveEndpoint = computed(() =>
-  globalProxy.value.type && globalProxy.value.applySsh ? formatGlobalProxyEndpoint(globalProxy.value) : '',
+  globalProxy.value.type && globalProxy.value.applySsh
+    ? formatGlobalProxyEndpoint(globalProxy.value, proxyNodes.value)
+    : '',
 )
+
+const subscriptionNameMap = computed(() => new Map(proxySubscriptions.value.map((item) => [item.id, item.name])))
+
+const sourceOptions = computed<SelectOption[]>(() => {
+  const manualCount = proxyNodes.value.filter((item) => !item.subscriptionId).length
+  const options: SelectOption[] = [{ value: 'all', label: t('全部来源（{0}）', proxyNodes.value.length) }]
+  if (manualCount > 0 || proxySubscriptions.value.length > 0) {
+    options.push({ value: 'manual', label: t('手动导入（{0}）', manualCount) })
+  }
+  for (const sub of proxySubscriptions.value) {
+    options.push({ value: sub.id, label: `${sub.name}（${sub.nodeCount}）` })
+  }
+  return options
+})
+
+const effectiveNodeSource = computed(() => {
+  if (nodeSource.value === 'all' || nodeSource.value === 'manual') return nodeSource.value
+  return subscriptionNameMap.value.has(nodeSource.value) ? nodeSource.value : 'all'
+})
+
+const filteredNodes = computed(() =>
+  filterProxyNodes(proxyNodes.value, {
+    source: effectiveNodeSource.value,
+    query: nodeSearch.value,
+  }),
+)
+
+const missingBoundNode = computed(() => !!nodeId.value && proxyNodes.value.length > 0 && !findProxyNode(nodeId.value))
 
 function select(value: string) {
   if (
@@ -40,15 +95,66 @@ function select(value: string) {
     (!port.value || port.value === (kind.value === 'http' ? 8080 : 1080))
   )
     port.value = value === 'http' ? 8080 : 1080
+  if (value === 'node' && !nodeId.value && proxyNodes.value.length > 0) {
+    nodeId.value = proxyNodes.value[0]!.id
+  }
   kind.value = value
   issue.value = ''
   endpoint.value?.reset()
+}
+
+function chooseNode(node: ProxyNode) {
+  nodeId.value = node.id
+  issue.value = ''
+}
+
+async function testNode(node: ProxyNode) {
+  if (testingIds.value.has(node.id)) return
+  const next = new Set(testingIds.value)
+  next.add(node.id)
+  testingIds.value = next
+  try {
+    const res = await testProxyNode(node.id)
+    if (res.latencyMs > 0) {
+      toast.success(t('「{0}」延迟 {1} ms', node.name, res.latencyMs))
+    } else {
+      toast.error(res.error || t('节点测速失败'))
+    }
+  } catch (e) {
+    toast.error(message(e))
+  } finally {
+    const after = new Set(testingIds.value)
+    after.delete(node.id)
+    testingIds.value = after
+  }
+}
+
+function formatEndpoint(node: ProxyNode): string {
+  const host = node.server.includes(':') ? `[${node.server}]` : node.server
+  return node.port > 0 ? `${host}:${node.port}` : host
+}
+
+function latencyLabel(node: ProxyNode): string {
+  if (!node.latencyMs) return t('测速')
+  if (node.latencyMs < 0) return t('超时')
+  return `${node.latencyMs} ms`
 }
 
 function prepare() {
   if (kind.value === 'global') return { proxy: undefined, jumpId: '', jumpIds: undefined }
   if (kind.value === 'direct') {
     return { proxy: { type: 'direct', address: '', port: 0, user: '' }, jumpId: '', jumpIds: undefined }
+  }
+  if (kind.value === 'node') {
+    if (!nodeId.value || !findProxyNode(nodeId.value)) {
+      issue.value = 'node'
+      return null
+    }
+    return {
+      proxy: { type: 'node', address: '', port: 0, user: '', nodeId: nodeId.value },
+      jumpId: '',
+      jumpIds: undefined,
+    }
   }
   if (kind.value === 'jump') {
     if (!selected.value.length) {
@@ -112,6 +218,105 @@ defineExpose({ prepare })
       </p>
     </div>
     <p v-else-if="kind === 'direct'" class="notice">{{ t('强制直接连接目标主机，忽略全局代理设置。') }}</p>
+    <template v-else-if="kind === 'node'">
+      <p v-if="!proxyNodes.length" class="notice">
+        {{ t('尚未导入代理节点，请先在「设置 → 代理」中导入分享链接或添加订阅。') }}
+      </p>
+      <template v-else>
+        <span v-if="missingBoundNode" class="warning" role="alert">
+          {{ t('当前绑定的代理节点已不存在，请重新选择') }}
+        </span>
+        <div class="node-picker">
+          <div class="node-filter">
+            <div class="search-box">
+              <Search :size="14" class="search-icon" aria-hidden="true" />
+              <input
+                v-model="nodeSearch"
+                type="text"
+                class="search-input"
+                spellcheck="false"
+                :placeholder="t('搜索节点名称、地址或协议…')"
+                :aria-label="t('搜索节点名称、地址或协议…')"
+              />
+              <button
+                v-if="nodeSearch"
+                type="button"
+                class="search-clear"
+                :aria-label="t('清除搜索')"
+                @click="nodeSearch = ''"
+              >
+                <X :size="13" aria-hidden="true" />
+              </button>
+            </div>
+            <AppSelect
+              v-if="proxySubscriptions.length > 0"
+              v-model="nodeSource"
+              class="source-select"
+              :label="t('节点来源')"
+              :items="sourceOptions"
+              hide-label
+              compact
+            />
+          </div>
+          <div v-if="!filteredNodes.length" class="empty-match">
+            {{ t('没有匹配的代理节点') }}
+          </div>
+          <ScrollArea v-else class="node-list-scroll">
+            <div class="node-list" role="radiogroup" :aria-label="t('选择代理节点')">
+              <div
+                v-for="node in filteredNodes"
+                :key="node.id"
+                class="node-row"
+                :class="{ active: nodeId === node.id }"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  class="node-main"
+                  :aria-checked="nodeId === node.id"
+                  @click="chooseNode(node)"
+                >
+                  <span class="radio-mark" :class="{ checked: nodeId === node.id }" aria-hidden="true">
+                    <Check v-if="nodeId === node.id" :size="11" :stroke-width="2.6" />
+                  </span>
+                  <span class="node-copy">
+                    <span class="node-title-line">
+                      <span class="node-name truncate">{{ node.name }}</span>
+                      <span class="proto-tag">{{ formatProtocolLabel(node.protocol) }}</span>
+                    </span>
+                    <span class="node-meta truncate">
+                      {{ formatEndpoint(node) }}
+                      <template
+                        v-if="
+                          effectiveNodeSource === 'all' &&
+                          node.subscriptionId &&
+                          subscriptionNameMap.get(node.subscriptionId)
+                        "
+                      >
+                        · {{ subscriptionNameMap.get(node.subscriptionId) }}
+                      </template>
+                    </span>
+                  </span>
+                </button>
+                <AppTooltip :text="node.lastError || t('点击测速')">
+                  <button
+                    type="button"
+                    class="latency-pill"
+                    :data-tone="testingIds.has(node.id) ? 'testing' : latencyTone(node.latencyMs)"
+                    :disabled="testingIds.has(node.id)"
+                    @click="testNode(node)"
+                  >
+                    <LoaderCircle v-if="testingIds.has(node.id)" :size="12" class="spin" aria-hidden="true" />
+                    <span v-else>{{ latencyLabel(node) }}</span>
+                  </button>
+                </AppTooltip>
+              </div>
+            </div>
+          </ScrollArea>
+        </div>
+        <span v-if="issue === 'node'" class="warning" role="alert">{{ t('请选择一个代理节点') }}</span>
+      </template>
+    </template>
     <template v-else-if="kind === 'jump'">
       <p v-if="!candidates.length" class="notice">{{ t('请先在主机库添加可用的跳板机。') }}</p>
       <template v-else>
@@ -202,6 +407,211 @@ defineExpose({ prepare })
   color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
+}
+.node-picker {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  background: var(--group-surface);
+  overflow: hidden;
+}
+.node-filter {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--group-divider);
+}
+.search-box {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.search-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 28px 0 30px;
+  border: 1px solid var(--input-border);
+  border-radius: 7px;
+  background: var(--field-surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+.search-input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+.search-clear {
+  position: absolute;
+  right: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.search-clear:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.source-select {
+  width: 168px;
+  flex: none;
+}
+.source-select :deep(.select-trigger.compact) {
+  height: 32px;
+  border-radius: 7px;
+  font-size: 12.5px;
+}
+.empty-match {
+  padding: 20px 14px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.node-list-scroll {
+  flex: 1;
+  min-height: 0;
+}
+.node-list {
+  display: grid;
+}
+.node-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline-end: 12px;
+}
+.node-row + .node-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 0;
+  border-top: 1px solid var(--group-divider);
+  pointer-events: none;
+}
+.node-row.active {
+  background: var(--accent-soft);
+}
+.node-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 6px 9px 14px;
+  text-align: left;
+}
+.node-main:enabled:hover {
+  background: var(--hover);
+}
+.node-row.active .node-main:enabled:hover {
+  background: transparent;
+}
+.radio-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  color: var(--accent-ink);
+}
+.radio-mark.checked {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+}
+.node-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.node-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.node-name {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.node-row.active .node-name {
+  color: var(--accent);
+}
+.proto-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--label);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.node-meta {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.latency-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.latency-pill:enabled:hover {
+  background: var(--highlight);
+  color: var(--ink);
+}
+.latency-pill[data-tone='good'] {
+  color: var(--status-connected);
+}
+.latency-pill[data-tone='warn'] {
+  color: var(--favorite);
+}
+.latency-pill[data-tone='bad'] {
+  color: var(--error);
+}
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .fields-scroll {
   flex: 1;
