@@ -4,9 +4,15 @@ import {
   combineStartupCommands,
   isPathInsideRoot,
   localCdCommand,
+  msysPathToWindows,
+  normalizeWindowsPath,
+  parseGitBashTitlePath,
   parseOsc7Path,
+  parseOsc99Path,
+  parseTerminalPromptPath,
   parseTitlePath,
   parseWindowsOsc7Path,
+  resolveHomeTildePath,
   shellCdCommand,
   shellQuotePosix,
   wslUncPath,
@@ -58,4 +64,128 @@ test('localCdCommand, wslUncPath and parseWindowsOsc7Path handle Windows shells 
   assert.equal(parseWindowsOsc7Path('file:///C:/Users/kanna/my%20app/'), 'C:\\Users\\kanna\\my app')
   assert.equal(parseWindowsOsc7Path('file:///C:/'), 'C:\\')
   assert.equal(parseWindowsOsc7Path('file://host/root'), null)
+  assert.equal(parseWindowsOsc7Path('file://DESKTOP/d/phpstudy_pro/WWW', 'gitbash'), 'D:\\phpstudy_pro\\WWW')
+  assert.equal(parseWindowsOsc7Path('file://wsl.localhost/Ubuntu/etc/nginx'), '\\\\wsl.localhost\\Ubuntu\\etc\\nginx')
+})
+
+test('OSC 9;9, Git Bash title, tilde expansion and prompt fallback parsers track CWD across shells', () => {
+  assert.equal(parseOsc99Path('9;D:\\phpstudy_pro\\WWW\\'), 'D:\\phpstudy_pro\\WWW')
+  assert.equal(parseOsc99Path('9;"C:\\Program Files\\App"'), 'C:\\Program Files\\App')
+  assert.equal(parseOsc99Path('9;C:\\'), 'C:\\')
+  assert.equal(parseOsc99Path('4;1;50'), null)
+
+  assert.equal(parseGitBashTitlePath('MINGW64:/d/phpstudy_pro/WWW'), 'D:\\phpstudy_pro\\WWW')
+  assert.equal(parseGitBashTitlePath('MINGW64:~'), '~')
+  assert.equal(parseGitBashTitlePath('MSYS:~/projects/app'), '~/projects/app')
+  assert.equal(parseGitBashTitlePath('vim main.go'), null)
+  assert.equal(msysPathToWindows('/c/Users/kanna/'), 'C:\\Users\\kanna')
+  assert.equal(normalizeWindowsPath('d:/foo/bar/'), 'D:\\foo\\bar')
+  assert.equal(normalizeWindowsPath('\\\\wsl.localhost\\Ubuntu\\'), '\\\\wsl.localhost\\Ubuntu')
+
+  assert.equal(resolveHomeTildePath('~', 'C:\\Users\\kanna', true), 'C:\\Users\\kanna')
+  assert.equal(resolveHomeTildePath('~/Desktop/demo', 'C:\\Users\\kanna', true), 'C:\\Users\\kanna\\Desktop\\demo')
+  assert.equal(resolveHomeTildePath('~/app/src', '/home/dev', false), '/home/dev/app/src')
+  assert.equal(resolveHomeTildePath('~', '/root', false), '/root')
+
+  assert.equal(parseTitlePath('ops@prod-01:~/app', { allowTilde: true }), '~/app')
+  assert.equal(parseTitlePath('kanna@DESKTOP:~/app', { allowTilde: true, wsl: true }), '/home/kanna/app')
+  assert.equal(parseTitlePath('root@DESKTOP:~', { allowTilde: true, wsl: true }), '/root')
+
+  // PowerShell single-line, wrapped (ConPTY hard-wrapped), and UNC paths.
+  assert.equal(
+    parseTerminalPromptPath(
+      [{ raw: 'PS C:\\Users\\kanna> ', trimmed: 'PS C:\\Users\\kanna>', wrapped: false }],
+      { kind: 'powershell', cols: 80 },
+    ),
+    'C:\\Users\\kanna',
+  )
+  assert.equal(
+    parseTerminalPromptPath(
+      [
+        {
+          raw: 'PS D:\\phpstudy_pro\\WWW\\freshia.local\\wp-content\\themes\\wp-theme-freshia',
+          trimmed: 'PS D:\\phpstudy_pro\\WWW\\freshia.local\\wp-content\\themes\\wp-theme-freshia',
+          wrapped: false,
+        },
+        { raw: '>                                                                      ', trimmed: '>', wrapped: false },
+      ],
+      { kind: 'powershell', cols: 71 },
+    ),
+    'D:\\phpstudy_pro\\WWW\\freshia.local\\wp-content\\themes\\wp-theme-freshia',
+  )
+  assert.equal(
+    parseTerminalPromptPath(
+      [
+        { raw: 'PS D:\\My Very Long ', trimmed: 'PS D:\\My Very Long', wrapped: true },
+        { raw: 'Folder Name>       ', trimmed: 'Folder Name>', wrapped: true },
+      ],
+      { kind: 'powershell', cols: 19 },
+    ),
+    'D:\\My Very Long Folder Name',
+  )
+  assert.equal(
+    parseTerminalPromptPath(
+      [
+        {
+          raw: 'PS Microsoft.PowerShell.Core\\FileSystem::\\\\wsl.localhost\\Ubuntu\\etc\\nginx> ',
+          trimmed: 'PS Microsoft.PowerShell.Core\\FileSystem::\\\\wsl.localhost\\Ubuntu\\etc\\nginx>',
+          wrapped: false,
+        },
+      ],
+      { kind: 'powershell', cols: 100 },
+    ),
+    '\\\\wsl.localhost\\Ubuntu\\etc\\nginx',
+  )
+
+  // CMD prompts.
+  assert.equal(
+    parseTerminalPromptPath(
+      [{ raw: 'D:\\phpstudy_pro\\WWW> ', trimmed: 'D:\\phpstudy_pro\\WWW>', wrapped: false }],
+      { kind: 'cmd', cols: 80 },
+    ),
+    'D:\\phpstudy_pro\\WWW',
+  )
+
+  // Git Bash 2-line prompt.
+  assert.equal(
+    parseTerminalPromptPath(
+      [
+        { raw: 'kanna@DESKTOP-5PGCNNL MINGW64 /d/phpstudy_pro/WWW (main)', trimmed: 'kanna@DESKTOP-5PGCNNL MINGW64 /d/phpstudy_pro/WWW (main)', wrapped: false },
+        { raw: '$ ', trimmed: '$', wrapped: false },
+      ],
+      { kind: 'gitbash', cols: 80 },
+    ),
+    'D:\\phpstudy_pro\\WWW',
+  )
+
+  // SSH and WSL POSIX prompts.
+  assert.equal(
+    parseTerminalPromptPath(
+      [{ raw: 'root@N8VWWYZBQ2YTDP:/etc/nginx# ', trimmed: 'root@N8VWWYZBQ2YTDP:/etc/nginx#', wrapped: false }],
+      { kind: 'posix', cols: 80 },
+    ),
+    '/etc/nginx',
+  )
+  assert.equal(
+    parseTerminalPromptPath(
+      [{ raw: '[dev@prod /var/log]$ ', trimmed: '[dev@prod /var/log]$', wrapped: false }],
+      { kind: 'posix', cols: 80 },
+    ),
+    '/var/log',
+  )
+  assert.equal(
+    parseTerminalPromptPath(
+      [{ raw: 'kanna@DESKTOP:~/work$ ', trimmed: 'kanna@DESKTOP:~/work$', wrapped: false }],
+      { kind: 'posix', cols: 80, wsl: true },
+    ),
+    '/home/kanna/work',
+  )
+  // Ordinary output without a prompt is ignored.
+  assert.equal(
+    parseTerminalPromptPath(
+      [{ raw: '<div>hello world</div>', trimmed: '<div>hello world</div>', wrapped: false }],
+      { kind: 'powershell', cols: 80 },
+    ),
+    null,
+  )
 })

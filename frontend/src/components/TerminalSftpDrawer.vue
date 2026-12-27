@@ -20,7 +20,7 @@ import type { FileOpenMode } from '../editor/preferences'
 import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
 import { nextSftpDock, type SftpDock } from '../terminal/dock'
-import { wslUncPath } from '../terminal/cwd'
+import { resolveHomeTildePath, wslUncPath } from '../terminal/cwd'
 import AppDialog from './ui/AppDialog.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import DirectoryPane from './DirectoryPane.vue'
@@ -57,11 +57,42 @@ watch(transfers.pending, (count) => emit('transfers', count), { flush: 'sync' })
 const { prompt, answer } = transfers
 const promptView = computed<typeof prompt.value>((prev) => prompt.value ?? prev)
 
+const homePath = shallowRef('')
+let localHomeRequested = false
+
+function isSamePath(a: string, b: string): boolean {
+  if (!a || !b) return a === b
+  return !props.host && !props.wslDistro ? a.toLowerCase() === b.toLowerCase() : a === b
+}
+
+function ensureLocalHome() {
+  if (props.host || props.wslDistro || homePath.value || localHomeRequested) return
+  localHomeRequested = true
+  void Sessions.LocalDirectory('')
+    .then((dir) => {
+      if (dir.path && dir.path !== '此电脑') homePath.value = dir.path
+    })
+    .catch(() => {
+      localHomeRequested = false
+    })
+}
+
 function resolveDrawerPath(cwd: string): string {
-  if (props.host) return cwd
+  if (!cwd) return ''
+  if (props.host) {
+    return resolveHomeTildePath(cwd, homePath.value, false)
+  }
   if (props.wslDistro) {
     if (cwd.startsWith('/')) return wslUncPath(props.wslDistro, cwd)
+    if (cwd === '~' || cwd.startsWith('~/')) return ''
     return cwd || wslUncPath(props.wslDistro)
+  }
+  if (cwd === '~' || cwd.startsWith('~/')) {
+    if (!homePath.value) {
+      ensureLocalHome()
+      return ''
+    }
+    return resolveHomeTildePath(cwd, homePath.value, true)
   }
   return cwd
 }
@@ -74,12 +105,16 @@ let lastSyncedCwd = initialPath
 const canSyncToTerminal = computed(() => !!currentRemotePath.value && currentRemotePath.value !== '此电脑')
 
 watch(
-  [() => props.cwd, () => props.wslDistro, () => props.followCwd, () => props.active],
-  ([cwd, , follow, active]) => {
+  [() => props.cwd, () => props.wslDistro, () => props.followCwd, () => props.active, homePath],
+  ([cwd, , follow, active], [, , prevFollow]) => {
     const resolved = resolveDrawerPath(cwd)
-    if (!follow || !active || !resolved || resolved === lastSyncedCwd) return
+    if (!follow || !active || !resolved) return
+    const toggledOn = follow && prevFollow === false
+    if (!toggledOn && isSamePath(resolved, lastSyncedCwd)) return
     lastSyncedCwd = resolved
-    syncPath.value = { path: resolved, seq: ++syncSeq }
+    if (!isSamePath(resolved, currentRemotePath.value)) {
+      syncPath.value = { path: resolved, seq: ++syncSeq }
+    }
   },
   { immediate: true },
 )
@@ -95,8 +130,12 @@ watch(
 )
 
 function onNavigate(path: string) {
+  if (!homePath.value && !initialPath && path && path !== '此电脑') {
+    homePath.value = path
+  }
   currentRemotePath.value = path
-  if (path === resolveDrawerPath(props.cwd)) lastSyncedCwd = path
+  const resolved = resolveDrawerPath(props.cwd)
+  if (resolved && isSamePath(path, resolved)) lastSyncedCwd = resolved
 }
 
 const drawerLabel = computed(() =>

@@ -46,10 +46,15 @@ import { createStartupRunner } from '../terminal/startup'
 import {
   combineStartupCommands,
   localCdCommand,
+  parseGitBashTitlePath,
   parseOsc7Path,
+  parseOsc99Path,
+  parseTerminalPromptPath,
   parseTitlePath,
   parseWindowsOsc7Path,
   shellCdCommand,
+  type PromptLine,
+  type PromptShellKind,
 } from '../terminal/cwd'
 import { serverMonitorEnabled, toggleServerMonitor } from '../terminal/monitor'
 import { createTerminalResizer } from '../terminal/resize'
@@ -153,7 +158,54 @@ let sessionConpty = !props.host?.hasSecret
 let running = false
 let pendingStart = false
 let disposed = false
+let hasOscCwd = false
+let promptScanTimer: ReturnType<typeof setTimeout> | undefined
 let inputQueue = Promise.resolve()
+
+function promptShellKind(): PromptShellKind {
+  if (props.host || wslDistro.value || props.shell === 'wsl' || props.shell?.startsWith('wsl:')) return 'posix'
+  if (props.shell === 'cmd') return 'cmd'
+  if (props.shell === 'gitbash') return 'gitbash'
+  return 'powershell'
+}
+
+function clearPromptScan() {
+  if (promptScanTimer !== undefined) {
+    clearTimeout(promptScanTimer)
+    promptScanTimer = undefined
+  }
+}
+
+function scanPromptCwd() {
+  promptScanTimer = undefined
+  if (disposed || !id.value || hasOscCwd) return
+  const buffer = terminal.buffer.active
+  if (buffer.type !== 'normal') return
+  const cursorRow = buffer.baseY + buffer.cursorY
+  const startRow = Math.max(0, cursorRow - 4)
+  const rows: PromptLine[] = []
+  for (let r = startRow; r <= cursorRow; r++) {
+    const line = buffer.getLine(r)
+    if (!line) continue
+    rows.push({
+      raw: line.translateToString(false),
+      trimmed: line.translateToString(true),
+      wrapped: line.isWrapped,
+    })
+  }
+  const dir = parseTerminalPromptPath(rows, {
+    kind: promptShellKind(),
+    cols: terminal.cols,
+    wsl: !props.host && (!!wslDistro.value || props.shell === 'wsl' || !!props.shell?.startsWith('wsl:')),
+  })
+  if (dir && dir !== currentCwd.value) currentCwd.value = dir
+}
+
+function schedulePromptCwdScan() {
+  if (disposed || hasOscCwd) return
+  clearPromptScan()
+  promptScanTimer = setTimeout(scanPromptCwd, 60)
+}
 
 // ConPTY emits a short DEC private mode preamble (\x1b[?9001h\x1b[?1004h)
 // before its full-screen initialization burst. Never clear expectRepaint() on
@@ -348,6 +400,7 @@ function fail(error: unknown) {
 }
 function finish() {
   const old = id.value
+  clearPromptScan()
   startupRunner?.cancel()
   startupRunner = undefined
   passwordCapture?.cancel()
@@ -563,6 +616,9 @@ async function start(automatic = false) {
     lastJump = result.jump
     lastJumps = result.jumps?.length ? result.jumps : undefined
     const key = result.id
+    hasOscCwd = false
+    clearPromptScan()
+    currentCwd.value = props.initialPath ?? ''
     canMonitor.value = !!result.canMonitor
     wslDistro.value = result.wslDistro ?? ''
     id.value = key
@@ -632,6 +688,7 @@ async function start(automatic = false) {
       const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
       await new Promise<void>((resolve) => terminal.write(bytes, resolve))
       if (!isConptyModeInitOnly(bytes)) resizer.onOutput()
+      schedulePromptCwdScan()
       if (outputDecoder && (startupRunner || passwordCapture)) {
         const text = outputDecoder.decode(bytes, { stream: true })
         startupRunner?.onOutput(text)
@@ -735,13 +792,32 @@ onMounted(() => {
   terminal.open(surface.value!)
   terminal.loadAddon(new ScrollbarAddon())
   terminal.parser.registerOscHandler(7, (data) => {
-    const dir = props.host || wslDistro.value ? parseOsc7Path(data) : parseWindowsOsc7Path(data)
-    if (dir) currentCwd.value = dir
+    const dir = props.host || wslDistro.value ? parseOsc7Path(data) : parseWindowsOsc7Path(data, props.shell)
+    if (dir) {
+      hasOscCwd = true
+      clearPromptScan()
+      currentCwd.value = dir
+    }
+    return false
+  })
+  terminal.parser.registerOscHandler(9, (data) => {
+    if (props.host || wslDistro.value) return false
+    const dir = parseOsc99Path(data)
+    if (dir) {
+      hasOscCwd = true
+      clearPromptScan()
+      currentCwd.value = dir
+    }
     return false
   })
   terminal.onTitleChange((title) => {
-    if (!props.host && !wslDistro.value) return
-    const dir = parseTitlePath(title)
+    if (hasOscCwd) return
+    const dir =
+      props.host || wslDistro.value
+        ? parseTitlePath(title, { allowTilde: true, wsl: !!wslDistro.value })
+        : props.shell === 'gitbash'
+          ? parseGitBashTitlePath(title)
+          : null
     if (dir) currentCwd.value = dir
   })
   highlighter = attachTerminalHighlights(
