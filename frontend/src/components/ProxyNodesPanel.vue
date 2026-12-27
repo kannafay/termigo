@@ -445,7 +445,7 @@ defineExpose({ openImport, openAddSubscription })
           fit
           @update:model-value="(val) => { activeTab = val === 'subs' ? 'subs' : 'nodes' }"
         />
-        <div v-if="activeTab === 'nodes'" class="head-actions">
+        <div v-if="activeTab === 'nodes' && proxyNodes.length" class="head-actions">
           <button
             v-if="effectiveSource === 'manual' && manualCount > 0"
             type="button"
@@ -471,7 +471,7 @@ defineExpose({ openImport, openAddSubscription })
             {{ batchTesting ? t('测速中…') : t('全部测速') }}
           </button>
         </div>
-        <div v-else class="head-actions">
+        <div v-else-if="activeTab === 'subs' && proxySubscriptions.length" class="head-actions">
           <button type="button" class="head-action" :disabled="busy" @click="openAddSubscription('file')">
             <FileUp :size="13" aria-hidden="true" />
             {{ t('导入文件') }}

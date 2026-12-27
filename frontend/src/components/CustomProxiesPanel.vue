@@ -241,7 +241,7 @@ defineExpose({ openCreate })
         {{ t('自定义代理') }}
         <span v-if="customProxies.length" class="section-count">· {{ customProxies.length }}</span>
       </h3>
-      <button type="button" class="head-action" :disabled="busy" @click="openCreate">
+      <button v-if="customProxies.length" type="button" class="head-action" :disabled="busy" @click="openCreate">
         <Plus :size="13" aria-hidden="true" />
         {{ t('添加代理') }}
       </button>

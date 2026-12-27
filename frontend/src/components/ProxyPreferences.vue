@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { Ban, ClipboardPaste, Globe, Monitor, PlugZap, Plus, Radio, RefreshCw } from 'lucide-vue-next'
+import { computed, onMounted, shallowRef, watch } from 'vue'
+import { Ban, Globe, Monitor, PlugZap, Radio, RefreshCw } from 'lucide-vue-next'
 import { message, type CustomProxy, type ProxyNode, type ProxyUpdate } from '../desktop'
 import {
   findCustomProxy,
@@ -41,8 +41,6 @@ const core = shallowRef(globalProxy.value.core || '')
 const applyApp = shallowRef(globalProxy.value.applyApp)
 const applySsh = shallowRef(globalProxy.value.applySsh)
 const bypassLocal = shallowRef(globalProxy.value.bypassLocal)
-const customPanel = useTemplateRef('customPanel')
-const nodesPanel = useTemplateRef('nodesPanel')
 const saving = shallowRef(false)
 const testing = shallowRef(false)
 const refreshingSystem = shallowRef(false)
@@ -337,78 +335,57 @@ function formatHostPort(host: string, portNum: number): string {
           </template>
         </div>
 
-        <div v-else-if="viewMode === 'custom'" class="active-node-row">
-          <template v-if="activeCustom">
-            <div class="active-node-info">
-              <span class="active-dot" aria-hidden="true" />
-              <div class="active-node-copy">
-                <div class="active-node-title">
-                  <span class="active-node-name truncate">{{ activeCustom.name }}</span>
-                  <span class="proto-tag">{{ activeCustom.type.toUpperCase() }}</span>
-                </div>
-                <span class="active-node-meta truncate">
-                  {{ formatHostPort(activeCustom.address, activeCustom.port) }}
-                  <template v-if="activeCustom.user"> · {{ activeCustom.user }}</template>
-                </span>
+        <div v-else-if="viewMode === 'custom' && activeCustom" class="active-node-row">
+          <div class="active-node-info">
+            <span class="active-dot" aria-hidden="true" />
+            <div class="active-node-copy">
+              <div class="active-node-title">
+                <span class="active-node-name truncate">{{ activeCustom.name }}</span>
+                <span class="proto-tag">{{ activeCustom.type.toUpperCase() }}</span>
               </div>
+              <span class="active-node-meta truncate">
+                {{ formatHostPort(activeCustom.address, activeCustom.port) }}
+                <template v-if="activeCustom.user"> · {{ activeCustom.user }}</template>
+              </span>
             </div>
-            <button type="button" class="button compact-btn" :disabled="testing || saving" @click="testActive">
-              <PlugZap :size="14" aria-hidden="true" />
-              {{ testing ? t('测试中…') : t('测试代理') }}
-            </button>
-          </template>
-          <template v-else-if="!customProxies.length">
-            <p class="empty-node-hint">{{ t('尚未添加自定义代理，请先添加 HTTP 或 SOCKS5 代理。') }}</p>
-            <button type="button" class="button compact-btn" @click="customPanel?.openCreate()">
-              <Plus :size="14" aria-hidden="true" />
-              {{ t('添加代理') }}
-            </button>
-          </template>
-          <p v-else class="empty-node-hint">{{ t('请在下方自定义代理列表中点击一项启用。') }}</p>
+          </div>
+          <button type="button" class="button compact-btn" :disabled="testing || saving" @click="testActive">
+            <PlugZap :size="14" aria-hidden="true" />
+            {{ testing ? t('测试中…') : t('测试代理') }}
+          </button>
         </div>
 
-        <div v-else-if="viewMode === 'node'" class="active-node-row">
-          <template v-if="activeNode">
-            <div class="active-node-info">
-              <span class="active-dot" aria-hidden="true" />
-              <div class="active-node-copy">
-                <div class="active-node-title">
-                  <span class="active-node-name truncate">{{ activeNode.name }}</span>
-                  <span class="proto-tag">{{ formatProtocolLabel(activeNode.protocol) }}</span>
-                  <span v-if="activeNode.activeCore" class="core-tag" :data-core="activeNode.activeCore">
-                    {{ formatCoreLabel(activeNode.activeCore) }}
-                  </span>
-                </div>
-                <span class="active-node-meta truncate">{{ formatHostPort(activeNode.server, activeNode.port) }}</span>
+        <div v-else-if="viewMode === 'node' && activeNode" class="active-node-row">
+          <div class="active-node-info">
+            <span class="active-dot" aria-hidden="true" />
+            <div class="active-node-copy">
+              <div class="active-node-title">
+                <span class="active-node-name truncate">{{ activeNode.name }}</span>
+                <span class="proto-tag">{{ formatProtocolLabel(activeNode.protocol) }}</span>
+                <span v-if="activeNode.activeCore" class="core-tag" :data-core="activeNode.activeCore">
+                  {{ formatCoreLabel(activeNode.activeCore) }}
+                </span>
               </div>
+              <span class="active-node-meta truncate">{{ formatHostPort(activeNode.server, activeNode.port) }}</span>
             </div>
-            <button type="button" class="button compact-btn" :disabled="testing || saving" @click="testActive">
-              <PlugZap :size="14" aria-hidden="true" />
-              {{ testing ? t('测试中…') : t('测试节点') }}
-            </button>
-          </template>
-          <template v-else-if="!proxyNodes.length">
-            <p class="empty-node-hint">{{ t('尚未导入代理节点，请先粘贴导入链接或添加订阅。') }}</p>
-            <button type="button" class="button compact-btn" @click="nodesPanel?.openImport()">
-              <ClipboardPaste :size="14" aria-hidden="true" />
-              {{ t('粘贴导入') }}
-            </button>
-          </template>
-          <p v-else class="empty-node-hint">{{ t('请在下方节点列表中点击一个节点启用。') }}</p>
+          </div>
+          <button type="button" class="button compact-btn" :disabled="testing || saving" @click="testActive">
+            <PlugZap :size="14" aria-hidden="true" />
+            {{ testing ? t('测试中…') : t('测试节点') }}
+          </button>
         </div>
       </div>
     </section>
 
     <CustomProxiesPanel
       v-if="viewMode === 'custom'"
-      ref="customPanel"
       :active-custom-id="activeGlobalCustomId"
       :busy="saving"
       @select="(item) => activateCustomProxy(item)"
     />
 
     <template v-else-if="viewMode === 'node'">
-      <ProxyNodesPanel ref="nodesPanel" :active-node-id="activeGlobalNodeId" :busy="saving" @select="(node) => activateNode(node)" />
+      <ProxyNodesPanel :active-node-id="activeGlobalNodeId" :busy="saving" @select="(node) => activateNode(node)" />
 
       <section class="pref-section">
         <h3>{{ t('代理引擎') }}</h3>
@@ -622,12 +599,6 @@ function formatHostPort(host: string, portNum: number): string {
   font-family: var(--mono);
   font-size: 11.5px;
   line-height: 1.35;
-}
-.empty-node-hint {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12.5px;
-  line-height: 1.45;
 }
 .compact-btn {
   height: 32px;
