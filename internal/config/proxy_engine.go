@@ -477,15 +477,17 @@ type cachedProxyEntry struct {
 }
 
 type proxyNodeRuntime struct {
-	mu      sync.Mutex
-	entries map[string]cachedProxyEntry
-	xray    *xrayNodeRuntime
+	mu       sync.Mutex
+	entries  map[string]cachedProxyEntry
+	xray     *xrayNodeRuntime
+	external *externalCoreManager
 }
 
 func newProxyNodeRuntime() *proxyNodeRuntime {
 	return &proxyNodeRuntime{
-		entries: make(map[string]cachedProxyEntry),
-		xray:    newXrayNodeRuntime(),
+		entries:  make(map[string]cachedProxyEntry),
+		xray:     newXrayNodeRuntime(),
+		external: newExternalCoreManager(),
 	}
 }
 
@@ -528,15 +530,19 @@ func (r *proxyNodeRuntime) getOrCreateMihomo(nodeID string, configJSON []byte) (
 	return proxy, nil
 }
 
-func (r *proxyNodeRuntime) dial(ctx context.Context, coreName, nodeID string, mihomoJSON, xrayJSON []byte, addr string) (net.Conn, error) {
-	if coreName == ProxyCoreXray && len(xrayJSON) > 0 {
+func (r *proxyNodeRuntime) dial(ctx context.Context, coreName, externalExe, nodeID string, mihomoJSON, xrayJSON []byte, addr string) (net.Conn, error) {
+	useXray := (coreName == ProxyCoreXray && len(xrayJSON) > 0) || (len(mihomoJSON) == 0 && len(xrayJSON) > 0)
+	if useXray {
+		if externalExe != "" {
+			return r.external.dial(ctx, ProxyCoreXray, externalExe, nodeID, xrayJSON, addr)
+		}
 		return r.xray.dial(ctx, nodeID, xrayJSON, addr)
 	}
 	if len(mihomoJSON) == 0 {
-		if len(xrayJSON) > 0 {
-			return r.xray.dial(ctx, nodeID, xrayJSON, addr)
-		}
 		return nil, errors.New("代理节点配置损坏")
+	}
+	if externalExe != "" {
+		return r.external.dial(ctx, ProxyCoreMihomo, externalExe, nodeID, mihomoJSON, addr)
 	}
 	p, err := r.getOrCreateMihomo(nodeID, mihomoJSON)
 	if err != nil {
@@ -549,15 +555,19 @@ func (r *proxyNodeRuntime) dial(ctx context.Context, coreName, nodeID string, mi
 	return p.DialContext(ctx, &meta)
 }
 
-func (r *proxyNodeRuntime) urlTest(ctx context.Context, coreName, nodeID string, mihomoJSON, xrayJSON []byte, testURL string) (int, error) {
-	if coreName == ProxyCoreXray && len(xrayJSON) > 0 {
+func (r *proxyNodeRuntime) urlTest(ctx context.Context, coreName, externalExe, nodeID string, mihomoJSON, xrayJSON []byte, testURL string) (int, error) {
+	useXray := (coreName == ProxyCoreXray && len(xrayJSON) > 0) || (len(mihomoJSON) == 0 && len(xrayJSON) > 0)
+	if useXray {
+		if externalExe != "" {
+			return r.external.urlTest(ctx, ProxyCoreXray, externalExe, nodeID, xrayJSON, testURL)
+		}
 		return r.xray.urlTest(ctx, nodeID, xrayJSON, testURL)
 	}
 	if len(mihomoJSON) == 0 {
-		if len(xrayJSON) > 0 {
-			return r.xray.urlTest(ctx, nodeID, xrayJSON, testURL)
-		}
 		return 0, errors.New("代理节点配置损坏")
+	}
+	if externalExe != "" {
+		return r.external.urlTest(ctx, ProxyCoreMihomo, externalExe, nodeID, mihomoJSON, testURL)
 	}
 	p, err := r.getOrCreateMihomo(nodeID, mihomoJSON)
 	if err != nil {
@@ -591,6 +601,25 @@ func (r *proxyNodeRuntime) evict(ids ...string) {
 		_ = p.Close()
 	}
 	r.xray.evict(ids...)
+	r.external.evictNodes(ids...)
+}
+
+func (r *proxyNodeRuntime) evictCore(coreName string) {
+	if coreName == ProxyCoreMihomo {
+		r.mu.Lock()
+		toClose := make([]constant.Proxy, 0, len(r.entries))
+		for _, entry := range r.entries {
+			toClose = append(toClose, entry.proxy)
+		}
+		clear(r.entries)
+		r.mu.Unlock()
+		for _, p := range toClose {
+			_ = p.Close()
+		}
+	} else if coreName == ProxyCoreXray {
+		r.xray.closeAll()
+	}
+	r.external.evictCore(coreName)
 }
 
 func (r *proxyNodeRuntime) closeAll() {
@@ -605,4 +634,5 @@ func (r *proxyNodeRuntime) closeAll() {
 		_ = p.Close()
 	}
 	r.xray.closeAll()
+	r.external.closeAll()
 }

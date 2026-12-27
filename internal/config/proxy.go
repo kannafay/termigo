@@ -35,16 +35,18 @@ const (
 // ProxyConfig is the public view of Termigo's global proxy settings.
 // Plaintext proxy passwords never cross the Wails RPC boundary.
 type ProxyConfig struct {
-	Type        string `json:"type"`
-	Address     string `json:"address,omitempty"`
-	Port        int    `json:"port,omitempty"`
-	User        string `json:"user,omitempty"`
-	HasPassword bool   `json:"hasPassword,omitempty"`
-	NodeID      string `json:"nodeId,omitempty"`
-	Core        string `json:"core,omitempty"` // "", "xray", "mihomo"
-	ApplyApp    bool   `json:"applyApp"`
-	ApplySSH    bool   `json:"applySsh"`
-	BypassLocal bool   `json:"bypassLocal"`
+	Type          string `json:"type"`
+	Address       string `json:"address,omitempty"`
+	Port          int    `json:"port,omitempty"`
+	User          string `json:"user,omitempty"`
+	HasPassword   bool   `json:"hasPassword,omitempty"`
+	NodeID        string `json:"nodeId,omitempty"`
+	Core          string `json:"core,omitempty"`          // "", "xray", "mihomo"
+	XrayVersion   string `json:"xrayVersion,omitempty"`   // "" = builtin, or installed tag
+	MihomoVersion string `json:"mihomoVersion,omitempty"` // "" = builtin, or installed tag
+	ApplyApp      bool   `json:"applyApp"`
+	ApplySSH      bool   `json:"applySsh"`
+	BypassLocal   bool   `json:"bypassLocal"`
 }
 
 // ProxyUpdate carries user changes from Settings -> Proxy.
@@ -73,6 +75,8 @@ type storedProxy struct {
 	SealedPassword []byte `json:"sealedPassword,omitempty"`
 	NodeID         string `json:"nodeId,omitempty"`
 	Core           string `json:"core,omitempty"`
+	XrayVersion    string `json:"xrayVersion,omitempty"`
+	MihomoVersion  string `json:"mihomoVersion,omitempty"`
 	ApplyApp       bool   `json:"applyApp"`
 	ApplySSH       bool   `json:"applySsh"`
 	BypassLocal    bool   `json:"bypassLocal"`
@@ -89,16 +93,18 @@ func defaultStoredProxy() storedProxy {
 
 func (p storedProxy) public() ProxyConfig {
 	return ProxyConfig{
-		Type:        p.Type,
-		Address:     p.Address,
-		Port:        p.Port,
-		User:        p.User,
-		HasPassword: len(p.SealedPassword) > 0,
-		NodeID:      p.NodeID,
-		Core:        p.Core,
-		ApplyApp:    p.ApplyApp,
-		ApplySSH:    p.ApplySSH,
-		BypassLocal: p.BypassLocal,
+		Type:          p.Type,
+		Address:       p.Address,
+		Port:          p.Port,
+		User:          p.User,
+		HasPassword:   len(p.SealedPassword) > 0,
+		NodeID:        p.NodeID,
+		Core:          p.Core,
+		XrayVersion:   p.XrayVersion,
+		MihomoVersion: p.MihomoVersion,
+		ApplyApp:      p.ApplyApp,
+		ApplySSH:      p.ApplySSH,
+		BypassLocal:   p.BypassLocal,
 	}
 }
 
@@ -173,6 +179,12 @@ func (s *Service) loadProxyLocked() (storedProxy, error) {
 	}
 	if item.Core != ProxyCoreAuto && item.Core != ProxyCoreXray && item.Core != ProxyCoreMihomo {
 		item.Core = ProxyCoreAuto
+	}
+	if item.XrayVersion != "" && !validCoreVersion(item.XrayVersion) {
+		item.XrayVersion = ""
+	}
+	if item.MihomoVersion != "" && !validCoreVersion(item.MihomoVersion) {
+		item.MihomoVersion = ""
 	}
 	s.proxy = item
 	s.proxyLoaded = true
@@ -283,6 +295,23 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 		return storedProxy{}, errors.New("不支持的代理内核")
 	}
 
+	xrayVer := existing.XrayVersion
+	if v := strings.TrimSpace(update.XrayVersion); v != "" {
+		if strings.EqualFold(v, "builtin") {
+			xrayVer = ""
+		} else if validCoreVersion(v) {
+			xrayVer = v
+		}
+	}
+	mihomoVer := existing.MihomoVersion
+	if v := strings.TrimSpace(update.MihomoVersion); v != "" {
+		if strings.EqualFold(v, "builtin") {
+			mihomoVer = ""
+		} else if validCoreVersion(v) {
+			mihomoVer = v
+		}
+	}
+
 	return storedProxy{
 		Version:        1,
 		Type:           kind,
@@ -292,6 +321,8 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 		SealedPassword: sealed,
 		NodeID:         nodeID,
 		Core:           corePref,
+		XrayVersion:    xrayVer,
+		MihomoVersion:  mihomoVer,
 		ApplyApp:       update.ApplyApp,
 		ApplySSH:       update.ApplySSH,
 		BypassLocal:    update.BypassLocal,

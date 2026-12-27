@@ -34,19 +34,22 @@ func Resolve(executable string, portable bool) (Profile, error) {
 }
 
 type Service struct {
-	profile         Profile
-	chooseBackup    func() (string, error)
-	proxyMu         sync.Mutex
-	proxy           storedProxy
-	proxyLoaded     bool
-	proxyGen        uint64
-	proxyNodesMu    sync.Mutex
-	proxyNodes      storedProxyNodes
-	proxyNodesLoad  bool
-	proxyRuntime    *proxyNodeRuntime
-	testURLOverride string
-	windowMu        sync.Mutex
-	resetWindow     func()
+	profile             Profile
+	chooseBackup        func() (string, error)
+	proxyMu             sync.Mutex
+	proxy               storedProxy
+	proxyLoaded         bool
+	proxyGen            uint64
+	proxyNodesMu        sync.Mutex
+	proxyNodes          storedProxyNodes
+	proxyNodesLoad      bool
+	proxyRuntime        *proxyNodeRuntime
+	proxyCoresMu        sync.Mutex
+	proxyCoreReleases   map[string][]cachedCoreRelease
+	coreAPIBaseOverride string
+	testURLOverride     string
+	windowMu            sync.Mutex
+	resetWindow         func()
 }
 
 func New(profile Profile, chooseBackup func() (string, error)) *Service {

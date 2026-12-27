@@ -2,6 +2,7 @@ import { shallowRef } from 'vue'
 import {
   Config,
   type ProxyConfig,
+  type ProxyCoresSnapshot,
   type ProxyNode,
   type ProxyNodeImportResult,
   type ProxyNodeSnapshot,
@@ -33,6 +34,7 @@ export {
 export const globalProxy = shallowRef<ProxyConfig>(defaultGlobalProxy())
 export const proxyNodes = shallowRef<ProxyNode[]>([])
 export const proxySubscriptions = shallowRef<ProxySubscription[]>([])
+export const proxyCores = shallowRef<ProxyCoresSnapshot | null>(null)
 
 function applySnapshot(snapshot: ProxyNodeSnapshot | null | undefined): ProxyNodeSnapshot {
   const subscriptions = snapshot?.subscriptions ?? []
@@ -96,6 +98,9 @@ export async function resetGlobalProxy(): Promise<ProxyConfig> {
   globalProxy.value = next
   proxySubscriptions.value = []
   proxyNodes.value = []
+  if (proxyCores.value) {
+    void loadProxyCores()
+  }
   return next
 }
 
@@ -187,4 +192,69 @@ export async function testProxyNodes(ids: string[] = []): Promise<ProxyNodeTestR
   const results = (await Config.TestProxyNodes(ids)) ?? []
   mergeTestResults(results)
   return results
+}
+
+export async function loadProxyCores(): Promise<ProxyCoresSnapshot | null> {
+  try {
+    const snap = await Config.GetProxyCores()
+    proxyCores.value = snap
+    return snap
+  } catch {
+    return proxyCores.value
+  }
+}
+
+export async function checkProxyCoreUpdates(
+  coreName: '' | 'all' | 'xray' | 'mihomo' = 'all',
+  includePrerelease = false,
+): Promise<ProxyCoresSnapshot> {
+  try {
+    const snap = await Config.CheckProxyCoreUpdates(coreName, includePrerelease)
+    proxyCores.value = snap
+    return snap
+  } catch (e) {
+    await loadProxyCores()
+    throw e
+  }
+}
+
+export async function installProxyCoreVersion(
+  coreName: string,
+  version: string,
+  activate = true,
+): Promise<ProxyCoresSnapshot> {
+  try {
+    const snap = await Config.InstallProxyCoreVersion(coreName, version, activate)
+    proxyCores.value = snap
+    if (activate) await loadGlobalProxy()
+    return snap
+  } catch (e) {
+    await loadProxyCores()
+    throw e
+  }
+}
+
+export async function selectProxyCoreVersion(
+  coreName: string,
+  version: string,
+): Promise<ProxyCoresSnapshot> {
+  const snap = await Config.SelectProxyCoreVersion(coreName, version)
+  proxyCores.value = snap
+  await loadGlobalProxy()
+  return snap
+}
+
+export async function deleteProxyCoreVersion(
+  coreName: string,
+  version: string,
+): Promise<ProxyCoresSnapshot> {
+  try {
+    const snap = await Config.DeleteProxyCoreVersion(coreName, version)
+    proxyCores.value = snap
+    await loadGlobalProxy()
+    return snap
+  } catch (e) {
+    await loadProxyCores()
+    throw e
+  }
 }

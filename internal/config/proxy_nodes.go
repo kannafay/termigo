@@ -1091,7 +1091,8 @@ func (s *Service) runSingleNodeTest(ctx context.Context, coreName string, node s
 	testCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	testedAt := time.Now().UTC().Format(time.RFC3339)
-	ms, err := s.runtime().urlTest(testCtx, coreName, node.ID, node.ConfigJSON, node.XrayConfigJSON, s.proxyTestURL())
+	_, externalExe := s.selectedCoreVersion(coreName)
+	ms, err := s.runtime().urlTest(testCtx, coreName, externalExe, node.ID, node.ConfigJSON, node.XrayConfigJSON, s.proxyTestURL())
 	if err != nil {
 		msg := "连接失败或超时"
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(testCtx.Err(), context.DeadlineExceeded) {
@@ -1155,7 +1156,8 @@ func (s *Service) DialProxyNode(ctx context.Context, nodeID, network, addr strin
 		return nil, err
 	}
 	coreName := resolveNodeCore(s.preferredProxyCore(), node)
-	return s.runtime().dial(ctx, coreName, node.ID, node.ConfigJSON, node.XrayConfigJSON, addr)
+	_, externalExe := s.selectedCoreVersion(coreName)
+	return s.runtime().dial(ctx, coreName, externalExe, node.ID, node.ConfigJSON, node.XrayConfigJSON, addr)
 }
 
 // ShutdownProxyNodes closes all active embedded proxy node transports.

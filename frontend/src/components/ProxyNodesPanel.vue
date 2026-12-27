@@ -51,11 +51,23 @@ const emit = defineEmits<{
   select: [node: ProxyNode]
 }>()
 
+const activeTab = shallowRef<'nodes' | 'subs'>('nodes')
 const source = shallowRef('all')
 const search = shallowRef('')
 const batchTesting = shallowRef(false)
 const testingIds = ref<Set<string>>(new Set())
 const refreshingSubIds = ref<Set<string>>(new Set())
+
+const panelTabs = computed(() => [
+  {
+    value: 'nodes',
+    label: proxyNodes.value.length ? `${t('代理节点')} (${proxyNodes.value.length})` : t('代理节点'),
+  },
+  {
+    value: 'subs',
+    label: proxySubscriptions.value.length ? `${t('订阅与配置')} (${proxySubscriptions.value.length})` : t('订阅与配置'),
+  },
+])
 
 // Paste import dialog
 const importOpen = shallowRef(false)
@@ -141,6 +153,7 @@ async function submitImport() {
     const res = await importProxyNodes(importText.value)
     importOpen.value = false
     importText.value = ''
+    activeTab.value = 'nodes'
     if (res.skipped > 0) {
       toast.success(t('已导入 {0} 个节点，跳过 {1} 个无效项', res.added, res.skipped))
     } else {
@@ -228,6 +241,7 @@ async function submitSubscription() {
       subOpen.value = false
       subName.value = ''
       subFile.value = null
+      activeTab.value = 'subs'
       if (res.skipped > 0) {
         toast.success(t('已导入配置，新增 {0} 个节点，跳过 {1} 个无效项', res.added, res.skipped))
       } else {
@@ -252,6 +266,7 @@ async function submitSubscription() {
     subOpen.value = false
     subName.value = ''
     subUrl.value = ''
+    activeTab.value = 'subs'
     if (res.skipped > 0) {
       toast.success(t('已添加订阅，导入 {0} 个节点，跳过 {1} 个无效项', res.added, res.skipped))
     } else {
@@ -262,6 +277,12 @@ async function submitSubscription() {
   } finally {
     subSaving.value = false
   }
+}
+
+function inspectSub(sub: ProxySubscription) {
+  source.value = sub.id
+  search.value = ''
+  activeTab.value = 'nodes'
 }
 
 function startReplaceSubFile(sub: ProxySubscription) {
@@ -415,88 +436,16 @@ defineExpose({ openImport, openAddSubscription })
 <template>
   <div class="nodes-panel">
     <section class="pref-section">
-      <div class="section-head">
-        <h3>{{ t('订阅与配置') }}</h3>
-        <div class="head-actions">
-          <button type="button" class="head-action" :disabled="busy" @click="openAddSubscription('file')">
-            <FileUp :size="13" aria-hidden="true" />
-            {{ t('导入文件') }}
-          </button>
-          <button type="button" class="head-action" :disabled="busy" @click="openAddSubscription('url')">
-            <Plus :size="13" aria-hidden="true" />
-            {{ t('添加订阅') }}
-          </button>
-        </div>
-      </div>
-      <input
-        ref="replaceFileInput"
-        type="file"
-        accept=".yaml,.yml,.json,.txt,.conf,text/plain,application/json"
-        hidden
-        @change="onReplaceSubFilePick"
-      />
-      <div class="pref-card">
-        <div v-if="!proxySubscriptions.length" class="empty-row">
-          <p class="empty-copy">{{ t('支持远程订阅链接，或直接导入本地 Clash YAML / Xray JSON 配置文件') }}</p>
-          <button type="button" class="button compact-btn" :disabled="busy" @click="openAddSubscription('url')">
-            <Link2 :size="14" aria-hidden="true" />
-            {{ t('添加订阅') }}
-          </button>
-        </div>
-        <div v-for="sub in proxySubscriptions" :key="sub.id" class="sub-row">
-          <div class="sub-main">
-            <div class="sub-title-line">
-              <span class="sub-name truncate">{{ sub.name }}</span>
-              <span v-if="sub.kind === 'file'" class="subtle-tag">{{ t('本地文件') }}</span>
-              <span v-else-if="sub.useProxy" class="subtle-tag">{{ t('代理拉取') }}</span>
-            </div>
-            <p class="sub-meta truncate" :class="{ failed: !!sub.lastError }">
-              <template v-if="sub.lastError">{{ sub.lastError }}</template>
-              <template v-else>
-                {{ t('{0} 个节点', sub.nodeCount) }}
-                <template v-if="sub.kind === 'file' && sub.fileName && sub.fileName !== sub.name">
-                  · {{ sub.fileName }}
-                </template>
-                <template v-if="formatUpdatedAt(sub.updatedAt)"> · {{ formatUpdatedAt(sub.updatedAt) }}</template>
-              </template>
-            </p>
-          </div>
-          <div class="row-actions">
-            <AppTooltip :text="sub.kind === 'file' ? t('重新导入文件') : t('更新订阅')">
-              <button
-                type="button"
-                class="icon-btn"
-                :aria-label="sub.kind === 'file' ? t('重新导入文件') : t('更新订阅')"
-                :disabled="refreshingSubIds.has(sub.id)"
-                @click="sub.kind === 'file' ? startReplaceSubFile(sub) : refreshSub(sub)"
-              >
-                <FileUp v-if="sub.kind === 'file'" :size="14" aria-hidden="true" />
-                <RefreshCw v-else :size="14" :class="{ spin: refreshingSubIds.has(sub.id) }" aria-hidden="true" />
-              </button>
-            </AppTooltip>
-            <AppTooltip :text="t('删除订阅')">
-              <button
-                type="button"
-                class="icon-btn danger"
-                :aria-label="t('删除订阅')"
-                :disabled="refreshingSubIds.has(sub.id)"
-                @click="deletingSub = sub"
-              >
-                <Trash2 :size="14" aria-hidden="true" />
-              </button>
-            </AppTooltip>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="pref-section">
-      <div class="section-head">
-        <h3>
-          {{ t('代理节点') }}
-          <span v-if="proxyNodes.length" class="section-count">· {{ proxyNodes.length }}</span>
-        </h3>
-        <div class="head-actions">
+      <div class="tabs-head">
+        <SegmentedControl
+          :model-value="activeTab"
+          class="panel-tabs"
+          :label="t('节点与订阅')"
+          :items="panelTabs"
+          fit
+          @update:model-value="(val) => { activeTab = val === 'subs' ? 'subs' : 'nodes' }"
+        />
+        <div v-if="activeTab === 'nodes'" class="head-actions">
           <button
             v-if="effectiveSource === 'manual' && manualCount > 0"
             type="button"
@@ -522,105 +471,195 @@ defineExpose({ openImport, openAddSubscription })
             {{ batchTesting ? t('测速中…') : t('全部测速') }}
           </button>
         </div>
-      </div>
-      <div class="pref-card">
-        <div v-if="!proxyNodes.length" class="empty-row">
-          <p class="empty-copy">{{ t('支持粘贴 vless、vmess、trojan、ss、hy2、tuic 等分享链接或 Clash YAML') }}</p>
-          <button type="button" class="button compact-btn" :disabled="busy" @click="openImport">
-            <ClipboardPaste :size="14" aria-hidden="true" />
-            {{ t('粘贴导入') }}
+        <div v-else class="head-actions">
+          <button type="button" class="head-action" :disabled="busy" @click="openAddSubscription('file')">
+            <FileUp :size="13" aria-hidden="true" />
+            {{ t('导入文件') }}
+          </button>
+          <button type="button" class="head-action" :disabled="busy" @click="openAddSubscription('url')">
+            <Plus :size="13" aria-hidden="true" />
+            {{ t('添加订阅') }}
           </button>
         </div>
-        <template v-else>
-          <div class="filter-bar">
-            <div class="search-box">
-              <Search :size="14" class="search-icon" aria-hidden="true" />
-              <input
-                v-model="search"
-                type="text"
-                class="search-input"
-                spellcheck="false"
-                :placeholder="t('搜索节点名称、地址或协议…')"
-                :aria-label="t('搜索节点名称、地址或协议…')"
-              />
-              <button
-                v-if="search"
-                type="button"
-                class="search-clear"
-                :aria-label="t('清除搜索')"
-                @click="search = ''"
-              >
-                <X :size="13" aria-hidden="true" />
-              </button>
-            </div>
-            <AppSelect
-              v-if="proxySubscriptions.length > 0"
-              v-model="source"
-              class="source-select"
-              :label="t('节点来源')"
-              :items="sourceOptions"
-              hide-label
-              compact
-            />
+      </div>
+
+      <input
+        ref="replaceFileInput"
+        type="file"
+        accept=".yaml,.yml,.json,.txt,.conf,text/plain,application/json"
+        hidden
+        @change="onReplaceSubFilePick"
+      />
+
+      <div class="pref-card">
+        <template v-if="activeTab === 'nodes'">
+          <div v-if="!proxyNodes.length" class="empty-row">
+            <p class="empty-copy">{{ t('支持粘贴 vless、vmess、trojan、ss、hy2、tuic 等分享链接或 Clash YAML') }}</p>
+            <button type="button" class="button compact-btn" :disabled="busy" @click="openImport">
+              <ClipboardPaste :size="14" aria-hidden="true" />
+              {{ t('粘贴导入') }}
+            </button>
           </div>
-          <div v-if="!filteredNodes.length" class="empty-match">
-            {{ t('没有匹配的代理节点') }}
-          </div>
-          <ScrollArea v-else class="nodes-scroll" padding="0">
-            <div class="nodes-list" role="list">
-              <div
-                v-for="node in filteredNodes"
-                :key="node.id"
-                class="node-row"
-                :class="{ active: activeNodeId === node.id }"
-                role="listitem"
-              >
+          <template v-else>
+            <div class="filter-bar">
+              <div class="search-box">
+                <Search :size="14" class="search-icon" aria-hidden="true" />
+                <input
+                  v-model="search"
+                  type="text"
+                  class="search-input"
+                  spellcheck="false"
+                  :placeholder="t('搜索节点名称、地址或协议…')"
+                  :aria-label="t('搜索节点名称、地址或协议…')"
+                />
                 <button
+                  v-if="search"
                   type="button"
-                  class="node-main"
-                  :aria-pressed="activeNodeId === node.id"
-                  :disabled="busy"
-                  @click="emit('select', node)"
+                  class="search-clear"
+                  :aria-label="t('清除搜索')"
+                  @click="search = ''"
                 >
-                  <span class="radio-mark" :class="{ checked: activeNodeId === node.id }" aria-hidden="true">
-                    <Check v-if="activeNodeId === node.id" :size="11" :stroke-width="2.6" />
-                  </span>
-                  <span class="node-copy">
-                    <span class="node-title-line">
-                      <span class="node-name truncate">{{ node.name }}</span>
-                      <span class="proto-tag">{{ formatProtocolLabel(node.protocol) }}</span>
-                      <span v-if="node.activeCore" class="core-tag" :data-core="node.activeCore">
-                        {{ formatCoreLabel(node.activeCore) }}
+                  <X :size="13" aria-hidden="true" />
+                </button>
+              </div>
+              <AppSelect
+                v-if="proxySubscriptions.length > 0"
+                v-model="source"
+                class="source-select"
+                :label="t('节点来源')"
+                :items="sourceOptions"
+                hide-label
+                compact
+              />
+            </div>
+            <div v-if="!filteredNodes.length" class="empty-match">
+              {{ t('没有匹配的代理节点') }}
+            </div>
+            <ScrollArea v-else class="nodes-scroll" padding="0">
+              <div class="nodes-list" role="list">
+                <div
+                  v-for="node in filteredNodes"
+                  :key="node.id"
+                  class="node-row"
+                  :class="{ active: activeNodeId === node.id }"
+                  role="listitem"
+                >
+                  <button
+                    type="button"
+                    class="node-main"
+                    :aria-pressed="activeNodeId === node.id"
+                    :disabled="busy"
+                    @click="emit('select', node)"
+                  >
+                    <span class="radio-mark" :class="{ checked: activeNodeId === node.id }" aria-hidden="true">
+                      <Check v-if="activeNodeId === node.id" :size="11" :stroke-width="2.6" />
+                    </span>
+                    <span class="node-copy">
+                      <span class="node-title-line">
+                        <span class="node-name truncate">{{ node.name }}</span>
+                        <span class="proto-tag">{{ formatProtocolLabel(node.protocol) }}</span>
+                        <span v-if="node.activeCore" class="core-tag" :data-core="node.activeCore">
+                          {{ formatCoreLabel(node.activeCore) }}
+                        </span>
+                      </span>
+                      <span class="node-meta truncate">
+                        {{ formatEndpoint(node) }}
+                        <template v-if="effectiveSource === 'all' && node.subscriptionId && subscriptionNameMap.get(node.subscriptionId)">
+                          · {{ subscriptionNameMap.get(node.subscriptionId) }}
+                        </template>
                       </span>
                     </span>
-                    <span class="node-meta truncate">
-                      {{ formatEndpoint(node) }}
-                      <template v-if="effectiveSource === 'all' && node.subscriptionId && subscriptionNameMap.get(node.subscriptionId)">
-                        · {{ subscriptionNameMap.get(node.subscriptionId) }}
+                  </button>
+                  <div class="row-actions">
+                    <AppTooltip :text="node.lastError || t('点击测速')">
+                      <button
+                        type="button"
+                        class="latency-pill"
+                        :data-tone="testingIds.has(node.id) ? 'testing' : latencyTone(node.latencyMs)"
+                        :disabled="testingIds.has(node.id) || batchTesting"
+                        @click="testSingle(node)"
+                      >
+                        <LoaderCircle v-if="testingIds.has(node.id)" :size="12" class="spin" aria-hidden="true" />
+                        <span v-else>{{ latencyLabel(node) }}</span>
+                      </button>
+                    </AppTooltip>
+                    <AppTooltip :text="t('删除节点')">
+                      <button
+                        type="button"
+                        class="icon-btn danger"
+                        :aria-label="t('删除节点')"
+                        :disabled="busy || testingIds.has(node.id)"
+                        @click="removeNode(node)"
+                      >
+                        <Trash2 :size="14" aria-hidden="true" />
+                      </button>
+                    </AppTooltip>
+                  </div>
+                </div>
+              </div>
+            </ScrollArea>
+          </template>
+        </template>
+
+        <template v-else>
+          <div v-if="!proxySubscriptions.length" class="empty-row">
+            <p class="empty-copy">{{ t('支持远程订阅链接，或直接导入本地 Clash YAML / Xray JSON 配置文件') }}</p>
+            <div class="empty-actions">
+              <button type="button" class="button compact-btn" :disabled="busy" @click="openAddSubscription('file')">
+                <FileUp :size="14" aria-hidden="true" />
+                {{ t('导入文件') }}
+              </button>
+              <button type="button" class="button compact-btn" :disabled="busy" @click="openAddSubscription('url')">
+                <Link2 :size="14" aria-hidden="true" />
+                {{ t('添加订阅') }}
+              </button>
+            </div>
+          </div>
+          <ScrollArea v-else class="nodes-scroll" padding="0">
+            <div class="subs-list" role="list">
+              <div v-for="sub in proxySubscriptions" :key="sub.id" class="sub-row" role="listitem">
+                <button
+                  type="button"
+                  class="sub-main"
+                  :title="t('查看该订阅的节点')"
+                  @click="inspectSub(sub)"
+                >
+                  <span class="sub-title-line">
+                    <span class="sub-name truncate">{{ sub.name }}</span>
+                    <span v-if="sub.kind === 'file'" class="subtle-tag">{{ t('本地文件') }}</span>
+                    <span v-else-if="sub.useProxy" class="subtle-tag">{{ t('代理拉取') }}</span>
+                  </span>
+                  <span class="sub-meta truncate" :class="{ failed: !!sub.lastError }">
+                    <template v-if="sub.lastError">{{ sub.lastError }}</template>
+                    <template v-else>
+                      {{ t('{0} 个节点', sub.nodeCount) }}
+                      <template v-if="sub.kind === 'file' && sub.fileName && sub.fileName !== sub.name">
+                        · {{ sub.fileName }}
                       </template>
-                    </span>
+                      <template v-if="formatUpdatedAt(sub.updatedAt)"> · {{ formatUpdatedAt(sub.updatedAt) }}</template>
+                    </template>
                   </span>
                 </button>
                 <div class="row-actions">
-                  <AppTooltip :text="node.lastError || t('点击测速')">
+                  <AppTooltip :text="sub.kind === 'file' ? t('重新导入文件') : t('更新订阅')">
                     <button
                       type="button"
-                      class="latency-pill"
-                      :data-tone="testingIds.has(node.id) ? 'testing' : latencyTone(node.latencyMs)"
-                      :disabled="testingIds.has(node.id) || batchTesting"
-                      @click="testSingle(node)"
+                      class="icon-btn"
+                      :aria-label="sub.kind === 'file' ? t('重新导入文件') : t('更新订阅')"
+                      :disabled="refreshingSubIds.has(sub.id)"
+                      @click="sub.kind === 'file' ? startReplaceSubFile(sub) : refreshSub(sub)"
                     >
-                      <LoaderCircle v-if="testingIds.has(node.id)" :size="12" class="spin" aria-hidden="true" />
-                      <span v-else>{{ latencyLabel(node) }}</span>
+                      <FileUp v-if="sub.kind === 'file'" :size="14" aria-hidden="true" />
+                      <RefreshCw v-else :size="14" :class="{ spin: refreshingSubIds.has(sub.id) }" aria-hidden="true" />
                     </button>
                   </AppTooltip>
-                  <AppTooltip :text="t('删除节点')">
+                  <AppTooltip :text="t('删除订阅')">
                     <button
                       type="button"
                       class="icon-btn danger"
-                      :aria-label="t('删除节点')"
-                      :disabled="busy || testingIds.has(node.id)"
-                      @click="removeNode(node)"
+                      :aria-label="t('删除订阅')"
+                      :disabled="refreshingSubIds.has(sub.id)"
+                      @click="deletingSub = sub"
                     >
                       <Trash2 :size="14" aria-hidden="true" />
                     </button>
@@ -809,27 +848,22 @@ defineExpose({ openImport, openAddSubscription })
 }
 .pref-section {
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
-.section-head {
+.tabs-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  padding-inline: 14px 4px;
+  padding-inline: 0 4px;
 }
-.section-head h3 {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.3;
-}
-.section-count {
-  font-variant-numeric: tabular-nums;
+.panel-tabs {
+  flex: none;
 }
 .head-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
@@ -837,7 +871,7 @@ defineExpose({ openImport, openAddSubscription })
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
+  height: 26px;
   padding: 0 8px;
   border-radius: 6px;
   color: var(--label);
@@ -862,17 +896,25 @@ defineExpose({ openImport, openAddSubscription })
 }
 .empty-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  min-height: 52px;
-  padding: 10px 14px;
+  gap: 10px 14px;
+  min-height: 54px;
+  padding: 12px 14px;
 }
 .empty-copy {
   margin: 0;
+  flex: 1 1 220px;
   color: var(--muted);
   font-size: 12.5px;
   line-height: 1.45;
+}
+.empty-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 .compact-btn {
   height: 30px;
@@ -881,14 +923,20 @@ defineExpose({ openImport, openAddSubscription })
   font-size: 12.5px;
   flex-shrink: 0;
 }
+.subs-list {
+  display: grid;
+}
 .sub-row {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   min-height: 50px;
-  padding: 9px 14px;
+  padding: 0 14px 0 0;
+}
+.sub-row:hover {
+  background: var(--hover);
 }
 .sub-row + .sub-row::before,
 .node-row + .node-row::before {
@@ -906,6 +954,8 @@ defineExpose({ openImport, openAddSubscription })
   flex: 1;
   display: grid;
   gap: 2px;
+  padding: 9px 6px 9px 14px;
+  text-align: left;
 }
 .sub-title-line {
   display: flex;

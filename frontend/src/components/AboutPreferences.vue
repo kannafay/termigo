@@ -1,15 +1,22 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { ArrowDownToLine, FileWarning, RefreshCw, RotateCw } from 'lucide-vue-next'
 import type { Updates } from '../composables/useUpdates'
 import { t } from '../i18n'
 import CrashLogs from './CrashLogs.vue'
+import ProxyCoreUpdates from './ProxyCoreUpdates.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 
 const props = defineProps<{ version: string; updates: Updates; saving: boolean }>()
 defineEmits<{ install: [] }>()
 const { phase, offered, failure, percent, disabled, automatic, background } = props.updates
 const logs = shallowRef(false)
+const coreUpdates = useTemplateRef('coreUpdates')
+
+function checkAllUpdates() {
+  props.updates.check()
+  void coreUpdates.value?.checkAll(true)
+}
 const status = computed(() => {
   if (props.version === 'dev') return t('开发版不参与自动更新')
   switch (phase.value) {
@@ -44,7 +51,7 @@ const status = computed(() => {
           <button v-else-if="phase === 'ready'" class="button primary compact-btn" :disabled="saving" @click="$emit('install')">
             <RotateCw :size="15" />{{ t('重启并更新') }}
           </button>
-          <button v-else class="button compact-btn" :disabled="disabled" @click="updates.check()">
+          <button v-else class="button compact-btn" :disabled="disabled" @click="checkAllUpdates">
             <RefreshCw :size="15" />{{ t('检查更新') }}
           </button>
         </div>
@@ -59,6 +66,8 @@ const status = computed(() => {
         </div>
       </div>
     </section>
+
+    <ProxyCoreUpdates ref="coreUpdates" />
 
     <section class="pref-section">
       <h2>{{ t('诊断') }}</h2>

@@ -389,7 +389,7 @@ function formatActiveEndpoint(node: ProxyNode): string {
     </section>
 
     <section class="pref-section">
-      <h3>{{ t('内置内核') }}</h3>
+      <h3>{{ t('代理引擎') }}</h3>
       <div class="pref-card">
         <div class="pref scope-row">
           <div class="scope-copy">
