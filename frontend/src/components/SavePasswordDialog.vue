@@ -6,6 +6,7 @@ import { Hosts, type Host } from '../desktop'
 import { encryptCredentials, loadCredentialEncryption } from '../credentials'
 import { useErrorMessage } from '../errors'
 import { formatTarget } from '../composables/useHosts'
+import AppCheckbox from './ui/AppCheckbox.vue'
 import AppDialog from './ui/AppDialog.vue'
 import VaultDialog from './VaultDialog.vue'
 
@@ -21,6 +22,7 @@ const emit = defineEmits<{
 }>()
 
 const saving = shallowRef(false)
+const remember = shallowRef(false)
 const vault = shallowRef<{ create: boolean }>()
 const error = useErrorMessage()
 const target = computed(() => formatTarget(props.host))
@@ -28,12 +30,20 @@ const target = computed(() => formatTarget(props.host))
 watch(
   () => props.open,
   (open) => {
-    if (!open) {
+    if (open) {
+      remember.value = false
+    } else {
       vault.value = undefined
       error.value = ''
     }
   },
 )
+
+function decline() {
+  if (saving.value) return
+  if (remember.value) emit('never')
+  else emit('dismiss')
+}
 
 async function persist() {
   if (saving.value || !props.open || !props.secret || !props.host.id) return
@@ -105,10 +115,10 @@ function onVaultUnlocked() {
       }}
     </p>
     <template #actions>
-      <button type="button" class="text-action never-btn" :disabled="saving" @click="emit('never')">
-        {{ t('不再提示') }}
-      </button>
-      <button type="button" class="button" :disabled="saving" @click="emit('dismiss')">{{ t('取消') }}</button>
+      <span class="remember">
+        <AppCheckbox v-model="remember" :disabled="saving">{{ t('记住选择') }}</AppCheckbox>
+      </span>
+      <button type="button" class="button" :disabled="saving" @click="decline">{{ t('不保存') }}</button>
       <button type="button" class="button primary" data-autofocus :disabled="saving" @click="persist">
         {{ saving ? t('保存中…') : t('保存') }}
       </button>
@@ -125,16 +135,13 @@ function onVaultUnlocked() {
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
-.never-btn {
+.remember {
   margin-right: auto;
-  height: var(--control-height);
-  padding: 0 10px;
-  border-radius: var(--control-radius);
-  font-size: 13px;
-  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
 }
-.never-btn:enabled:hover {
-  color: var(--ink);
-  background: var(--hover);
+.remember :deep(.checkbox) {
+  justify-content: flex-start;
+  padding-inline: 0 4px;
 }
 </style>

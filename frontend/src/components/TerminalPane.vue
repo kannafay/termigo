@@ -403,6 +403,7 @@ function dismissSavePassword() {
 function neverSavePassword() {
   if (props.host?.id) dismissPasswordPrompt(props.host.id)
   pendingSavePassword.value = ''
+  toast.info(t('已记住选择，之后不再提示保存此主机密码'))
   void nextTick(focusActivePane)
 }
 
@@ -410,7 +411,7 @@ function onPasswordSaved(updated: Host[]) {
   passwordSavedThisPane = true
   pendingSavePassword.value = ''
   emit('hostsUpdated', updated)
-  toast.success(t('已保存密码到凭据库'))
+  toast.success(t('已保存密码'))
   void nextTick(focusActivePane)
 }
 

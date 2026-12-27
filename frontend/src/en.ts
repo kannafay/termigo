@@ -1680,4 +1680,7 @@ export const english = {
   '无法读取安全设置，原文件已保留': 'Cannot read security settings. The original file was kept.',
   '无法访问安全设置': 'Cannot access security settings.',
   '保存安全设置失败': 'Failed to save security settings.',
+  '记住选择': 'Remember choice',
+  '不保存': "Don't save",
+  '已记住选择，之后不再提示保存此主机密码': "Choice remembered; won't ask to save password for this host again",
 } as const
