@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { Ban, Check, ClipboardPaste, Globe, Monitor, PlugZap, Radio, RefreshCw, Shield } from 'lucide-vue-next'
+import { Ban, Check, ClipboardPaste, Globe, Monitor, PlugZap, Radio, RefreshCw } from 'lucide-vue-next'
 import { message, type ProxyNode, type ProxyUpdate } from '../desktop'
 import {
   findProxyNode,
@@ -20,12 +20,14 @@ import {
 import { toast } from '../toast'
 import EndpointFields from './EndpointFields.vue'
 import ProxyNodesPanel from './ProxyNodesPanel.vue'
+import AppSelect from './ui/AppSelect.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import PasswordInput from './ui/PasswordInput.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
 const kind = shallowRef(globalProxy.value.type || '')
+const lastManualProtocol = shallowRef<'http' | 'socks5'>(globalProxy.value.type === 'socks5' ? 'socks5' : 'http')
 const address = shallowRef(globalProxy.value.address ?? '')
 const port = shallowRef(globalProxy.value.port ?? 0)
 const user = shallowRef(globalProxy.value.user ?? '')
@@ -47,9 +49,13 @@ const refreshingSystem = shallowRef(false)
 const modes = [
   { value: '', get label() { return t('关闭') }, icon: Ban },
   { value: 'system', get label() { return t('系统代理') }, icon: Monitor },
-  { value: 'http', label: 'HTTP', icon: Globe },
-  { value: 'socks5', label: 'SOCKS5', icon: Shield },
+  { value: 'custom', get label() { return t('自定义') }, icon: Globe },
   { value: 'node', get label() { return t('代理节点') }, icon: Radio },
+] as const
+
+const protocolOptions = [
+  { value: 'http', label: 'HTTP' },
+  { value: 'socks5', label: 'SOCKS5' },
 ] as const
 
 const coreModes = [
@@ -58,6 +64,8 @@ const coreModes = [
   { value: 'mihomo', label: 'mihomo' },
 ] as const
 
+const mode = computed(() => (kind.value === 'http' || kind.value === 'socks5' ? 'custom' : kind.value))
+const manualProtocol = computed(() => (kind.value === 'socks5' ? 'socks5' : 'http'))
 const activeNode = computed(() => findProxyNode(nodeId.value))
 const activeGlobalNodeId = computed(() => (kind.value === 'node' ? nodeId.value : ''))
 const systemEndpoint = computed(() => formatSystemProxyEndpoint(systemProxy.value))
@@ -65,6 +73,9 @@ const systemEndpoint = computed(() => formatSystemProxyEndpoint(systemProxy.valu
 function syncFromStore() {
   const cfg = globalProxy.value
   kind.value = cfg.type || ''
+  if (cfg.type === 'http' || cfg.type === 'socks5') {
+    lastManualProtocol.value = cfg.type
+  }
   address.value = cfg.address ?? ''
   port.value = cfg.port ?? 0
   user.value = cfg.user ?? ''
@@ -147,19 +158,22 @@ function validateFields(): boolean {
 
 function selectMode(next: string) {
   const previous = kind.value
-  kind.value = next
   userInvalid.value = false
   endpoint.value?.reset()
+  if (next === 'custom') {
+    if (previous === 'http' || previous === 'socks5') return
+    const target = lastManualProtocol.value
+    kind.value = target
+    if (!port.value) {
+      port.value = target === 'http' ? 8080 : 1080
+    }
+    return
+  }
+  kind.value = next
   if (next === 'system') {
     void loadSystemProxy()
     if (previous !== 'system') {
       void persist(t('已启用系统代理'))
-    }
-    return
-  }
-  if (next === 'http' || next === 'socks5') {
-    if (!port.value || port.value === (previous === 'http' ? 8080 : 1080)) {
-      port.value = next === 'http' ? 8080 : 1080
     }
     return
   }
@@ -173,6 +187,18 @@ function selectMode(next: string) {
   }
   if (previous !== '') {
     void persist(t('已关闭全局代理'))
+  }
+}
+
+function selectProtocol(next: string) {
+  const target = next === 'socks5' ? 'socks5' : 'http'
+  const previous = kind.value
+  if (previous === target) return
+  kind.value = target
+  lastManualProtocol.value = target
+  userInvalid.value = false
+  if (!port.value || port.value === (previous === 'http' ? 8080 : 1080)) {
+    port.value = target === 'http' ? 8080 : 1080
   }
 }
 
@@ -294,7 +320,7 @@ function formatActiveEndpoint(node: ProxyNode): string {
         <div class="pref">
           <span class="pref-label">{{ t('代理类型') }}</span>
           <SegmentedControl
-            :model-value="kind"
+            :model-value="mode"
             class="mode-control"
             :label="t('代理类型')"
             :items="modes"
@@ -393,7 +419,15 @@ function formatActiveEndpoint(node: ProxyNode): string {
           autocomplete="off"
           @submit.prevent="persist(t('代理设置已保存'))"
         >
-          <EndpointFields ref="endpoint" :label="t('代理地址')" v-model:address="address" v-model:port="port" />
+          <div class="endpoint-row">
+            <AppSelect
+              :model-value="manualProtocol"
+              :label="t('协议')"
+              :items="protocolOptions"
+              @update:model-value="selectProtocol"
+            />
+            <EndpointFields ref="endpoint" :label="t('代理地址')" v-model:address="address" v-model:port="port" />
+          </div>
           <div class="auth-grid">
             <label>
               {{ t('代理用户名') }}
@@ -673,6 +707,12 @@ function formatActiveEndpoint(node: ProxyNode): string {
   position: relative;
   padding: 14px;
 }
+.endpoint-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
 .auth-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -731,6 +771,7 @@ function formatActiveEndpoint(node: ProxyNode): string {
   line-height: 1.45;
 }
 @media (max-width: 560px) {
+  .endpoint-row,
   .auth-grid {
     grid-template-columns: minmax(0, 1fr);
   }

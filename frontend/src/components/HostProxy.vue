@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
-import { Check, Globe, LoaderCircle, Network, Radio, Search, Shield, Waypoints, X, Zap } from 'lucide-vue-next'
+import { Check, Globe, LoaderCircle, Network, Radio, Search, Waypoints, X, Zap } from 'lucide-vue-next'
 import EndpointFields from './EndpointFields.vue'
 import JumpPicker from './JumpPicker.vue'
 import { message, type Host, type ProxyNode } from '../desktop'
@@ -35,6 +35,7 @@ const candidates = computed(() =>
 const validation = computed(() => validateJumpSelection(props.hosts, props.initial.id, selected.value))
 const proxy = props.initial.proxy
 const kind = shallowRef(selected.value.length ? 'jump' : proxy?.type || 'global')
+const lastManualProtocol = shallowRef<'http' | 'socks5'>(proxy?.type === 'socks5' ? 'socks5' : 'http')
 const address = shallowRef(proxy?.type === 'http' || proxy?.type === 'socks5' ? (proxy.address ?? '') : '')
 const port = shallowRef(proxy?.type === 'http' || proxy?.type === 'socks5' ? (proxy.port ?? 0) : 0)
 const user = shallowRef(proxy?.type === 'http' || proxy?.type === 'socks5' ? (proxy.user ?? '') : '')
@@ -48,11 +49,18 @@ const issue = shallowRef('')
 const modes = [
   { get label() { return t('跟随全局') }, value: 'global', icon: Globe },
   { get label() { return t('直连') }, value: 'direct', icon: Zap },
+  { get label() { return t('自定义') }, value: 'custom', icon: Network },
   { get label() { return t('代理节点') }, value: 'node', icon: Radio },
-  { label: 'HTTP', value: 'http', icon: Network },
-  { label: 'SOCKS5', value: 'socks5', icon: Shield },
   { get label() { return t('跳板机') }, value: 'jump', icon: Waypoints },
 ]
+
+const protocolOptions = [
+  { value: 'http', label: 'HTTP' },
+  { value: 'socks5', label: 'SOCKS5' },
+] as const
+
+const mode = computed(() => (kind.value === 'http' || kind.value === 'socks5' ? 'custom' : kind.value))
+const manualProtocol = computed(() => (kind.value === 'socks5' ? 'socks5' : 'http'))
 
 onMounted(() => {
   void loadProxyNodes()
@@ -110,17 +118,33 @@ const filteredNodes = computed(() =>
 const missingBoundNode = computed(() => !!nodeId.value && proxyNodes.value.length > 0 && !findProxyNode(nodeId.value))
 
 function select(value: string) {
-  if (
-    (value === 'http' || value === 'socks5') &&
-    (!port.value || port.value === (kind.value === 'http' ? 8080 : 1080))
-  )
-    port.value = value === 'http' ? 8080 : 1080
+  if (value === 'custom') {
+    if (kind.value === 'http' || kind.value === 'socks5') return
+    const target = lastManualProtocol.value
+    kind.value = target
+    if (!port.value) port.value = target === 'http' ? 8080 : 1080
+    issue.value = ''
+    endpoint.value?.reset()
+    return
+  }
   if (value === 'node' && !nodeId.value && proxyNodes.value.length > 0) {
     nodeId.value = proxyNodes.value[0]!.id
   }
   kind.value = value
   issue.value = ''
   endpoint.value?.reset()
+}
+
+function selectProtocol(value: string) {
+  const target = value === 'socks5' ? 'socks5' : 'http'
+  const previous = kind.value
+  if (previous === target) return
+  kind.value = target
+  lastManualProtocol.value = target
+  issue.value = ''
+  if (!port.value || port.value === (previous === 'http' ? 8080 : 1080)) {
+    port.value = target === 'http' ? 8080 : 1080
+  }
 }
 
 function chooseNode(node: ProxyNode) {
@@ -216,7 +240,7 @@ defineExpose({ prepare })
   <div class="proxy-panel form">
     <div class="field">
       <span>{{ t('代理类型') }}</span>
-      <SegmentedControl :model-value="kind" :label="t('代理类型')" :items="modes" @update:model-value="select" />
+      <SegmentedControl :model-value="mode" :label="t('代理类型')" :items="modes" @update:model-value="select" />
     </div>
     <div v-if="kind === 'global'" class="global-summary">
       <div class="summary-head">
@@ -353,7 +377,15 @@ defineExpose({ prepare })
     </template>
     <ScrollArea v-else class="fields-scroll" padding="2px 24px 12px" fade>
       <div class="fields">
-        <EndpointFields ref="endpoint" :label="t('代理地址')" v-model:address="address" v-model:port="port" />
+        <div class="endpoint-row">
+          <AppSelect
+            :model-value="manualProtocol"
+            :label="t('协议')"
+            :items="protocolOptions"
+            @update:model-value="selectProtocol"
+          />
+          <EndpointFields ref="endpoint" :label="t('代理地址')" v-model:address="address" v-model:port="port" />
+        </div>
         <label>
           {{ t('代理用户名') }}
           <input
@@ -650,5 +682,11 @@ defineExpose({ prepare })
   display: grid;
   gap: var(--field-gap);
   align-content: start;
+}
+.endpoint-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
 }
 </style>

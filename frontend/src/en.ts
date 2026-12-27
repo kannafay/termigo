@@ -1626,4 +1626,6 @@ export const english = {
   '当前已设为系统代理（暂未检测到已启用的系统代理，将直连）':
     'Global proxy is set to System (currently off in Windows; connecting directly)',
   '正在通过系统代理连接 {0}…': 'Connecting to {0} via system proxy…',
+  '自定义': 'Custom',
+  '协议': 'Protocol',
 } as const
