@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
-import { Check, Copy, Eye, EyeOff, KeyRound, LockKeyhole, ShieldCheck, Sparkles } from 'lucide-vue-next'
+import { Check, Copy, Eye, EyeOff, KeyRound, LockKeyhole, Pencil, ShieldCheck, Sparkles, Trash2 } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
 import { Hosts, message, type CredentialEdit, type Host } from '../desktop'
 import { encryptCredentials, isVaultLockedError } from '../credentials'
@@ -247,8 +247,26 @@ defineExpose({ prepare })
                 </button>
               </AppTooltip>
             </template>
-            <button type="button" class="stored-btn" @click="editing = 'replace'">{{ t('更换') }}</button>
-            <button type="button" class="stored-btn danger" @click="remove">{{ t('移除') }}</button>
+            <AppTooltip :text="t('更换')">
+              <button
+                type="button"
+                class="stored-icon-btn"
+                :aria-label="t('更换')"
+                @click="editing = 'replace'"
+              >
+                <Pencil :size="14" aria-hidden="true" />
+              </button>
+            </AppTooltip>
+            <AppTooltip :text="t('移除')">
+              <button
+                type="button"
+                class="stored-icon-btn danger"
+                :aria-label="t('移除')"
+                @click="remove"
+              >
+                <Trash2 :size="14" aria-hidden="true" />
+              </button>
+            </AppTooltip>
           </div>
         </div>
         <code v-if="auth === 'password' && revealed" class="stored-secret">{{ revealedPassword }}</code>
@@ -365,7 +383,7 @@ defineExpose({ prepare })
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 .stored-icon-btn {
   display: inline-flex;
@@ -385,27 +403,9 @@ defineExpose({ prepare })
 .stored-icon-btn.copied {
   color: var(--accent);
 }
-.stored-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 28px;
-  padding-inline: 10px;
-  border-radius: 7px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--ink);
-  background: var(--button);
-}
-.stored-btn:hover {
-  background: var(--button-hover);
-}
-.stored-btn.danger {
-  background: transparent;
-  color: var(--error);
-}
-.stored-btn.danger:hover {
+.stored-icon-btn.danger:enabled:hover {
   background: var(--danger-soft);
+  color: var(--error);
 }
 .stored-secret,
 .stored-fingerprint {

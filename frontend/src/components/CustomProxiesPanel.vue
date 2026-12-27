@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { Check, Copy, Eye, EyeOff, Globe, LoaderCircle, Pencil, PlugZap, Plus, Trash2 } from 'lucide-vue-next'
+import { Check, Copy, Globe, LoaderCircle, Pencil, PlugZap, Plus, Trash2 } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
 import { Config, message, type CustomProxy, type CustomProxyUpdate } from '../desktop'
 import { encryptCredentials } from '../credentials'
@@ -461,8 +461,6 @@ defineExpose({ openCreate })
                   :disabled="revealingSaved"
                   @click="toggleRevealSaved"
                 >
-                  <EyeOff v-if="revealedSaved" :size="12" aria-hidden="true" />
-                  <Eye v-else :size="12" aria-hidden="true" />
                   {{ revealedSaved ? t('隐藏') : t('查看') }}
                 </button>
                 <button type="button" class="clear-pass" @click="clearSavedPassword">
