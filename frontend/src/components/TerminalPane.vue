@@ -618,6 +618,40 @@ watch(terminalColors, (colors) => {
   terminal.options.theme = colors
 })
 
+function connectionKey(host: Host | null): string {
+  if (!host) return ''
+  return JSON.stringify({
+    address: host.address,
+    port: host.port,
+    user: host.user,
+    auth: host.auth,
+    hasSecret: !!host.hasSecret,
+    keyFingerprint: host.keyFingerprint ?? '',
+    identityFile: host.identityFile ?? '',
+    agentForward: !!host.agentForward,
+    proxy: host.proxy ?? null,
+    jumpId: host.jumpId ?? '',
+    jumpIds: host.jumpIds ?? null,
+    forwards: host.forwards ?? null,
+    startupCommand: host.startupCommand ?? '',
+  })
+}
+
+watch(
+  () => connectionKey(props.host),
+  (next, prev) => {
+    if (!prev || next === prev) return
+    // Host connection settings changed while this tab is open: clear stale
+    // login/jump state and cancel automatic reconnect so a manual reconnect
+    // cleanly uses the updated settings without reusing an old challenge.
+    prompt.value = undefined
+    login = {}
+    lastJump = undefined
+    lastJumps = undefined
+    stop()
+  },
+)
+
 function changeDirectory(path: string) {
   const cmd = props.host ? shellCdCommand(path) : localCdCommand(path, props.shell)
   if (!id.value || !cmd) return false

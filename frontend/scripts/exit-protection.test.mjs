@@ -195,12 +195,14 @@ test('terminal tabs protect embedded SFTP activity, focus existing host sessions
   assert.equal(tabs().length, 2)
   assert.equal(tabs()[1].skipForwards, true)
 
-  // Live host rename updates both terminal and SFTP tab titles immediately.
+  // Live host edits update both cosmetic metadata and connection fields (e.g. proxy) for reconnect.
   files(server)
-  syncHosts([{ ...server, name: 'Renamed API', icon: 'debian', color: 'blue' }])
+  syncHosts([{ ...server, name: 'Renamed API', icon: 'debian', color: 'blue', proxy: { type: 'direct', address: '', port: 0, user: '' } }])
   assert.equal(tabs()[0].title, 'Renamed API')
   assert.equal(tabs()[0].host.icon, 'debian')
+  assert.equal(tabs()[0].host.proxy.type, 'direct')
   assert.equal(tabs()[2].title, 'SFTP · Renamed API')
+  assert.equal(tabs()[2].host.proxy.type, 'direct')
 
   // Embedded SFTP drawer unsaved edits inside a terminal tab trigger close protection.
   tabs()[0].activity.edits = { dirty: 1, saving: false }

@@ -347,25 +347,12 @@ export function useTabs() {
       if (!live) return tab
       const nextTitle =
         tab.kind === 'terminal' ? live.name : tab.kind === 'sftp' ? fileTitle(live) : tab.title
-      const cosmeticChanged =
-        tab.host.name !== live.name ||
-        tab.host.icon !== live.icon ||
-        tab.host.color !== live.color ||
-        tab.host.group !== live.group ||
-        tab.host.favorite !== live.favorite
-      if (!cosmeticChanged && tab.title === nextTitle) return tab
+      if (tab.title === nextTitle && JSON.stringify(tab.host) === JSON.stringify(live)) return tab
       changed = true
       return {
         ...tab,
         title: nextTitle,
-        host: {
-          ...tab.host,
-          name: live.name,
-          icon: live.icon,
-          color: live.color,
-          group: live.group,
-          favorite: live.favorite,
-        },
+        host: live,
       }
     })
     if (changed) tabs.value = nextTabs

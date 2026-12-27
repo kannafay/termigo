@@ -30,7 +30,8 @@ export function createProject(connection: SftpConnection, directory: Directory):
 
 // Related tabs share the authenticated channel, never a saved copy of the login.
 // Each tab still owns its own directory history, selection and editor.
-export function createSftpConnection(api: Transport, host: Host) {
+export function createSftpConnection(api: Transport, initialHost: Host) {
+  let host = initialHost
   const id = shallowRef('')
   const failure = useErrorMessage()
   const prompt = shallowRef<OpenResult>()
@@ -39,6 +40,15 @@ export function createSftpConnection(api: Transport, host: Host) {
   let lastJump: Login['jump']
   let lastJumps: Login['jumps']
   let opening: Attempt | undefined
+
+  function updateHost(next: Host) {
+    if (JSON.stringify(host) === JSON.stringify(next)) return
+    host = next
+    login = {}
+    lastJump = undefined
+    lastJumps = undefined
+    prompt.value = undefined
+  }
 
   function cancel() {
     opening?.cancel()
@@ -110,5 +120,5 @@ export function createSftpConnection(api: Transport, host: Host) {
     if (old) void api.Close(old)
   }
 
-  return { id, failure, prompt, connect, cancel, attach, detach }
+  return { id, failure, prompt, connect, cancel, attach, detach, updateHost }
 }

@@ -1229,7 +1229,20 @@ func (r *xrayNodeRuntime) getOrCreate(nodeID string, configJSON []byte) (*core.I
 	return inst, nil
 }
 
+type xrayLifetimeConn struct {
+	net.Conn
+	cancel context.CancelFunc
+}
+
+func (c *xrayLifetimeConn) Close() error {
+	c.cancel()
+	return c.Conn.Close()
+}
+
 func (r *xrayNodeRuntime) dial(ctx context.Context, nodeID string, configJSON []byte, addr string) (net.Conn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	host, portStr, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, errors.New("目标地址格式无效")
@@ -1242,8 +1255,18 @@ func (r *xrayNodeRuntime) dial(ctx context.Context, nodeID string, configJSON []
 	if err != nil {
 		return nil, err
 	}
+	// Xray's core.Dial binds the entire tunnel lifetime (routedDispatch) to the
+	// passed context rather than just the dial phase. Detach from the caller's
+	// dial context so canceling it after handshake never kills a live SSH/SFTP
+	// session, and tie the Xray session context strictly to conn.Close().
+	connCtx, connCancel := context.WithCancel(context.WithoutCancel(ctx))
 	dest := xnet.TCPDestination(xnet.ParseAddress(host), xnet.Port(portNum))
-	return core.Dial(ctx, inst, dest)
+	conn, err := core.Dial(connCtx, inst, dest)
+	if err != nil {
+		connCancel()
+		return nil, err
+	}
+	return &xrayLifetimeConn{Conn: conn, cancel: connCancel}, nil
 }
 
 func (r *xrayNodeRuntime) urlTest(ctx context.Context, nodeID string, configJSON []byte, testURL string) (int, error) {

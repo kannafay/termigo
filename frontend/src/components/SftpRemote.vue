@@ -35,6 +35,10 @@ const emit = defineEmits<{
 }>()
 const connection = project?.connection ?? createSftpConnection(Sessions, host)
 const { id, prompt, failure, cancel, connect } = connection
+watch(
+  () => host,
+  (next) => connection.updateHost(next),
+)
 const hostStatus = useHostStatus()
 const statusKey = `sftp:${useId()}`
 watchEffect(() => {

@@ -494,6 +494,47 @@ proxies:
 	if resp.StatusCode != http.StatusNoContent || socksForwards.Load() <= before {
 		t.Fatalf("expected AppTransport routed via Xray-core: status=%d forwards=%d->%d", resp.StatusCode, before, socksForwards.Load())
 	}
+
+	// Regression: canceling the caller's dial context after DialProxyNode returns
+	// (just like connections.open()'s defer cancel() after SSH login) must NOT
+	// tear down the live Xray tunnel.
+	echoLn, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer echoLn.Close()
+	go func() {
+		c, err := echoLn.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_, _ = io.Copy(c, c)
+	}()
+
+	dialCtx, dialCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	conn, err := svc.DialProxyNode(dialCtx, xraySocks.ID, "tcp", echoLn.Addr().String())
+	if err != nil {
+		dialCancel()
+		t.Fatalf("DialProxyNode(echo): %v", err)
+	}
+	defer conn.Close()
+	// Simulate connections.open() returning and cancelling its handshake context.
+	dialCancel()
+	time.Sleep(30 * time.Millisecond)
+
+	for _, payload := range []string{"first-after-cancel", "second-after-cancel"} {
+		if _, err := conn.Write([]byte(payload)); err != nil {
+			t.Fatalf("write %q after dialCancel failed: %v", payload, err)
+		}
+		buf := make([]byte, len(payload))
+		if _, err := io.ReadFull(conn, buf); err != nil {
+			t.Fatalf("read %q after dialCancel failed: %v", payload, err)
+		}
+		if string(buf) != payload {
+			t.Fatalf("echo mismatch: got %q want %q", string(buf), payload)
+		}
+	}
 }
 
 func TestLocalFileSubscriptionAndXrayJSONImport(t *testing.T) {
