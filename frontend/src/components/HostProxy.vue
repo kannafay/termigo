@@ -262,7 +262,7 @@ defineExpose({ prepare })
           <div v-if="!filteredNodes.length" class="empty-match">
             {{ t('没有匹配的代理节点') }}
           </div>
-          <ScrollArea v-else class="node-list-scroll">
+          <ScrollArea v-else class="node-list-scroll" padding="0">
             <div class="node-list" role="radiogroup" :aria-label="t('选择代理节点')">
               <div
                 v-for="node in filteredNodes"
@@ -501,6 +501,9 @@ defineExpose({ prepare })
   gap: 8px;
   padding-inline-end: 12px;
 }
+.node-row:not(.active):hover {
+  background: var(--hover);
+}
 .node-row + .node-row::before {
   content: '';
   position: absolute;
@@ -522,12 +525,6 @@ defineExpose({ prepare })
   gap: 10px;
   padding: 9px 6px 9px 14px;
   text-align: left;
-}
-.node-main:enabled:hover {
-  background: var(--hover);
-}
-.node-row.active .node-main:enabled:hover {
-  background: transparent;
 }
 .radio-mark {
   flex: none;

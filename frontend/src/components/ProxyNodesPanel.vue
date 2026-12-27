@@ -426,7 +426,7 @@ defineExpose({ openImport, openAddSubscription })
           <div v-if="!filteredNodes.length" class="empty-match">
             {{ t('没有匹配的代理节点') }}
           </div>
-          <ScrollArea v-else class="nodes-scroll">
+          <ScrollArea v-else class="nodes-scroll" padding="0">
             <div class="nodes-list" role="list">
               <div
                 v-for="node in filteredNodes"
@@ -797,7 +797,10 @@ defineExpose({ openImport, openAddSubscription })
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px 0 0;
+  padding: 0 14px 0 0;
+}
+.node-row:not(.active):hover {
+  background: var(--hover);
 }
 .node-row.active {
   background: var(--accent-soft);
@@ -810,12 +813,6 @@ defineExpose({ openImport, openAddSubscription })
   gap: 10px;
   padding: 9px 6px 9px 14px;
   text-align: left;
-}
-.node-main:enabled:hover {
-  background: var(--hover);
-}
-.node-row.active .node-main:enabled:hover {
-  background: transparent;
 }
 .radio-mark {
   flex: none;
