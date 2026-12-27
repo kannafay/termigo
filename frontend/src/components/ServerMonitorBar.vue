@@ -37,10 +37,10 @@ function clearHoverTimers() {
 function onTriggerEnter() {
   window.clearTimeout(hoverCloseTimer)
   hoverCloseTimer = undefined
-  if (detailsOpen.value || !metrics.value) return
+  if (!props.active || detailsOpen.value || !metrics.value) return
   hoverOpenTimer = window.setTimeout(() => {
     hoverOpenTimer = undefined
-    if (!disposed && metrics.value) detailsOpen.value = true
+    if (!disposed && props.active && metrics.value) detailsOpen.value = true
   }, 160)
 }
 
@@ -127,10 +127,12 @@ watch(
       metrics.value = undefined
       error.value = ''
       sampleCount = 0
+      clearHoverTimers()
       detailsOpen.value = false
       detailsPinned.value = false
     }
     if (!active) {
+      clearHoverTimers()
       detailsOpen.value = false
       detailsPinned.value = false
     }
@@ -343,7 +345,7 @@ const hiddenCount = computed(() => {
         type="button"
         class="m-btn"
         :aria-label="t('刷新资源数据')"
-        :disabled="manualRefreshing"
+        :disabled="manualRefreshing || !sessionId"
         @click="poll(true)"
       >
         <RefreshCw :size="12" :class="{ spin: manualRefreshing }" aria-hidden="true" />

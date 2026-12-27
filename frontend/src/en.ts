@@ -1087,6 +1087,7 @@ export const english = {
   '终端切换到此目录': 'Switch terminal here',
   '在此处打开终端': 'Open terminal here',
   '当前终端未连接，无法切换目录': 'Terminal is not connected; cannot switch directory',
+  '当前终端不支持切换到该目录': 'Current terminal does not support switching to this directory',
   '不再提醒': "Don't ask again",
   '已关闭确认提示，可在「设置 → 通用」中重新开启': 'Close confirmation disabled. Re-enable anytime in Settings → General.',
   '切换分支': 'Switch branch',

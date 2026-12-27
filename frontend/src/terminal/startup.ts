@@ -42,6 +42,23 @@ export function looksLikeInteractiveAuthPrompt(text: string): boolean {
   )
 }
 
+// Recognize transient OpenSSH pre-auth output lines so the settle timer does
+// not fire startup commands before the password prompt arrives on slow links.
+export function looksLikeTransientPreAuthNotice(text: string): boolean {
+  const clean = stripTerminalAnsi(text).replace(/\r/g, '\n')
+  const tail = clean.slice(-240).trimEnd()
+  if (!tail) return false
+  const line = tail.slice(tail.lastIndexOf('\n') + 1).trim()
+  return (
+    /(?:^|\?\s*)Warning:\s+Permanently added\b/i.test(line) ||
+    /(?:^|:\s*)Permission denied,\s*please try again\.?$/i.test(line) ||
+    /(?:^|:\s*)Authenticated with partial success\.?$/i.test(line) ||
+    /^The authenticity of host\b/i.test(line) ||
+    /^(?:ED25519|ECDSA|RSA|DSA)\s+key fingerprint is\b/i.test(line) ||
+    /^This key is not known by any other names\.?$/i.test(line)
+  )
+}
+
 export type StartupRunnerOptions = {
   command: string
   authenticated: boolean
@@ -96,6 +113,11 @@ export function createStartupRunner(options: StartupRunnerOptions) {
     }
     tail = (tail + stripTerminalAnsi(chunk)).slice(-512)
     if (looksLikeInteractiveAuthPrompt(tail)) {
+      awaitingAuthPrompt = true
+      clearTimer()
+      return
+    }
+    if (looksLikeTransientPreAuthNotice(tail)) {
       awaitingAuthPrompt = true
       clearTimer()
       return

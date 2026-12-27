@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, provide, shallowRef, watch } from 'vue'
 import {
   CornerDownRight,
   ExternalLink,
+  Files,
   FolderOpen,
   GripVertical,
   Link2,
@@ -11,6 +12,7 @@ import {
   PanelLeft,
   PanelRight,
   PanelTop,
+  Upload,
   X,
 } from 'lucide-vue-next'
 import type { EditStatus } from '../composables/useExitProtection'
@@ -19,6 +21,7 @@ import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
 import { nextSftpDock, type SftpDock } from '../terminal/dock'
 import { wslUncPath } from '../terminal/cwd'
+import AppDialog from './ui/AppDialog.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import DirectoryPane from './DirectoryPane.vue'
 import SftpRemote from './SftpRemote.vue'
@@ -32,6 +35,7 @@ const props = defineProps<{
   dragging?: boolean
   followCwd: boolean
   cwd: string
+  forceSync?: { path: string; seq: number }
 }>()
 const emit = defineEmits<{
   toggleDock: []
@@ -52,6 +56,8 @@ const emit = defineEmits<{
 const transfers = useTransfers(Sessions, () => props.active)
 provide(transferKey, transfers)
 watch(transfers.pending, (count) => emit('transfers', count), { flush: 'sync' })
+const { prompt, answer } = transfers
+const promptView = computed<typeof prompt.value>((prev) => prompt.value ?? prev)
 
 function resolveDrawerPath(cwd: string): string {
   if (props.host) return cwd
@@ -67,6 +73,7 @@ const currentRemotePath = shallowRef(initialPath)
 const syncPath = shallowRef<{ path: string; seq: number }>()
 let syncSeq = 0
 let lastSyncedCwd = initialPath
+const canSyncToTerminal = computed(() => !!currentRemotePath.value && currentRemotePath.value !== '此电脑')
 
 watch(
   [() => props.cwd, () => props.wslDistro, () => props.followCwd, () => props.active],
@@ -77,6 +84,16 @@ watch(
     syncPath.value = { path: resolved, seq: ++syncSeq }
   },
   { immediate: true },
+)
+
+watch(
+  () => props.forceSync?.seq,
+  () => {
+    const resolved = resolveDrawerPath(props.forceSync?.path ?? '')
+    if (!resolved) return
+    lastSyncedCwd = resolved
+    syncPath.value = { path: resolved, seq: ++syncSeq }
+  },
 )
 
 function onNavigate(path: string) {
@@ -197,9 +214,9 @@ onBeforeUnmount(cancelDrag)
           <button
             type="button"
             class="drawer-btn"
-            :disabled="!currentRemotePath"
+            :disabled="!canSyncToTerminal"
             :aria-label="t('终端切换到当前目录')"
-            @click="currentRemotePath && emit('syncToTerminal', currentRemotePath)"
+            @click="canSyncToTerminal && emit('syncToTerminal', currentRemotePath)"
           >
             <CornerDownRight :size="13" aria-hidden="true" />
           </button>
@@ -258,6 +275,26 @@ onBeforeUnmount(cancelDrag)
       />
     </div>
     <TransferQueue />
+    <AppDialog
+      :open="active && !!prompt"
+      :width="460"
+      :title="promptView?.title ?? ''"
+      :description="promptView?.description"
+      :icon="promptView?.external ? Upload : Files"
+      @close="answer('cancel')"
+    >
+      <div class="actions">
+        <template v-if="promptView?.external">
+          <button class="button" data-autofocus @click="answer('cancel')">{{ t('取消') }}</button>
+          <button class="button primary" @click="answer('upload')">{{ t('上传') }}</button>
+        </template>
+        <template v-else>
+          <button class="button" data-autofocus @click="answer('skip')">{{ t('跳过') }}</button>
+          <button v-if="promptView?.canReplace" class="button delete" @click="answer('replace')">{{ t('替换') }}</button>
+          <button class="button primary" @click="answer('keep')">{{ t('保留两者') }}</button>
+        </template>
+      </div>
+    </AppDialog>
   </aside>
 </template>
 

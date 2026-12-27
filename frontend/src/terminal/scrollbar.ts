@@ -22,8 +22,10 @@ export class ScrollbarAddon implements ITerminalAddon {
     const { viewport } = bar.elements()
     let rowHeight = 1
     let extent = 0
+    let lastHeight = 0
     let lastTop = 0
     let frame = 0
+    let syncing = false
 
     // A single write can emit thousands of scroll events before the next paint.
     function queueSync() {
@@ -40,22 +42,33 @@ export class ScrollbarAddon implements ITerminalAddon {
       const { baseY, viewportY } = terminal.buffer.active
       rowHeight = Math.max(1, Math.round(height / terminal.rows))
       const size = height + baseY * rowHeight
-      if (size !== extent) {
-        extent = size
-        spacer.style.height = size + 'px'
-        bar.update()
-      }
-      if (Math.round(viewport.scrollTop / rowHeight) !== viewportY) {
-        viewport.scrollTop = viewportY * rowHeight
-        lastTop = viewport.scrollTop
+      lastHeight = height
+      syncing = true
+      try {
+        if (size !== extent) {
+          extent = size
+          spacer.style.height = size + 'px'
+          bar.update()
+        }
+        if (Math.round(viewport.scrollTop / rowHeight) !== viewportY) {
+          viewport.scrollTop = viewportY * rowHeight
+          lastTop = viewport.scrollTop
+        }
+      } finally {
+        syncing = false
       }
     }
 
     bar.on('scroll', () => {
-      // Ignore asynchronous echoes of our own writes as more terminal data arrives.
-      if (viewport.scrollTop === lastTop || !viewport.clientHeight) return
-      lastTop = viewport.scrollTop
+      // Ignore programmatic syncs and layout-clamped scrolls during container resizes.
+      if (syncing || !viewport.clientHeight) return
       const { baseY, viewportY } = terminal.buffer.active
+      if (viewport.clientHeight !== lastHeight || extent !== lastHeight + baseY * rowHeight) {
+        queueSync()
+        return
+      }
+      if (viewport.scrollTop === lastTop) return
+      lastTop = viewport.scrollTop
       const line = Math.min(baseY, Math.round(lastTop / rowHeight))
       if (line !== viewportY) terminal.scrollToLine(line)
     })

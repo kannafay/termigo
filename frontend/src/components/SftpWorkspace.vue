@@ -29,6 +29,7 @@ const emit = defineEmits<{
   project: [project: Project]
   openEditor: [host: Host | null, file: { path: string; name: string }, connection?: SftpConnection]
   openTerminal: [host: Host | null, path: string]
+  navigate: [path: string]
 }>()
 const transfers = useTransfers(Sessions, () => props.active && !props.project)
 provide(transferKey, transfers)
@@ -128,6 +129,7 @@ onBeforeUnmount(() => observer.disconnect())
         @project="$emit('project', $event)"
         @open-editor="(file, conn) => host && emit('openEditor', host, file, conn)"
         @open-terminal="(h, p) => emit('openTerminal', h, p)"
+        @navigate="emit('navigate', $event)"
         @change="$emit('choose', null)"
       />
       <SftpPicker v-else ref="picker" :hosts="hosts" @focusin="localFocused = false" @choose="$emit('choose', $event)" />

@@ -26,16 +26,21 @@ export function wslUncPath(distro: string, posixPath = ''): string {
   return base + clean.replaceAll('/', '\\')
 }
 
-export function localCdCommand(dir: string, shell = ''): string {
+export function localCdCommand(dir: string, shell = '', wslDistro = ''): string {
   if (!dir || dir === '此电脑' || forbiddenPathControl.test(dir)) return ''
   const isWsl = shell === 'wsl' || shell.startsWith('wsl:')
   const isGitBash = shell === 'gitbash'
   const isCmd = shell === 'cmd'
 
-  const wslMatch = /^\\\\(?:wsl\.localhost|wsl\$)\\[^\\]+(?:\\(.*))?$/i.exec(dir)
+  const wslMatch = /^\\\\(?:wsl\.localhost|wsl\$)\\([^\\]+)(?:\\(.*))?$/i.exec(dir)
   if (wslMatch) {
     if (isWsl) {
-      const rest = (wslMatch[1] ?? '').replaceAll('\\', '/')
+      const targetDistro = wslMatch[1]!
+      const activeDistro = shell.startsWith('wsl:') ? shell.slice(4) : wslDistro
+      if (activeDistro && targetDistro.toLowerCase() !== activeDistro.toLowerCase()) {
+        return ''
+      }
+      const rest = (wslMatch[2] ?? '').replaceAll('\\', '/')
       const posix = normalizePosixPath('/' + rest)
       return posix ? `cd -- ${shellQuotePosix(posix)}` : ''
     }

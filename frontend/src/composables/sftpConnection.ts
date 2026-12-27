@@ -28,6 +28,22 @@ export function createProject(connection: SftpConnection, directory: Directory):
   }
 }
 
+function connectionSignature(h: Host): string {
+  return JSON.stringify({
+    address: h.address,
+    port: h.port,
+    user: h.user,
+    auth: h.auth,
+    hasSecret: !!h.hasSecret,
+    keyFingerprint: h.keyFingerprint ?? '',
+    identityFile: h.identityFile ?? '',
+    agentForward: !!h.agentForward,
+    proxy: h.proxy ?? null,
+    jumpId: h.jumpId ?? '',
+    jumpIds: h.jumpIds ?? null,
+  })
+}
+
 // Related tabs share the authenticated channel, never a saved copy of the login.
 // Each tab still owns its own directory history, selection and editor.
 export function createSftpConnection(api: Transport, initialHost: Host) {
@@ -42,12 +58,19 @@ export function createSftpConnection(api: Transport, initialHost: Host) {
   let opening: Attempt | undefined
 
   function updateHost(next: Host) {
-    if (JSON.stringify(host) === JSON.stringify(next)) return
+    const prevSig = connectionSignature(host)
     host = next
+    if (prevSig === connectionSignature(next)) return
+    const shouldReconnect = !id.value && owners > 0 && (!!prompt.value || !!opening)
+    opening?.cancel()
+    opening = undefined
     login = {}
     lastJump = undefined
     lastJumps = undefined
     prompt.value = undefined
+    if (shouldReconnect) {
+      void connect()
+    }
   }
 
   function cancel() {

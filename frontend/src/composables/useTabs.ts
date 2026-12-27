@@ -146,6 +146,11 @@ export function useTabs() {
 
   function restorePreset(preset: SessionPreset, hosts: readonly Host[]) {
     const byId = new Map(hosts.map((h) => [h.id, h]))
+    const openedHostIds = new Set(
+      tabs.value
+        .filter((tab) => tab.kind === 'terminal' && tab.host?.id)
+        .map((tab) => tab.host!.id),
+    )
     let firstKey = 0
     for (const item of preset.tabs) {
       if (item.kind === 'terminal') {
@@ -153,7 +158,9 @@ export function useTabs() {
           const host = byId.get(item.hostId)
           if (!host) continue
           const key = next
-          open(host, tabs.value.length, false, undefined, undefined, item.layout)
+          const skipForwards = openedHostIds.has(host.id)
+          open(host, tabs.value.length, skipForwards, undefined, undefined, item.layout)
+          openedHostIds.add(host.id)
           if (!firstKey) firstKey = key
         } else {
           const key = next
@@ -291,6 +298,12 @@ export function useTabs() {
     )
   }
 
+  function setSftpPath(key: number, path: string) {
+    const tab = tabs.value.find((item) => item.key === key)
+    if (!tab || tab.kind !== 'sftp') return
+    tab.initialPath = path || undefined
+  }
+
   function rename(key: number, name: string) {
     const current = tabs.value.find((tab) => tab.key === key)
     if (!current || current.kind !== 'terminal' || current.host) return
@@ -387,6 +400,7 @@ export function useTabs() {
     openProjectForHost,
     openRemoteFile,
     setTarget,
+    setSftpPath,
     rename,
     close,
     duplicate,

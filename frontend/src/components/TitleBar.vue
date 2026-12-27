@@ -152,6 +152,7 @@ const labels = computed(() => {
       const detailTarget = host ? formatTarget(host) : t('本地')
       return {
         key,
+        kind,
         host,
         icon: projectFileIcon(tab.file.name),
         iconStyle,
@@ -170,6 +171,7 @@ const labels = computed(() => {
       const detail = duplicate ? `${title} ${key}` : title
       return {
         key,
+        kind,
         host,
         icon,
         iconStyle: undefined,
@@ -189,6 +191,7 @@ const labels = computed(() => {
       const detail = `${root || title} · ${target}`
       return {
         key,
+        kind,
         host,
         icon: FolderCode,
         iconStyle,
@@ -204,6 +207,7 @@ const labels = computed(() => {
     const label = duplicate ? `${key} · ${target}` : liveTitle
     return {
       key,
+      kind,
       host,
       icon,
       iconStyle,
@@ -443,7 +447,7 @@ watch([labels, editingKey], measureSessions, { flush: 'post' })
                       <component :is="tab.icon" :style="tab.iconStyle" />
                       <span class="truncate">
                         {{ tab.label }}
-                        <span v-if="!tab.host" class="tab-number" :aria-hidden="!tab.duplicate">
+                        <span v-if="!tab.host && tab.kind === 'terminal'" class="tab-number" :aria-hidden="!tab.duplicate">
                           {{ tab.key }}
                         </span>
                       </span>

@@ -49,6 +49,9 @@ test('localCdCommand, wslUncPath and parseWindowsOsc7Path handle Windows shells 
   assert.equal(localCdCommand('D:\\Work\\my app', 'gitbash'), `cd -- '/d/Work/my app'`)
   assert.equal(localCdCommand('C:\\Users\\kanna', 'wsl'), `cd -- '/mnt/c/Users/kanna'`)
   assert.equal(localCdCommand('\\\\wsl.localhost\\Ubuntu\\etc\\nginx', 'wsl:Ubuntu'), `cd -- '/etc/nginx'`)
+  assert.equal(localCdCommand('\\\\wsl.localhost\\Debian\\etc\\nginx', 'wsl:Ubuntu'), '')
+  assert.equal(localCdCommand('\\\\wsl.localhost\\Ubuntu\\etc\\nginx', 'wsl', 'Ubuntu'), `cd -- '/etc/nginx'`)
+  assert.equal(localCdCommand('\\\\wsl.localhost\\Debian\\etc\\nginx', 'wsl', 'Ubuntu'), '')
   assert.equal(localCdCommand('\\\\wsl.localhost\\Ubuntu', 'wsl'), `cd -- '/'`)
   assert.equal(localCdCommand('此电脑', 'powershell'), '')
 

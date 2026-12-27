@@ -54,3 +54,29 @@ test('rename updates local terminal tabs, resets on blank, and ignores remote/SF
   assert.equal(restoredTab.customTitle, true)
   assert.equal(restoredTab.shell, 'gitbash')
 })
+
+test('restorePreset skips duplicate forwards and setSftpPath updates current SFTP directory', () => {
+  const { tabs, files, setSftpPath, restorePreset } = useTabs()
+  const host = { id: 'h1', name: 'Prod-01', address: '10.0.0.1', port: 22, user: 'root' }
+
+  files(host)
+  setSftpPath(tabs.value[0].key, '/srv/app')
+  assert.equal(tabs.value[0].initialPath, '/srv/app')
+
+  restorePreset(
+    {
+      id: 'p2',
+      name: 'Multi',
+      updatedAt: 2,
+      tabs: [
+        { kind: 'terminal', hostId: 'h1' },
+        { kind: 'terminal', hostId: 'h1' },
+      ],
+    },
+    [host],
+  )
+  const terminals = tabs.value.filter((t) => t.kind === 'terminal')
+  assert.equal(terminals.length, 2)
+  assert.equal(terminals[0].skipForwards, false)
+  assert.equal(terminals[1].skipForwards, true)
+})

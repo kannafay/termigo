@@ -85,9 +85,16 @@ test('native OpenSSH runner waits through fingerprint and password prompts befor
   runner.onOutput('Are you sure you want to continue connecting (yes/no/[fingerprint])? ')
   assert.equal(timers.count(), 0)
   runner.onUserInput() // typing "yes" must not cancel
+  runner.onOutput("Warning: Permanently added '10.0.1.12' (ED25519) to the list of known hosts.\r\n")
+  assert.equal(timers.count(), 0)
   runner.onOutput("ops@10.0.1.12's password: ")
   assert.equal(timers.count(), 0)
   runner.onUserInput() // typing password must not cancel
+  runner.onOutput('Permission denied, please try again.\r\n')
+  assert.equal(timers.count(), 0)
+  runner.onOutput("ops@10.0.1.12's password: ")
+  assert.equal(timers.count(), 0)
+  runner.onUserInput()
   runner.onOutput('Last login: Thu Dec 24\r\nops@prod:~$ ')
   assert.equal(timers.count(), 1)
   timers.flushAll()

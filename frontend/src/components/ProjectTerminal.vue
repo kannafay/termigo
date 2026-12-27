@@ -64,6 +64,7 @@ let highlighter: ReturnType<typeof attachTerminalHighlights> | undefined
 let startupRunner: ReturnType<typeof createStartupRunner> | undefined
 let disposed = false
 let running = false
+let pendingRestart = false
 let inputQueue = Promise.resolve()
 let lastSyncedDir = props.currentDir || props.root
 
@@ -143,6 +144,7 @@ function finish() {
 
 async function start() {
   if (running || disposed || !props.session) return
+  pendingRestart = false
   running = true
   opening.value = true
   ended.value = ''
@@ -195,12 +197,21 @@ async function start() {
     opening.value = false
     finish()
     running = false
+    if (pendingRestart && !disposed && props.session) {
+      pendingRestart = false
+      void start()
+    }
   }
 }
 
-async function restart() {
+function restart() {
+  if (disposed || !props.session) return
+  if (running) {
+    pendingRestart = true
+    finish()
+    return
+  }
   finish()
-  await nextTick()
   void start()
 }
 
@@ -297,10 +308,12 @@ watch(
   () => props.session,
   (session, prev) => {
     if (!session) {
+      pendingRestart = false
       finish()
       ended.value = 'SFTP 连接已断开'
-    } else if (!prev && !id.value && !running) {
-      void start()
+    } else if (!prev && !id.value) {
+      if (running) pendingRestart = true
+      else void start()
     }
   },
 )

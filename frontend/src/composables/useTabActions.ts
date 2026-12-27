@@ -45,7 +45,12 @@ export function refreshConfirmCloseTab() {
   confirmCloseTab.value = readConfirmCloseTab()
 }
 
-export function splitActions(layout: PaneLayout, key = layout.current, select?: () => void) {
+export function splitActions(
+  layout: PaneLayout,
+  key = layout.current,
+  select?: () => void,
+  onClose?: (key: number) => void,
+) {
   function split(axis: Axis) {
     select?.()
     layout.split(axis, key)
@@ -68,7 +73,7 @@ export function splitActions(layout: PaneLayout, key = layout.current, select?: 
       run: () => split('y'),
     },
     ...(layout.terminalCount > 1
-      ? [{ label: t('关闭当前分屏'), icon: X, run: () => layout.close(key) }]
+      ? [{ label: t('关闭当前分屏'), icon: X, run: () => (onClose ? onClose(key) : layout.close(key)) }]
       : []),
   ]
 }

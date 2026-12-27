@@ -28,10 +28,17 @@ function loadSavedShell() {
 export const localShells = shallowRef<readonly LocalShell[]>([fallbackShell])
 export const defaultLocalShellId = shallowRef<string>(loadSavedShell())
 export const localShellError = shallowRef('')
+const shellsLoaded = shallowRef(false)
 
-export const defaultLocalShell = computed(
-  () => localShells.value.find((shell) => shell.id === defaultLocalShellId.value) ?? localShells.value[0] ?? fallbackShell,
-)
+export const defaultLocalShell = computed(() => {
+  const saved = defaultLocalShellId.value
+  const matched = localShells.value.find((shell) => shell.id === saved)
+  if (matched) return matched
+  if (saved && !shellsLoaded.value) {
+    return { id: saved, name: localShellName(saved), path: '' }
+  }
+  return localShells.value[0] ?? fallbackShell
+})
 
 export function refreshLocalShell() {
   defaultLocalShellId.value = loadSavedShell()
@@ -58,6 +65,8 @@ export async function loadLocalShells(fetchShells: () => PromiseLike<LocalShell[
     if (Array.isArray(detected) && detected.length) localShells.value = detected
   } catch {
     // Keep the built-in PowerShell fallback when detection is unavailable.
+  } finally {
+    shellsLoaded.value = true
   }
 }
 

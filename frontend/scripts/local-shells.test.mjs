@@ -29,6 +29,14 @@ test('local shell IDs are validated, persisted, and resolved with fallback names
   assert.equal(parseLocalShell('C:\\Windows\\calc.exe'), '')
   assert.equal(parseLocalShell('bad shell'), '')
 
+  // Before loadLocalShells resolves, a saved shell preference is preserved instead of reverting to PowerShell.
+  store.set('localShell', 'gitbash')
+  refreshLocalShell()
+  assert.equal(defaultLocalShell.value.id, 'gitbash')
+  assert.equal(defaultLocalShell.value.name, 'Git Bash')
+  store.delete('localShell')
+  refreshLocalShell()
+
   await loadLocalShells(async () => [
     { id: 'powershell', name: 'PowerShell', path: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' },
     { id: 'pwsh', name: 'PowerShell 7', path: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' },

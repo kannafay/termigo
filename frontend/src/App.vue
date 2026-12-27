@@ -62,6 +62,7 @@ const {
   openProjectForHost,
   openRemoteFile,
   setTarget,
+  setSftpPath,
   rename,
   close,
   duplicate,
@@ -70,6 +71,7 @@ const {
 const hostStore = useHosts(Hosts)
 const { hosts, load, groups, restore, reorderGroups, reorderHosts, busy, error, loadError } = hostStore
 const home = useTemplateRef('home')
+const titlebar = useTemplateRef('titlebar')
 const recent = useRecentConnections(hosts)
 const library = useTemplateRef('library')
 const panes = useTemplateRef('panes')
@@ -247,6 +249,7 @@ onMounted(async () => {
 <template>
   <div class="contents" :style="{ '--rail': width + 'px' }">
     <TitleBar
+      ref="titlebar"
       :tabs="tabs"
       :active="active"
       :sidebar="sidebar"
@@ -341,6 +344,7 @@ onMounted(async () => {
             @project="openProject(tab.key, $event)"
             @open-editor="(h, f, c) => openRemoteFile(h, f, c, tab.key)"
             @open-terminal="(h, p) => openTerminalAt(h, p, tab.key)"
+            @navigate="tab.kind === 'sftp' && setSftpPath(tab.key, $event)"
           />
           <TerminalWorkspace
             v-else
@@ -362,7 +366,7 @@ onMounted(async () => {
             @edits="tab.activity.edits = $event"
             @transfers="tab.activity.transfers = $event"
             @hosts-updated="restore"
-            @close="close(tab.key)"
+            @close="titlebar ? titlebar.closeTab(tab.key) : close(tab.key)"
           />
         </template>
       </main>

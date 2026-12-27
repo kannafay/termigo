@@ -86,9 +86,11 @@ const panel = useTemplateRef('panel')
 const editorRef = useTemplateRef('editorRef')
 const focus = useEditorFocus(panel, editorRef)
 
-const target = computed<TextTarget | undefined>(() =>
-  id.value ? { session: id.value, path: props.file.path, name: props.file.name } : undefined,
-)
+const target = computed<TextTarget>(() => ({
+  session: id.value,
+  path: props.file.path,
+  name: props.file.name,
+}))
 const fullPath = computed(() =>
   isLocal ? windowsPath(props.file.path, props.file.name) : remotePath(props.file.path, props.file.name),
 )
@@ -179,6 +181,12 @@ function saveByKey(event: KeyboardEvent) {
   if (!event.repeat) void save()
 }
 
+watch(
+  () => props.host,
+  (next) => {
+    if (next) connection?.updateHost(next)
+  },
+)
 watchEdits(remoteFile, (edits) => emit('edits', edits))
 watch(
   () => props.active,

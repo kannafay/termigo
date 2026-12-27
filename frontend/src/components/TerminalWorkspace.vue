@@ -93,6 +93,8 @@ const paneStates = reactive<Record<number, PaneState>>({})
 const sftpMounted = shallowRef(false)
 const sftpDock = shallowRef<SftpDock>(readDock())
 const sftpFollow = shallowRef(readFollow())
+const drawerForceSync = shallowRef<{ path: string; seq: number }>()
+let drawerForceSeq = 0
 
 const filesPane = computed(() =>
   props.layout.bounds.width ? props.layout.geometry.panes.find((p) => p.key === FILES_PANE_KEY) : undefined,
@@ -131,6 +133,8 @@ const monitorSession = computed(() => {
   return undefined
 })
 const monitorSessionId = computed(() => monitorSession.value?.sessionId ?? '')
+const canShowMonitor = computed(() => !props.host || !!monitorSessionId.value)
+const showMonitorBar = computed(() => serverMonitorEnabled.value && canShowMonitor.value)
 const drawerWslDistro = computed(() => focusedState.value.wslDistro || monitorSession.value?.wslDistro || '')
 const drawerTitleLabel = computed(() =>
   props.host ? t('远程文件') : drawerWslDistro.value ? t('WSL 文件') : t('本地文件'),
@@ -168,6 +172,7 @@ function saveDockPref(next: SftpDock) {
 }
 
 function onPaneDragEnd(paneKey: number, point: { x: number; y: number }) {
+  if (draggingPaneKey.value !== paneKey) return
   const target = resolvePaneDrag(paneKey, point) ?? paneDropTarget.value
   draggingPaneKey.value = null
   paneDropTarget.value = null
@@ -275,6 +280,9 @@ function toggleSftpDrawer() {
 function openSftpAtCwd() {
   sftpMounted.value = true
   if (!sftpOpen.value) props.layout.attachPane(FILES_PANE_KEY, sftpDock.value)
+  if (focusedState.value.cwd) {
+    drawerForceSync.value = { path: focusedState.value.cwd, seq: ++drawerForceSeq }
+  }
 }
 
 function toggleSftpDock() {
@@ -293,9 +301,13 @@ function toggleSftpFollow() {
 }
 
 function syncTerminalToPath(path: string) {
-  const pane = focusedPaneRef()
-  if (pane?.changeDirectory(path)) return
-  toast.warning(t('当前终端未连接，无法切换目录'))
+  const result = focusedPaneRef()?.changeDirectory(path) ?? 'disconnected'
+  if (result === 'ok') return
+  toast.warning(
+    result === 'unsupported'
+      ? t('当前终端不支持切换到该目录')
+      : t('当前终端未连接，无法切换目录'),
+  )
 }
 
 function measureArea() {
@@ -398,7 +410,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
           <span class="bar-label">{{ t('片段') }}</span>
         </button>
         <button
-          v-if="monitorSessionId"
+          v-if="canShowMonitor"
           type="button"
           class="bar-btn"
           :class="{ active: serverMonitorEnabled }"
@@ -499,7 +511,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             :focused="layout.current === pane.key"
             :dragging="draggingPaneKey === pane.key"
             :skip-forwards="skipForwards || pane.key !== 0"
-            :pane-actions="() => splitActions(layout, pane.key)"
+            :pane-actions="() => splitActions(layout, pane.key, undefined, close)"
             :auto-reconnect="autoReconnect"
             :class="{ selected: layout.current === pane.key && hasSplits }"
             @pointerdown.capture="layout.current = pane.key"
@@ -526,6 +538,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             :dragging="draggingPaneKey === FILES_PANE_KEY"
             :follow-cwd="sftpFollow"
             :cwd="focusedState.cwd"
+            :force-sync="drawerForceSync"
             @toggle-dock="toggleSftpDock"
             @toggle-follow="toggleSftpFollow"
             @popout="(path) => host && emit('openSftp', host, path)"
@@ -586,7 +599,7 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
         </div>
 
         <ServerMonitorBar
-          v-if="serverMonitorEnabled && monitorSessionId"
+          v-if="showMonitorBar"
           class="shared-monitor"
           :session-id="monitorSessionId"
           :active="active"

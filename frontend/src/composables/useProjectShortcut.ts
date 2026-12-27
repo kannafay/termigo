@@ -11,7 +11,7 @@ export function useProjectShortcut<T extends ShortcutId>(
   function shortcut(event: KeyboardEvent) {
     if (
       covered.value ||
-      (event.target instanceof Element && event.target.closest('[role="menu"], [role="dialog"]'))
+      (event.target instanceof Element && event.target.closest('.project-terminal, [role="menu"], [role="dialog"]'))
     )
       return
     const command = matchShortcut(event, ...commands)

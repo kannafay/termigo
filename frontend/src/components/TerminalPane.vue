@@ -149,9 +149,25 @@ let input: ReturnType<typeof bindTerminalInput>
 let highlighter: ReturnType<typeof attachTerminalHighlights> | undefined
 let startupRunner: ReturnType<typeof createStartupRunner> | undefined
 let passwordCapture: ReturnType<typeof createPasswordCapture> | undefined
+let sessionConpty = !props.host?.hasSecret
 let running = false
+let pendingStart = false
 let disposed = false
 let inputQueue = Promise.resolve()
+
+// ConPTY emits a short DEC private mode preamble (\x1b[?9001h\x1b[?1004h)
+// before its full-screen initialization burst. Never clear expectRepaint() on
+// that preamble or an early resize can push blank lines into scrollback.
+function isConptyModeInitOnly(bytes: Uint8Array): boolean {
+  if (!bytes.length || bytes.length > 64) return false
+  let text = ''
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i]!
+    if (b > 0x7f) return false
+    text += String.fromCharCode(b)
+  }
+  return /^(?:\x1b\[\?[0-9;]*[hl])+$/.test(text)
+}
 
 // xterm drops its selection on a row-count change. Anchor the selection to the
 // logical line so resizes (e.g. toggling the monitor bar) do not silently clear
@@ -180,7 +196,7 @@ function fitPane() {
 }
 
 const resizer = createTerminalResizer({
-  conpty: () => !props.host?.hasSecret,
+  conpty: () => sessionConpty,
   canFit: () =>
     !disposed &&
     props.active &&
@@ -461,6 +477,7 @@ const endedTone = computed<'warn' | 'error' | 'idle'>(() => {
 })
 
 function cancelConnect() {
+  pendingStart = false
   if (seconds.value || pending.value) {
     stop()
     return
@@ -484,9 +501,24 @@ function resume(reply: Login) {
 }
 
 async function start(automatic = false) {
-  if (running || disposed) return
+  if (disposed) return
+  if (running) {
+    if (!automatic) {
+      pendingStart = true
+      reset()
+      ended.value = ''
+      connecting?.cancel()
+    }
+    return
+  }
+  pendingStart = false
   if (!automatic) reset()
   running = true
+  const nextConpty = !props.host?.hasSecret
+  if (nextConpty !== sessionConpty) {
+    sessionConpty = nextConpty
+    terminal.options.windowsPty = nextConpty ? { backend: 'conpty' } : undefined
+  }
   opening.value = true
   awaitingOutput.value = false
   pendingSavePassword.value = ''
@@ -598,7 +630,7 @@ async function start(automatic = false) {
       awaitingOutput.value = false
       const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
       await new Promise<void>((resolve) => terminal.write(bytes, resolve))
-      resizer.onOutput()
+      if (!isConptyModeInitOnly(bytes)) resizer.onOutput()
       if (outputDecoder && (startupRunner || passwordCapture)) {
         const text = outputDecoder.decode(bytes, { stream: true })
         startupRunner?.onOutput(text)
@@ -615,6 +647,10 @@ async function start(automatic = false) {
     connecting = undefined
     finish()
     running = false
+    if (pendingStart && !disposed) {
+      pendingStart = false
+      void start(false)
+    }
   }
 }
 
@@ -656,12 +692,13 @@ watch(
   },
 )
 
-function changeDirectory(path: string) {
-  const cmd = props.host ? shellCdCommand(path) : localCdCommand(path, props.shell)
-  if (!id.value || !cmd) return false
+function changeDirectory(path: string): 'ok' | 'disconnected' | 'unsupported' {
+  if (!id.value) return 'disconnected'
+  const cmd = props.host ? shellCdCommand(path) : localCdCommand(path, props.shell, wslDistro.value)
+  if (!cmd) return 'unsupported'
   writeSession(id.value, `${cmd}\r`)
   focusActivePane()
-  return true
+  return 'ok'
 }
 
 watch(
@@ -687,7 +724,7 @@ onMounted(() => {
     cursorBlink: true,
     cursorStyle: 'bar',
     scrollback: 5000,
-    windowsPty: props.host?.hasSecret ? undefined : { backend: 'conpty' },
+    windowsPty: sessionConpty ? { backend: 'conpty' } : undefined,
     // The search addon uses xterm's decoration API to highlight matches.
     allowProposedApi: true,
     theme: terminalColors.value,
@@ -831,6 +868,13 @@ function endPaneDrag(event: PointerEvent) {
   if (current.handle.hasPointerCapture(current.id)) current.handle.releasePointerCapture(current.id)
   if (current.moved) emit('paneDragEnd', { x: event.clientX, y: event.clientY })
 }
+
+watch(
+  () => props.showHeader,
+  (show) => {
+    if (!show) cancelPaneDrag()
+  },
+)
 
 onBeforeUnmount(() => {
   disposed = true

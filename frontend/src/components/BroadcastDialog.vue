@@ -49,15 +49,24 @@ const canApply = computed(() => {
   return picked.value.size > 0
 })
 
+function prunePicked(liveIds: readonly string[]) {
+  const liveSet = new Set(liveIds)
+  const filtered = [...picked.value].filter((id) => liveSet.has(id))
+  if (filtered.length !== picked.value.size) {
+    picked.value = new Set(filtered)
+  }
+}
+
 watch(
   () => broadcast.dialogOpen.value,
   (open) => {
     if (!open) return
     const currentMode = broadcast.mode.value
     const tabKey = broadcast.dialogTabKey.value
+    const liveSet = new Set(allLiveIds.value)
     if (currentMode === 'selected') {
       draftMode.value = 'selected'
-      picked.value = new Set(broadcast.selectedIds.value)
+      picked.value = new Set([...broadcast.selectedIds.value].filter((id) => liveSet.has(id)))
     } else if (currentMode === 'tab' && broadcast.scopeTabKey.value === tabKey) {
       draftMode.value = 'tab'
       picked.value = new Set()
@@ -70,6 +79,10 @@ watch(
     }
   },
 )
+
+watch(allLiveIds, (liveIds) => {
+  if (broadcast.dialogOpen.value) prunePicked(liveIds)
+})
 
 function toggleId(id: string, checked: boolean) {
   const next = new Set(picked.value)

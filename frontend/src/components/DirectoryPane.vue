@@ -267,27 +267,30 @@ watch(
     } else void refresh()
   },
 )
-let suppressEditorClear = false
+let suppressEditorClearCount = 0
 function syncDirectoryNavigate(path: string) {
   if (!path || path === current.value?.path) return
-  suppressEditorClear = true
+  suppressEditorClearCount++
   void navigate(path).finally(() => {
-    suppressEditorClear = false
+    suppressEditorClearCount = Math.max(0, suppressEditorClearCount - 1)
   })
 }
 
-watch(
-  () => syncPath?.seq,
-  () => {
-    const target = syncPath?.path
-    if (!target || (remote && !remote.id) || target === current.value?.path) return
-    void navigate(target)
-  },
-)
+let lastHandledSyncSeq = 0
+function applyPendingSync() {
+  if (!syncPath?.path || syncPath.seq === lastHandledSyncSeq) return
+  if (remote && !remote.id) return
+  lastHandledSyncSeq = syncPath.seq
+  if (syncPath.path !== current.value?.path) {
+    void navigate(syncPath.path)
+  }
+}
+
+watch([() => syncPath?.seq, () => remote?.id], applyPendingSync)
 
 watch(current, (dir, previous) => {
   if (!dir) return
-  if (previous && dir.path !== previous.path && !suppressEditorClear) {
+  if (previous && dir.path !== previous.path && suppressEditorClearCount === 0) {
     files?.select()
     compactTree.value = false
   }
@@ -295,8 +298,20 @@ watch(current, (dir, previous) => {
   emit('navigate', dir.path)
 })
 onMounted(() => {
-  if (!current.value) void navigate(initialPath)
+  if (syncPath?.path && (!remote || remote.id)) {
+    lastHandledSyncSeq = syncPath.seq
+    if (!current.value || current.value.path !== syncPath.path) {
+      void navigate(syncPath.path)
+    }
+  } else if (!current.value) {
+    void navigate(initialPath)
+  }
 })
+
+function onKeydownCapture(event: KeyboardEvent) {
+  if (event.target instanceof Element && event.target.closest('.project-terminal')) return
+  editor.value?.shortcut(event)
+}
 </script>
 
 <template>
@@ -306,7 +321,7 @@ onMounted(() => {
     class="directory"
     :aria-label="t('{0}目录', label)"
     :aria-busy="loading"
-    @keydown.capture="editor?.shortcut($event)"
+    @keydown.capture="onKeydownCapture"
     @keydown="navigation?.navigateByKey($event)"
   >
     <DirectoryNavigation
