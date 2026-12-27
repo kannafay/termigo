@@ -115,7 +115,7 @@ const filteredNodes = computed(() =>
   }),
 )
 
-const missingBoundNode = computed(() => !!nodeId.value && proxyNodes.value.length > 0 && !findProxyNode(nodeId.value))
+const missingBoundNode = computed(() => !!nodeId.value && !findProxyNode(nodeId.value))
 
 function select(value: string) {
   if (value === 'custom') {
@@ -240,7 +240,13 @@ defineExpose({ prepare })
   <div class="proxy-panel form">
     <div class="field">
       <span>{{ t('代理类型') }}</span>
-      <SegmentedControl :model-value="mode" :label="t('代理类型')" :items="modes" @update:model-value="select" />
+      <SegmentedControl
+        :model-value="mode"
+        class="proxy-modes"
+        :label="t('代理类型')"
+        :items="modes"
+        @update:model-value="select"
+      />
     </div>
     <div v-if="kind === 'global'" class="global-summary">
       <div class="summary-head">
@@ -257,14 +263,13 @@ defineExpose({ prepare })
     </div>
     <p v-else-if="kind === 'direct'" class="notice">{{ t('强制直接连接目标主机，忽略全局代理设置。') }}</p>
     <template v-else-if="kind === 'node'">
+      <span v-if="missingBoundNode" class="warning" role="alert">
+        {{ t('当前绑定的代理节点已不存在，请重新选择') }}
+      </span>
       <p v-if="!proxyNodes.length" class="notice">
         {{ t('尚未导入代理节点，请先在「设置 → 代理 → 代理节点」中导入分享链接或添加订阅。') }}
       </p>
-      <template v-else>
-        <span v-if="missingBoundNode" class="warning" role="alert">
-          {{ t('当前绑定的代理节点已不存在，请重新选择') }}
-        </span>
-        <div class="node-picker">
+      <div v-else class="node-picker">
           <div class="node-filter">
             <div class="search-box">
               <Search :size="14" class="search-icon" aria-hidden="true" />
@@ -354,26 +359,24 @@ defineExpose({ prepare })
               </div>
             </div>
           </ScrollArea>
-        </div>
-        <span v-if="issue === 'node'" class="warning" role="alert">{{ t('请选择一个代理节点') }}</span>
-      </template>
+      </div>
+      <span v-if="issue === 'node'" class="warning" role="alert">{{ t('请选择一个代理节点') }}</span>
     </template>
     <template v-else-if="kind === 'jump'">
       <p v-if="!candidates.length" class="notice">{{ t('请先在主机库添加可用的跳板机。') }}</p>
-      <template v-else>
-        <JumpPicker
-          :hosts="candidates"
-          :all-hosts="hosts"
-          :current-id="initial.id"
-          v-model="selected"
-          @update:model-value="issue = ''"
-        />
-        <span v-if="issue === 'jump'" class="warning" role="alert">{{ t('请选择跳板机') }}</span>
-        <span v-else-if="issue === 'cycle'" class="warning" role="alert">{{ t('跳板机配置存在循环引用') }}</span>
-        <span v-else-if="issue === 'duplicate'" class="warning" role="alert">{{ t('跳板链中不能包含重复的跳板机') }}</span>
-        <span v-else-if="issue === 'limit'" class="warning" role="alert">{{ t('跳板链最多支持 8 级') }}</span>
-        <span v-else-if="issue === 'missing'" class="warning" role="alert">{{ t('跳板机已不存在，请重新选择') }}</span>
-      </template>
+      <JumpPicker
+        v-else
+        :hosts="candidates"
+        :all-hosts="hosts"
+        :current-id="initial.id"
+        v-model="selected"
+        @update:model-value="issue = ''"
+      />
+      <span v-if="issue === 'jump'" class="warning" role="alert">{{ t('请选择跳板机') }}</span>
+      <span v-else-if="issue === 'cycle'" class="warning" role="alert">{{ t('跳板机配置存在循环引用') }}</span>
+      <span v-else-if="issue === 'duplicate'" class="warning" role="alert">{{ t('跳板链中不能包含重复的跳板机') }}</span>
+      <span v-else-if="issue === 'limit'" class="warning" role="alert">{{ t('跳板链最多支持 8 级') }}</span>
+      <span v-else-if="issue === 'missing'" class="warning" role="alert">{{ t('跳板机已不存在，请重新选择') }}</span>
     </template>
     <ScrollArea v-else class="fields-scroll" padding="2px 24px 12px" fade>
       <div class="fields">
@@ -416,6 +419,19 @@ defineExpose({ prepare })
 .notice,
 .global-summary {
   flex: none;
+}
+.proxy-modes {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.proxy-modes::-webkit-scrollbar {
+  display: none;
+}
+.proxy-modes :deep(.segment) {
+  padding-inline: 8px;
+  gap: 4px;
+  font-size: 12.5px;
 }
 .notice {
   font-size: 13px;

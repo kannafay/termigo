@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { nextTick, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { ArrowLeftRight, CircleAlert, Folder, KeyRound, Network, Server, Star } from 'lucide-vue-next'
 import { Hosts, message, type CredentialEdit, type Host } from '../desktop'
 import { normalizeStartupCommand, validateStartupCommand } from '../terminal/startup'
@@ -13,8 +13,16 @@ import AppCombobox from './ui/AppCombobox.vue'
 import AppTabs from './ui/AppTabs.vue'
 import HostIconPicker from './ui/HostIconPicker.vue'
 
-const props = defineProps<{ initial: Host; hosts: Host[]; busy: boolean; groups: string[]; error: string }>()
+const props = withDefaults(
+  defineProps<{ open?: boolean; initial: Host; hosts: Host[]; busy: boolean; groups: string[]; error: string }>(),
+  { open: true },
+)
 const emit = defineEmits<{ save: [host: Host, edit: CredentialEdit]; cancel: [] }>()
+const userPattern = /^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,63}$/
+let unmounted = false
+onBeforeUnmount(() => {
+  unmounted = true
+})
 const tabs = [
   { get label() { return t('基本信息') }, value: 'basic', icon: Server },
   { get label() { return t('身份验证') }, value: 'auth', icon: KeyRound },
@@ -34,7 +42,6 @@ const authentication = useTemplateRef('authentication')
 const proxy = useTemplateRef('proxy')
 const forwards = useTemplateRef('forwards')
 const endpoint = useTemplateRef('endpoint')
-const user = useTemplateRef('user')
 const userInvalid = shallowRef(false)
 const startupIssue = shallowRef<'length' | 'control' | ''>('')
 const errorId = useId()
@@ -52,6 +59,15 @@ watch(
     vaultError.value = ''
     userInvalid.value = false
     startupIssue.value = ''
+  },
+)
+
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) {
+      vault.value = undefined
+    }
   },
 )
 
@@ -87,7 +103,9 @@ async function submit() {
   startupIssue.value = ''
   vaultError.value = ''
   if (!endpoint.value?.validate()) return showIssue('basic')
-  if (!form.value.user || !user.value?.validity.valid) {
+  const trimmedUser = form.value.user.trim()
+  form.value.user = trimmedUser
+  if (!trimmedUser || !userPattern.test(trimmedUser)) {
     userInvalid.value = true
     return showIssue('basic')
   }
@@ -117,13 +135,13 @@ async function submit() {
     checking.value = true
     try {
       const state = await Hosts.VaultState()
-      if (!authentication.value || current !== props.initial) return
+      if (unmounted || !props.open || !authentication.value || current !== props.initial) return
       if (state !== 'open') {
         vault.value = { create: state === 'new', opener: opener instanceof HTMLElement ? opener : null }
         return
       }
     } catch (e) {
-      vaultError.value = message(e)
+      if (!unmounted && props.open) vaultError.value = message(e)
       return
     } finally {
       checking.value = false
@@ -177,7 +195,6 @@ async function submit() {
                 <label>
                   {{ t('用户名') }}
                   <input
-                    ref="user"
                     v-model.trim="form.user"
                     :placeholder="t('SSH 登录用户')"
                     maxlength="64"
@@ -267,10 +284,13 @@ async function submit() {
       </div>
     </fieldset>
   </form>
-  <VaultDialog :open="!!vault" :create="vault?.create" @close="cancelVault" @unlocked="resumeSave" />
+  <VaultDialog :open="open && !!vault" :create="vault?.create" @close="cancelVault" @unlocked="resumeSave" />
 </template>
 
 <style scoped>
+.host-form {
+  container-type: inline-size;
+}
 .host-form,
 .host-fields {
   flex: 1;
@@ -382,7 +402,7 @@ async function submit() {
 .favorite[aria-pressed='true'] > svg {
   color: var(--favorite);
 }
-@media (max-width: 560px) {
+@container (max-width: 560px) {
   .editor-error-row {
     padding: 0 var(--dialog-inset) 8px;
     background: var(--panel);

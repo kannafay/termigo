@@ -27,7 +27,7 @@ import '@xterm/xterm/css/xterm.css'
 import { Sessions, type Host, type Login, type OpenResult } from '../desktop'
 import { message, rawMessage } from '../errors'
 import { toast } from '../toast'
-import { findProxyNode, globalProxy, isLocalTargetHost } from '../proxy'
+import { findProxyNode, globalProxy, isLocalTargetHost, systemProxy } from '../proxy'
 import { shortcutLabel, type ShortcutId } from '../shortcuts'
 import { activeTheme } from '../appearance'
 import { terminalFont, terminalColors } from '../terminal/preferences'
@@ -437,7 +437,10 @@ const connectingText = computed(() => {
     !(globalProxy.value.bypassLocal && isLocalTargetHost(host.address))
   ) {
     if (globalProxy.value.type === 'system') {
-      return t('正在通过系统代理连接 {0}…', target)
+      if (systemProxy.value.enabled) {
+        return t('正在通过系统代理连接 {0}…', target)
+      }
+      return t('正在连接 {0}…', target)
     }
     if (globalProxy.value.type === 'node') {
       const node = findProxyNode(globalProxy.value.nodeId)

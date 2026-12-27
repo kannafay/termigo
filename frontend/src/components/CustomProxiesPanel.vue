@@ -4,10 +4,12 @@ import { Check, Globe, LoaderCircle, Pencil, PlugZap, Plus, Trash2 } from 'lucid
 import { message, type CustomProxy, type CustomProxyUpdate } from '../desktop'
 import { t } from '../i18n'
 import {
+  customProxyLatencies,
   deleteCustomProxy,
   globalProxy,
   latencyTone,
   saveCustomProxy,
+  setCustomProxyLatency,
   testCustomProxy,
 } from '../proxy'
 import { toast } from '../toast'
@@ -29,7 +31,7 @@ const emit = defineEmits<{
 
 const customProxies = computed(() => globalProxy.value.customProxies ?? [])
 const testingIds = ref<Set<string>>(new Set())
-const latencies = shallowRef<Record<string, { ms: number; error?: string }>>({})
+const latencies = customProxyLatencies
 
 // Create / Edit dialog state
 const dialogOpen = shallowRef(false)
@@ -200,11 +202,11 @@ async function testSaved(item: CustomProxy) {
       port: item.port,
       user: item.user ?? '',
     })
-    latencies.value = { ...latencies.value, [item.id]: { ms } }
+    setCustomProxyLatency(item.id, ms)
     toast.success(t('「{0}」延迟 {1} ms', item.name, ms))
   } catch (e) {
     const errText = message(e)
-    latencies.value = { ...latencies.value, [item.id]: { ms: -1, error: errText } }
+    setCustomProxyLatency(item.id, -1, errText)
     toast.error(errText)
   } finally {
     const after = new Set(testingIds.value)
@@ -219,9 +221,6 @@ async function confirmDelete() {
   deletingBusy.value = true
   try {
     await deleteCustomProxy(item.id)
-    const nextLatencies = { ...latencies.value }
-    delete nextLatencies[item.id]
-    latencies.value = nextLatencies
     deletingItem.value = undefined
     toast.success(t('已删除自定义代理「{0}」', item.name))
   } catch (e) {

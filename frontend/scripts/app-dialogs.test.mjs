@@ -128,3 +128,25 @@ test('renaming and deleting groups update hosts, preserve order, and never leave
   assert.deepEqual(store.groups.value, ['Staging'])
   assert.equal(store.hosts.value.find((h) => h.id === 'a')?.group, '')
 })
+
+test('reorderHosts preserves a group as an empty folder when dragging its last host out', async (t) => {
+  let current = [
+    { ...emptyHost(), id: 'a', name: 'A', group: 'Alpha' },
+    { ...emptyHost(), id: 'b', name: 'B', group: 'Beta' },
+  ]
+  const { store } = setup(t, {
+    Reorder: async (order) => {
+      const byId = new Map(current.map((item) => [item.id, item]))
+      current = order.map((entry) => ({ ...byId.get(entry.id), group: entry.group }))
+      return current
+    },
+  })
+  store.restore(current)
+  const ok = await store.reorderHosts([
+    { id: 'a', group: 'Beta' },
+    { id: 'b', group: 'Beta' },
+  ])
+  assert.equal(ok, true)
+  assert.equal(store.hosts.value.find((h) => h.id === 'a')?.group, 'Beta')
+  assert.deepEqual(store.groups.value, ['Alpha', 'Beta'])
+})

@@ -2,7 +2,7 @@
 import { t } from '../i18n.ts'
 import { fail, message, useErrorMessage } from '../errors'
 import { toast } from '../toast'
-import { computed, shallowRef, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, shallowRef, useTemplateRef } from 'vue'
 import { Download, FileDown, FileJson, LockKeyhole, RotateCcw, ShieldCheck, Upload } from 'lucide-vue-next'
 import { Config, Hosts, type Host } from '../desktop'
 import { resetGlobalProxy } from '../proxy'
@@ -36,6 +36,10 @@ const error = useErrorMessage()
 const restore = shallowRef(true)
 const restoreSnippets = shallowRef(true)
 const vault = shallowRef<{ create: boolean; next: 'export' | 'import' }>()
+let unmounted = false
+onBeforeUnmount(() => {
+  unmounted = true
+})
 
 const pending = shallowRef<{
   name: string
@@ -102,17 +106,22 @@ function download() {
 async function openEncryptedExport() {
   if (busy.value || !props.hosts) return
   if (props.hosts.some((h) => h.hasSecret)) {
+    busy.value = true
     try {
       const state = await Hosts.VaultState()
+      if (unmounted) return
       if (state !== 'open') {
         vault.value = { create: state === 'new', next: 'export' }
         return
       }
     } catch (e) {
-      toast.error(message(e))
+      if (!unmounted) toast.error(message(e))
       return
+    } finally {
+      busy.value = false
     }
   }
+  if (unmounted) return
   exportPass.value = ''
   exportConfirm.value = ''
   exportError.value = ''
@@ -205,17 +214,22 @@ async function acceptEncrypted() {
   const transfer = encryptedPending.value
   if (!transfer || busy.value) return
   if (transfer.result.secrets > 0) {
+    busy.value = true
     try {
       const state = await Hosts.VaultState()
+      if (unmounted || encryptedPending.value !== transfer) return
       if (state !== 'open') {
         vault.value = { create: state === 'new', next: 'import' }
         return
       }
     } catch (e) {
-      error.value = e
+      if (!unmounted && encryptedPending.value === transfer) error.value = e
       return
+    } finally {
+      busy.value = false
     }
   }
+  if (unmounted || encryptedPending.value !== transfer) return
   void run(async () => {
     const { raw, passphrase, bundle, result } = transfer
     const occupied = new Set((result.hosts ?? []).map((item) => item.group))

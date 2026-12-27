@@ -144,7 +144,13 @@ function bookmark(host: Host) {
     jumpId,
     jumpIds: jumpIds?.length ? [...jumpIds] : undefined,
     startupCommand: startupCommand || undefined,
-    proxy: proxy && { type: proxy.type, address: proxy.address, port: proxy.port, user: proxy.user },
+    proxy: proxy && {
+      type: proxy.type,
+      address: proxy.address,
+      port: proxy.port,
+      user: proxy.user,
+      nodeId: proxy.nodeId || undefined,
+    },
     forwards: forwards?.map(({ direction, listenPort, address, port, disabled }) => ({
       direction, listenPort, address, port, disabled,
     })),
@@ -309,6 +315,7 @@ const preferenceStorageKeys = [
   'downloadUpdates',
   'updateCheckedAt',
   'dismissedPasswordPrompts',
+  'termigo.proxyCorePrerelease',
 ] as const
 
 const hostStorageKeys = [

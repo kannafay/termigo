@@ -16,6 +16,7 @@ import {
   proxyNodes,
   saveGlobalProxy,
   selectCustomProxy,
+  setCustomProxyLatency,
   systemProxy,
   testCustomProxy,
   testGlobalProxy,
@@ -79,16 +80,27 @@ function syncScopeFromStore() {
   bypassLocal.value = cfg.bypassLocal
 }
 
+let userPickedMode = false
+
 onMounted(async () => {
   await Promise.all([loadGlobalProxy(), loadProxyNodes(), loadSystemProxy()])
-  viewMode.value = deriveViewMode(globalProxy.value.type || '')
+  if (!userPickedMode) {
+    viewMode.value = deriveViewMode(globalProxy.value.type || '')
+  }
   syncScopeFromStore()
 })
 
-watch(globalProxy, (cfg) => {
+watch(globalProxy, (cfg, prev) => {
   syncScopeFromStore()
+  if (cfg.type === prev?.type) return
   if (cfg.type) {
     viewMode.value = deriveViewMode(cfg.type)
+  } else if (
+    viewMode.value === 'system' ||
+    (viewMode.value === 'custom' && customProxies.value.length > 0) ||
+    (viewMode.value === 'node' && proxyNodes.value.length > 0)
+  ) {
+    viewMode.value = ''
   }
 })
 
@@ -119,6 +131,10 @@ async function persistUpdate(overrides: Partial<ProxyUpdate>, successToast?: str
     await saveGlobalProxy(buildPayloadFromStore(overrides))
     if (successToast) toast.success(successToast)
   } catch (e) {
+    syncScopeFromStore()
+    if (overrides.type !== undefined) {
+      viewMode.value = deriveViewMode(globalProxy.value.type || '')
+    }
     toast.error(message(e))
   } finally {
     saving.value = false
@@ -127,6 +143,7 @@ async function persistUpdate(overrides: Partial<ProxyUpdate>, successToast?: str
 
 function selectMode(next: string) {
   if (saving.value) return
+  userPickedMode = true
   const target: ViewMode =
     next === 'system' || next === 'custom' || next === 'node' ? next : ''
   viewMode.value = target
@@ -230,14 +247,21 @@ async function testActive() {
   try {
     if (viewMode.value === 'custom' && activeCustom.value) {
       const item = activeCustom.value
-      const ms = await testCustomProxy({
-        id: item.id,
-        type: item.type,
-        address: item.address,
-        port: item.port,
-        user: item.user ?? '',
-      })
-      toast.success(t('代理连接正常 · {0} ms', ms))
+      try {
+        const ms = await testCustomProxy({
+          id: item.id,
+          type: item.type,
+          address: item.address,
+          port: item.port,
+          user: item.user ?? '',
+        })
+        setCustomProxyLatency(item.id, ms)
+        toast.success(t('代理连接正常 · {0} ms', ms))
+      } catch (e) {
+        const errText = message(e)
+        setCustomProxyLatency(item.id, -1, errText)
+        toast.error(errText)
+      }
       return
     }
     if (viewMode.value === 'system') {
@@ -416,21 +440,21 @@ function formatHostPort(host: string, portNum: number): string {
             <span class="pref-label">{{ t('应用网络') }}</span>
             <p class="scope-hint">{{ t('检查更新与下载更新时使用全局代理') }}</p>
           </div>
-          <AppSwitch v-model="applyApp" :aria-label="t('应用网络')" @update:model-value="onScopeChange" />
+          <AppSwitch v-model="applyApp" :disabled="saving" :aria-label="t('应用网络')" @update:model-value="onScopeChange" />
         </div>
         <div class="pref scope-row">
           <div class="scope-copy">
             <span class="pref-label">{{ t('SSH 与 SFTP 连接') }}</span>
             <p class="scope-hint">{{ t('所有主机默认跟随全局代理，也可在单个主机中单独修改') }}</p>
           </div>
-          <AppSwitch v-model="applySsh" :aria-label="t('SSH 与 SFTP 连接')" @update:model-value="onScopeChange" />
+          <AppSwitch v-model="applySsh" :disabled="saving" :aria-label="t('SSH 与 SFTP 连接')" @update:model-value="onScopeChange" />
         </div>
         <div class="pref scope-row">
           <div class="scope-copy">
             <span class="pref-label">{{ t('本机与局域网直连') }}</span>
             <p class="scope-hint">{{ t('自动跳过 localhost、127.0.0.1 及常见内网网段') }}</p>
           </div>
-          <AppSwitch v-model="bypassLocal" :aria-label="t('本机与局域网直连')" @update:model-value="onScopeChange" />
+          <AppSwitch v-model="bypassLocal" :disabled="saving" :aria-label="t('本机与局域网直连')" @update:model-value="onScopeChange" />
         </div>
       </div>
     </section>

@@ -35,17 +35,21 @@ watch(
 )
 
 async function persist() {
-  if (saving.value || !props.secret || !props.host.id) return
+  if (saving.value || !props.open || !props.secret || !props.host.id) return
+  const hostId = props.host.id
+  const secret = props.secret
   saving.value = true
   error.value = ''
   try {
     const state = await Hosts.VaultState()
+    if (!props.open || props.host.id !== hostId) return
     if (state !== 'open') {
       vault.value = { create: state === 'new' }
       return
     }
     const list = (await Hosts.List()) ?? []
-    const fresh = list.find((item) => item.id === props.host.id)
+    if (!props.open || props.host.id !== hostId) return
+    const fresh = list.find((item) => item.id === hostId)
     if (!fresh) {
       error.value = '主机已不存在，请刷新列表'
       return
@@ -54,14 +58,19 @@ async function persist() {
       emit('saved', list)
       return
     }
+    if (fresh.auth === 'key') {
+      error.value = '主机认证方式已更改为私钥认证，未保存密码'
+      return
+    }
     const updated =
       (await Hosts.SaveCredential(
         { ...fresh, auth: 'password', identityFile: '' },
-        { action: 'store', secret: props.secret },
+        { action: 'store', secret },
       )) ?? []
+    if (!props.open || props.host.id !== hostId) return
     emit('saved', updated)
   } catch (e) {
-    error.value = e
+    if (props.open && props.host.id === hostId) error.value = e
   } finally {
     saving.value = false
   }
@@ -96,7 +105,7 @@ function onVaultUnlocked() {
       </button>
     </template>
   </AppDialog>
-  <VaultDialog :open="!!vault" :create="vault?.create" @unlocked="onVaultUnlocked" @close="vault = undefined" />
+  <VaultDialog :open="open && !!vault" :create="vault?.create" @unlocked="onVaultUnlocked" @close="vault = undefined" />
 </template>
 
 <style scoped>

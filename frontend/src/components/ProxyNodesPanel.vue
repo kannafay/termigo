@@ -57,6 +57,8 @@ const search = shallowRef('')
 const batchTesting = shallowRef(false)
 const testingIds = ref<Set<string>>(new Set())
 const refreshingSubIds = ref<Set<string>>(new Set())
+const deletingNodeIds = ref<Set<string>>(new Set())
+const clearingManual = shallowRef(false)
 
 const panelTabs = computed(() => [
   {
@@ -196,7 +198,13 @@ async function readPickedConfigFile(file: File): Promise<{ name: string; size: n
     subError.value = t('订阅或节点内容过大（上限 10 MiB）')
     return null
   }
-  const content = await file.text()
+  let content: string
+  try {
+    content = await file.text()
+  } catch (e) {
+    subError.value = message(e)
+    return null
+  }
   if (!content.trim()) {
     subError.value = t('所选配置文件内容为空')
     return null
@@ -352,22 +360,32 @@ async function confirmDeleteSub() {
 }
 
 async function removeNode(node: ProxyNode) {
-  if (props.busy) return
+  if (props.busy || deletingNodeIds.value.has(node.id) || clearingManual.value) return
+  const next = new Set(deletingNodeIds.value)
+  next.add(node.id)
+  deletingNodeIds.value = next
   try {
     await deleteProxyNode(node.id)
     toast.success(t('已删除节点「{0}」', node.name))
   } catch (e) {
     toast.error(message(e))
+  } finally {
+    const after = new Set(deletingNodeIds.value)
+    after.delete(node.id)
+    deletingNodeIds.value = after
   }
 }
 
 async function removeAllManual() {
-  if (props.busy || manualCount.value === 0) return
+  if (props.busy || clearingManual.value || manualCount.value === 0) return
+  clearingManual.value = true
   try {
     await clearManualProxyNodes()
     toast.success(t('已清空手动导入节点'))
   } catch (e) {
     toast.error(message(e))
+  } finally {
+    clearingManual.value = false
   }
 }
 
@@ -395,8 +413,9 @@ async function testSingle(node: ProxyNode) {
 async function testVisible() {
   if (batchTesting.value || !filteredNodes.value.length) return
   const ids = filteredNodes.value.map((item) => item.id)
+  const batchSet = new Set(ids)
   batchTesting.value = true
-  testingIds.value = new Set(ids)
+  testingIds.value = new Set([...testingIds.value, ...ids])
   try {
     const results = await testProxyNodes(ids)
     const ok = results.filter((item) => item.latencyMs > 0).length
@@ -405,7 +424,9 @@ async function testVisible() {
     toast.error(message(e))
   } finally {
     batchTesting.value = false
-    testingIds.value = new Set()
+    const remaining = new Set(testingIds.value)
+    for (const id of batchSet) remaining.delete(id)
+    testingIds.value = remaining
   }
 }
 
@@ -450,7 +471,7 @@ defineExpose({ openImport, openAddSubscription })
             v-if="effectiveSource === 'manual' && manualCount > 0"
             type="button"
             class="head-action danger"
-            :disabled="busy || batchTesting"
+            :disabled="busy || batchTesting || clearingManual"
             @click="removeAllManual"
           >
             <Trash2 :size="13" aria-hidden="true" />
@@ -588,7 +609,7 @@ defineExpose({ openImport, openAddSubscription })
                         type="button"
                         class="icon-btn danger"
                         :aria-label="t('删除节点')"
-                        :disabled="busy || testingIds.has(node.id)"
+                        :disabled="busy || testingIds.has(node.id) || deletingNodeIds.has(node.id) || clearingManual"
                         @click="removeNode(node)"
                       >
                         <Trash2 :size="14" aria-hidden="true" />

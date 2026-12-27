@@ -1,5 +1,22 @@
+<script lang="ts">
+import { shallowRef } from 'vue'
+
+type CoreKey = 'xray' | 'mihomo'
+type DeletingCore = { core: CoreKey; displayName: string; version: string }
+
+const PRERELEASE_STORAGE_KEY = 'termigo.proxyCorePrerelease'
+
+// Keep in-flight core update/install state across Settings tab switches.
+const checking = shallowRef<Record<CoreKey, boolean>>({ xray: false, mihomo: false })
+const installing = shallowRef<Record<CoreKey, string>>({ xray: '', mihomo: '' })
+const switching = shallowRef<Record<CoreKey, boolean>>({ xray: false, mihomo: false })
+const errors = shallowRef<Record<CoreKey, string>>({ xray: '', mihomo: '' })
+const checked = shallowRef<Record<CoreKey, boolean>>({ xray: false, mihomo: false })
+const deletingBusy = shallowRef(false)
+</script>
+
 <script setup lang="ts">
-import { computed, onMounted, shallowRef, watch } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { ArrowDownToLine, LoaderCircle, RefreshCw, Trash2 } from 'lucide-vue-next'
 import { message, type ProxyCoreState } from '../desktop'
 import { t } from '../i18n'
@@ -17,10 +34,6 @@ import AppSwitch from './ui/AppSwitch.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 
-type CoreKey = 'xray' | 'mihomo'
-
-const PRERELEASE_STORAGE_KEY = 'termigo.proxyCorePrerelease'
-
 function loadPrereleasePref(): boolean {
   try {
     return localStorage.getItem(PRERELEASE_STORAGE_KEY) === '1'
@@ -30,17 +43,9 @@ function loadPrereleasePref(): boolean {
 }
 
 const includePrerelease = shallowRef(loadPrereleasePref())
-const checking = shallowRef<Record<CoreKey, boolean>>({ xray: false, mihomo: false })
-const installing = shallowRef<Record<CoreKey, string>>({ xray: '', mihomo: '' })
-const switching = shallowRef<Record<CoreKey, boolean>>({ xray: false, mihomo: false })
-const errors = shallowRef<Record<CoreKey, string>>({ xray: '', mihomo: '' })
-const checked = shallowRef<Record<CoreKey, boolean>>({ xray: false, mihomo: false })
-
-type DeletingCore = { core: CoreKey; displayName: string; version: string }
 
 const deletingTarget = shallowRef<DeletingCore | undefined>()
 const deletingView = computed<DeletingCore | undefined>((prev) => deletingTarget.value ?? prev)
-const deletingBusy = shallowRef(false)
 
 watch(includePrerelease, (val) => {
   try {
@@ -51,6 +56,7 @@ watch(includePrerelease, (val) => {
 })
 
 onMounted(() => {
+  includePrerelease.value = loadPrereleasePref()
   void loadProxyCores()
 })
 
@@ -62,6 +68,8 @@ const coreList = computed<ProxyCoreState[]>(() => {
 
 const checkingAny = computed(() => checking.value.xray || checking.value.mihomo)
 const installingAny = computed(() => !!installing.value.xray || !!installing.value.mihomo)
+const switchingAny = computed(() => switching.value.xray || switching.value.mihomo)
+const anyBusy = computed(() => checkingAny.value || installingAny.value || switchingAny.value || deletingBusy.value)
 
 function coreKey(core: ProxyCoreState): CoreKey {
   return core.core === 'mihomo' ? 'mihomo' : 'xray'
@@ -151,7 +159,7 @@ function statusClass(core: ProxyCoreState) {
 }
 
 async function checkAll(silent = false) {
-  if (checkingAny.value || installingAny.value) return
+  if (anyBusy.value) return
   checking.value = { xray: true, mihomo: true }
   errors.value = { xray: '', mihomo: '' }
   try {
@@ -169,11 +177,7 @@ async function checkAll(silent = false) {
     }
   } catch (e) {
     const msg = message(e)
-    const snap = proxyCores.value
-    errors.value = {
-      xray: snap?.xray.releases?.length ? '' : msg,
-      mihomo: snap?.mihomo.releases?.length ? '' : msg,
-    }
+    errors.value = { xray: msg, mihomo: msg }
     if (!silent) toast.error(msg)
   } finally {
     checking.value = { xray: false, mihomo: false }
@@ -281,7 +285,7 @@ defineExpose({ checkAll })
       <button
         type="button"
         class="head-action"
-        :disabled="checkingAny || installingAny || !coreList.length"
+        :disabled="anyBusy || !coreList.length"
         @click="checkAll(false)"
       >
         <RefreshCw :size="12" :class="{ spin: checkingAny }" aria-hidden="true" />

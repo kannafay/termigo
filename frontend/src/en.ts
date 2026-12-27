@@ -770,6 +770,7 @@ export const english = {
   'HTTP 代理拒绝连接（{0}）': 'HTTP proxy refused the connection ({0}).',
   '代理连接超时或已取消': 'Proxy connection timed out or was canceled.',
   '主机已不存在，请刷新列表': 'Host no longer exists. Refresh the list.',
+  '主机认证方式已更改为私钥认证，未保存密码': 'Host authentication was changed to private key; password was not saved.',
   '无法读取 hosts.json，原文件已保留，请检查文件格式': 'Cannot read hosts.json. Check its format. The file was kept.',
   'hosts.json 中第 {0} 条主机无效，原文件已保留': 'Invalid host at position {0} in hosts.json. The file was kept.',
   '粘贴私钥时不能同时指定文件或其他认证方式': 'A pasted private key cannot be combined with a key file or other authentication method.',

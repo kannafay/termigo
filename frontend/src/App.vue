@@ -10,7 +10,7 @@ import type { Backup, ResetScope } from './configuration'
 import { computed, defineAsyncComponent, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { FolderInput, FolderPlus, Pencil, Server, Settings2, Trash2 } from 'lucide-vue-next'
 import { refreshTheme } from './appearance'
-import { loadGlobalProxy, loadProxyNodes } from './proxy'
+import { loadGlobalProxy, loadProxyNodes, loadSystemProxy } from './proxy'
 import TitleBar from './components/TitleBar.vue'
 import ExitDialog from './components/ExitDialog.vue'
 import HostLibrary from './components/HostLibrary.vue'
@@ -238,6 +238,7 @@ onMounted(async () => {
   void loadLocalShells(() => Sessions.LocalShells())
   void loadGlobalProxy()
   void loadProxyNodes()
+  void loadSystemProxy()
   await loadProfile()
   await load()
 })
@@ -377,6 +378,7 @@ onMounted(async () => {
     @close="dismiss"
   >
     <HostEditor
+      :open="modal === 'editor'"
       :error="error"
       :initial="draft"
       :hosts="hosts ?? []"

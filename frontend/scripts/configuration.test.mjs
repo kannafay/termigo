@@ -33,7 +33,8 @@ test('versioned backups carry public host fields and normalized preferences only
     sealed: 'SECRET', forwards: [{ direction: 'local', address: 'localhost', port: 80, listenPort: 8080, unknown: 'SECRET' }],
   }
   const jump = { id: 'b', proxy: { type: 'http', address: 'p.test', port: 8080, password: 'SECRET' } }
-  const raw = exportConfig([host, jump], ['Production', 'Empty'], storage())
+  const proxied = { id: 'c', proxy: { type: 'node', address: '', port: 0, user: '', nodeId: 'node-42' } }
+  const raw = exportConfig([host, jump, proxied], ['Production', 'Empty'], storage())
   assert.doesNotMatch(raw, /SECRET|hasSecret|sealed|identityFile|password|keyFingerprint/)
   const { hosts, groups, preferences } = readConfig(raw)
   assert.deepEqual(groups, ['Production', 'Empty'])
@@ -42,6 +43,8 @@ test('versioned backups carry public host fields and normalized preferences only
   assert.equal(hosts[0].startupCommand, 'cd /srv/app')
   assert.equal(hosts[0].forwards[0].listenPort, 8080)
   assert.equal(hosts[1].proxy.type, 'http')
+  assert.equal(hosts[2].proxy.type, 'node')
+  assert.equal(hosts[2].proxy.nodeId, 'node-42')
   assert.equal(preferences.language, 'en')
   assert.equal(preferences.accent, 'blue')
   assert.equal(preferences.rememberConnections, false)
@@ -124,6 +127,7 @@ test('resetConfigStorage selectively clears only chosen categories and encrypted
   store.setItem('recoverDrafts', 'true')
   store.setItem('autoReconnect', 'true')
   store.setItem('dismissedPasswordPrompts', '["h1"]')
+  store.setItem('termigo.proxyCorePrerelease', '1')
   store.setItem('draft.abc', 'sealed-1')
   store.setItem('draft.def', 'sealed-2')
 
@@ -137,6 +141,7 @@ test('resetConfigStorage selectively clears only chosen categories and encrypted
   assert.equal(store.getItem('recoverDrafts'), null)
   assert.equal(store.getItem('autoReconnect'), null)
   assert.equal(store.getItem('hostCollapsedGroups'), null)
+  assert.equal(store.getItem('termigo.proxyCorePrerelease'), null)
   assert.equal(store.getItem('hostFolders'), '["Existing"]')
   assert.equal(store.getItem('draft.abc'), 'sealed-1')
   assert.equal(store.getItem('terminalSnippets'), 'SECRET')

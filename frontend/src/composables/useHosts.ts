@@ -129,16 +129,22 @@ export function useHosts(api: HostAPI) {
     return setGroupOrder(next, loadError)
   }
 
-  async function change(request: () => Promise<Host[] | null>, failure = error, dropGroup?: string) {
+  async function change(
+    request: () => Promise<Host[] | null>,
+    failure = error,
+    dropGroup?: string,
+    knownGroups?: string[],
+  ) {
     if (busy.value) return false
     busy.value = true
     error.value = ''
     if (failure === loadError) loadError.value = ''
+    const currentGroups = knownGroups ?? groups.value
     try {
       const next = (await request()) ?? []
       // Moving or deleting the last host leaves an empty group the user can reuse.
       const occupied = new Set(next.map((host) => host.group))
-      const empty = groups.value.filter((group) => group !== dropGroup && !occupied.has(group))
+      const empty = currentGroups.filter((group) => group !== dropGroup && !occupied.has(group))
       hosts.value = next
       loadError.value = ''
       if (
@@ -159,6 +165,7 @@ export function useHosts(api: HostAPI) {
   async function reorderHosts(order: HostOrder[]) {
     if (busy.value || !hosts.value || !order.length) return false
     const previous = hosts.value
+    const previousGroups = groups.value
     const byId = new Map(previous.map((item) => [item.id, item]))
     const optimistic: Host[] = []
     const seen = new Set<string>()
@@ -172,7 +179,7 @@ export function useHosts(api: HostAPI) {
       if (!seen.has(existing.id)) optimistic.push(existing)
     }
     hosts.value = optimistic
-    const ok = await change(() => api.Reorder(order), loadError)
+    const ok = await change(() => api.Reorder(order), loadError, undefined, previousGroups)
     if (!ok) hosts.value = previous
     return ok
   }
