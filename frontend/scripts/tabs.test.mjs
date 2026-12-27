@@ -8,8 +8,8 @@ test('normalizeTabTitle trims whitespace, strips control chars and caps length',
   assert.equal(normalizeTabTitle('a'.repeat(80)).length, 60)
 })
 
-test('rename updates local terminal tabs, resets on blank, and ignores remote/SFTP/project tabs', () => {
-  const { tabs, open, files, chooseProject, rename, restorePreset } = useTabs()
+test('rename updates local terminal tabs, resets on blank, and ignores remote/SFTP/editor tabs', () => {
+  const { tabs, open, files, openRemoteFile, rename, restorePreset } = useTabs()
 
   open(null, undefined, false, 'wsl')
   const localKey = tabs.value[0].key
@@ -25,18 +25,18 @@ test('rename updates local terminal tabs, resets on blank, and ignores remote/SF
   assert.equal(tabs.value[0].title, 'WSL')
   assert.equal(tabs.value[0].customTitle, false)
 
-  // Remote SSH, SFTP and project tabs ignore rename.
+  // Remote SSH, SFTP and editor tabs ignore rename.
   const host = { id: 'h1', name: 'Prod-01', address: '10.0.0.1', port: 22, user: 'root' }
   open(host)
   files(host)
-  chooseProject(host)
-  const [, sshTab, sftpTab, projectTab] = tabs.value
+  openRemoteFile(host, { path: '/etc', name: 'hosts' })
+  const [, sshTab, sftpTab, editorTab] = tabs.value
   rename(sshTab.key, 'Custom SSH')
   rename(sftpTab.key, 'Custom SFTP')
-  rename(projectTab.key, 'Custom Project')
+  rename(editorTab.key, 'Custom Editor')
   assert.equal(tabs.value[1].title, 'Prod-01')
   assert.equal(tabs.value[2].title, 'SFTP · Prod-01')
-  assert.equal(tabs.value[3].title, '打开远程项目')
+  assert.equal(tabs.value[3].title, 'hosts')
 
   // Restoring a preset preserves custom local terminal titles.
   const restored = restorePreset(

@@ -7,7 +7,6 @@ import { parseLocalShell } from '../terminal/shells.ts'
 export type PresetTab =
   | { kind: 'terminal'; hostId?: string; shell?: string; title?: string; layout?: SplitSnapshot }
   | { kind: 'sftp'; hostId: string; initialPath?: string }
-  | { kind: 'project'; hostId: string; root: string }
 
 export type SessionPreset = {
   id: string
@@ -59,10 +58,6 @@ function sanitizePresetTab(raw: unknown): PresetTab | null {
     if (!validId(item.hostId)) return null
     const initialPath = validRemoteDir(item.initialPath) ? item.initialPath : undefined
     return { kind: 'sftp', hostId: item.hostId, ...(initialPath ? { initialPath } : {}) }
-  }
-  if (item.kind === 'project') {
-    if (!validId(item.hostId) || !validRemoteDir(item.root)) return null
-    return { kind: 'project', hostId: item.hostId, root: item.root }
   }
   return null
 }
@@ -120,9 +115,6 @@ export function capturePresetTabs(tabs: readonly Tab[]): PresetTab[] {
         hostId: tab.host.id,
         ...(tab.initialPath ? { initialPath: tab.initialPath } : {}),
       })
-    } else if (tab.kind === 'project') {
-      if (!tab.host.id || !tab.project.root) continue
-      captured.push({ kind: 'project', hostId: tab.host.id, root: tab.project.root })
     }
   }
   return captured
@@ -155,7 +147,7 @@ export function describePreset(preset: SessionPreset, hosts: readonly Host[]) {
         missingHosts++
         continue
       }
-      labels.push(tab.kind === 'sftp' ? `SFTP · ${h.name}` : `${h.name}:${tab.root}`)
+      labels.push(`SFTP · ${h.name}`)
     }
   }
   return {

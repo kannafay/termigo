@@ -1,19 +1,17 @@
-import { remoteName } from '../filePaths.ts'
 import { t } from '../i18n.ts'
 import type { Host } from '../desktop'
 
 export type TabSummaryInput = {
   key: number
-  kind: 'terminal' | 'sftp' | 'project' | 'editor'
+  kind: 'terminal' | 'sftp' | 'editor'
   host: Host | null
   title: string
   panes?: number
-  projectRoot?: string
 }
 
 export type HostSessionItem = {
   key: number
-  kind: 'terminal' | 'sftp' | 'project' | 'editor'
+  kind: 'terminal' | 'sftp' | 'editor'
   label: string
   active: boolean
   panes: number
@@ -49,10 +47,8 @@ export function groupTabsByHost(
         label = panes > 1 ? `${base} · ${t('{0} 屏', panes)}` : base
       } else if (item.kind === 'sftp') {
         label = 'SFTP'
-      } else if (item.kind === 'editor') {
-        label = item.title
       } else {
-        label = item.projectRoot ? remoteName(item.projectRoot) : t('远程项目')
+        label = item.title
       }
       return {
         key: item.key,

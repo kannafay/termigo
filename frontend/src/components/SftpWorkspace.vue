@@ -2,8 +2,7 @@
 import { t } from '../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, provide, shallowRef, useTemplateRef, watch } from 'vue'
 import { Files, Upload } from 'lucide-vue-next'
-import type { EditStatus } from '../composables/useExitProtection'
-import type { Project, SftpConnection } from '../composables/sftpConnection'
+import type { SftpConnection } from '../composables/sftpConnection'
 import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
 import DirectoryPane from './DirectoryPane.vue'
@@ -18,20 +17,17 @@ const props = defineProps<{
   host: Host | null
   hosts: Host[]
   active: boolean
-  project?: Project
   initialPath?: string
   syncPath?: { path: string; seq: number }
 }>()
 const emit = defineEmits<{
   choose: [host: Host | null]
-  edits: [status: EditStatus]
   transfers: [count: number]
-  project: [project: Project]
   openEditor: [host: Host | null, file: { path: string; name: string }, connection?: SftpConnection]
   openTerminal: [host: Host | null, path: string]
   navigate: [path: string]
 }>()
-const transfers = useTransfers(Sessions, () => props.active && !props.project)
+const transfers = useTransfers(Sessions, () => props.active)
 provide(transferKey, transfers)
 watch(transfers.pending, (count) => emit('transfers', count), { flush: 'sync' })
 const { prompt, answer } = transfers
@@ -88,12 +84,11 @@ onBeforeUnmount(() => observer.disconnect())
     <div
       ref="surface"
       class="file-browser"
-      :class="{ stacked, project }"
+      :class="{ stacked }"
       :style="{ '--split': split + 'px' }"
       :inert="!active"
     >
       <DirectoryPane
-        v-if="!project"
         ref="local"
         terminal-action="open"
         @focusin="localFocused = true"
@@ -101,7 +96,7 @@ onBeforeUnmount(() => observer.disconnect())
         @edit-text="(target) => emit('openEditor', null, { path: target.path, name: target.name })"
       />
       <ResizeHandle
-        v-if="!project && available > 0"
+        v-if="available > 0"
         :aria-label="t('调整文件面板大小')"
         :split="stacked ? 'y' : 'x'"
         :style="
@@ -121,12 +116,8 @@ onBeforeUnmount(() => observer.disconnect())
         @activate="localFocused = false"
         :active="active"
         :host="host"
-        :project="project"
         :initial-path="initialPath"
         :sync-path="syncPath"
-        :project-width="project?.root ? width : 0"
-        @edits="$emit('edits', $event)"
-        @project="$emit('project', $event)"
         @open-editor="(file, conn) => host && emit('openEditor', host, file, conn)"
         @open-terminal="(h, p) => emit('openTerminal', h, p)"
         @navigate="emit('navigate', $event)"
@@ -134,10 +125,9 @@ onBeforeUnmount(() => observer.disconnect())
       />
       <SftpPicker v-else ref="picker" :hosts="hosts" @focusin="localFocused = false" @choose="$emit('choose', $event)" />
     </div>
-    <TransferQueue v-if="!project" />
+    <TransferQueue />
   </div>
   <AppDialog
-    v-if="!project"
     :open="active && !!prompt"
     :width="460"
     :title="promptView?.title ?? ''"
@@ -181,12 +171,7 @@ onBeforeUnmount(() => observer.disconnect())
 }
 .file-browser.stacked {
   grid-template: var(--split) minmax(0, 1fr) / minmax(0, 1fr);
-}
-.file-browser.stacked:not(.project) {
   /* Two 176px panes fit their controls and a full row. Keep one queue record accessible. */
   min-height: min(calc(2 * 176px + 8px), 100% - 84px);
-}
-.file-browser.project {
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 </style>

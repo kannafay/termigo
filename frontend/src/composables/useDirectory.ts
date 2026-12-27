@@ -1,12 +1,12 @@
-import { inProject, remotePath, windowsPath } from '../filePaths.ts'
+import { remotePath, windowsPath } from '../filePaths.ts'
 import { language } from '../i18n.ts'
-import { fail, useErrorMessage } from '../errors.ts'
+import { useErrorMessage } from '../errors.ts'
 import { computed, onScopeDispose, shallowRef } from 'vue'
 import type { Directory, Entry } from '../desktop'
 
 type Read = (path: string) => Promise<Directory> & { cancel?: () => unknown }
 
-export function useDirectory(read: Read, root = '', initial?: Directory) {
+export function useDirectory(read: Read) {
   const current = shallowRef<Directory>()
   const loading = shallowRef(false)
   const error = useErrorMessage()
@@ -24,8 +24,6 @@ export function useDirectory(read: Read, root = '', initial?: Directory) {
   }
   onScopeDispose(cancel)
 
-  // Inspecting a project candidate should not change the SFTP pane's history.
-  // Only the most recent successful request may navigate or open a project.
   async function inspect(path: string, accept: (dir: Directory) => void) {
     cancel()
     loading.value = true
@@ -33,11 +31,9 @@ export function useDirectory(read: Read, root = '', initial?: Directory) {
     retry = undefined
     let request: ReturnType<Read> | undefined
     try {
-      if (root && !inProject(root, path)) fail('路径不在当前项目内')
       request = pending = read(path)
       const next = await request
       if (pending !== request) return
-      if (root && !inProject(root, next.path)) fail('目标目录不在当前项目内')
       accept(next)
     } catch (e) {
       if (pending !== request) return
@@ -59,14 +55,12 @@ export function useDirectory(read: Read, root = '', initial?: Directory) {
       history.value = [...history.value.slice(0, index.value + 1), next.path].slice(-100)
       index.value = history.value.length - 1
     }
-    current.value = root && next.path === root ? { ...next, parent: '' } : next
+    current.value = next
   }
 
   function navigate(path: string, position?: number) {
     return inspect(path, (next) => visit(next, position))
   }
-
-  if (initial && initial.path === root) visit(initial)
 
   function move(delta: number) {
     const position = index.value + delta
@@ -90,7 +84,7 @@ export function useDirectory(read: Read, root = '', initial?: Directory) {
     back: () => move(-1),
     forward: () => move(1),
     up: () => current.value?.parent && navigate(current.value.parent),
-    refresh: () => navigate(current.value?.path ?? root),
+    refresh: () => navigate(current.value?.path ?? ''),
     retry: () => retry?.(),
   }
 }

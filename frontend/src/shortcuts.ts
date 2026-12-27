@@ -1,7 +1,7 @@
 import { t, type Message } from './i18n.ts'
 import { shallowRef } from 'vue'
 
-type Scope = '工作台' | '终端' | '文件管理' | '远程项目' | '调试'
+type Scope = '工作台' | '终端' | '文件管理'
 
 function action(scope: Scope, label: Message, key = '') {
   return { scope, get label() { return t(label) }, key }
@@ -34,21 +34,7 @@ export const commands = {
   rename: action('文件管理', '重命名', 'F2'),
   permissions: action('文件管理', '文件权限', 'Alt+Enter'),
   deleteFiles: action('文件管理', '删除文件', 'Delete'),
-  save: action('远程项目', '保存文件', 'Ctrl+S'),
-  saveAll: action('远程项目', '全部保存', 'Ctrl+Shift+S'),
-  closeFile: action('远程项目', '关闭文件', 'Ctrl+W'),
-  previousFile: action('远程项目', '上一个文件', 'Ctrl+PageUp'),
-  nextFile: action('远程项目', '下一个文件', 'Ctrl+PageDown'),
-  findProject: action('远程项目', '搜索项目', 'Ctrl+Shift+F'),
-  replaceProject: action('远程项目', '项目内替换', 'Ctrl+Shift+H'),
-  git: action('远程项目', '源代码管理', 'Ctrl+Shift+G'),
-  definition: action('远程项目', '转到定义', 'F12'),
-  debug: action('调试', '启动或继续调试', 'F5'),
-  stopDebug: action('调试', '停止调试', 'Shift+F5'),
-  breakpoint: action('调试', '切换断点', 'F9'),
-  stepOver: action('调试', '单步跳过', 'F10'),
-  stepIn: action('调试', '单步进入', 'F11'),
-  stepOut: action('调试', '单步跳出', 'Shift+F11'),
+  save: action('文件管理', '保存文件', 'Ctrl+S'),
 }
 
 export type ShortcutId = keyof typeof commands
@@ -83,17 +69,15 @@ function invalid(id: ShortcutId, chord: string) {
   const scope = commands[id].scope
   if (scope !== '终端' && /^Ctrl\+[AXZY]$/.test(chord) && !(id === 'selectFiles' && chord === 'Ctrl+A'))
     return t('这个组合用于文本编辑')
-  if ((scope === '远程项目' || scope === '调试') && /^Ctrl\+(?:[FHIM]|Space)$/.test(chord))
-    return t('这个组合用于代码编辑')
+  if (id === 'save' && /^Ctrl\+(?:[FHIM]|Space)$/.test(chord)) return t('这个组合用于代码编辑')
   return ''
 }
 
-// The terminal owns its keystrokes. F5 also has distinct meanings in the
-// file list and debugger. Project-wide commands can run in either region.
+// The terminal owns its keystrokes.
 function overlap(a: Scope, b: Scope) {
   if (a === b) return true
   if (a === '终端' || b === '终端') return false
-  return !(a === '文件管理' && b === '调试') && !(b === '文件管理' && a === '调试')
+  return true
 }
 
 function bound(keys: Bindings, id: ShortcutId, chord: string) {

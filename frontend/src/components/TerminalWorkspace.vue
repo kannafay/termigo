@@ -7,7 +7,6 @@ import {
   Columns2,
   FileText,
   Folder,
-  FolderCode,
   FolderOpen,
   PanelBottom,
   PanelLeft,
@@ -21,8 +20,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import type { Host } from '../desktop'
-import type { EditStatus } from '../composables/useExitProtection'
-import type { Project, SftpConnection } from '../composables/sftpConnection'
+import type { SftpConnection } from '../composables/sftpConnection'
 import { formatTarget } from '../composables/useHosts'
 import { confirmCloseTab, setConfirmCloseTab, splitActions } from '../composables/useTabActions'
 import { useBroadcastContext } from '../composables/useBroadcast'
@@ -77,10 +75,7 @@ const emit = defineEmits<{
   close: []
   connected: [host: Host]
   openSftp: [host: Host, path: string]
-  openProject: [host: Host]
-  openProjectDirect: [host: Host, project: Project]
   openEditor: [host: Host | null, file: { path: string; name: string }, connection?: SftpConnection]
-  edits: [status: EditStatus]
   transfers: [count: number]
   hostsUpdated: [hosts: Host[]]
 }>()
@@ -390,16 +385,6 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
           <span class="bar-label">{{ t('文件') }}</span>
         </button>
         <button
-          v-if="host"
-          type="button"
-          class="bar-btn"
-          :aria-label="t('打开远程项目')"
-          @click="emit('openProject', host)"
-        >
-          <FolderCode :size="14" aria-hidden="true" />
-          <span class="bar-label">{{ t('项目') }}</span>
-        </button>
-        <button
           type="button"
           class="bar-btn"
           :disabled="!focusedState.connected"
@@ -542,14 +527,12 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             @toggle-dock="toggleSftpDock"
             @toggle-follow="toggleSftpFollow"
             @popout="(path) => host && emit('openSftp', host, path)"
-            @open-project="(project) => host && emit('openProjectDirect', host, project)"
             @open-editor="(file, conn) => emit('openEditor', host, file, conn)"
             @sync-to-terminal="syncTerminalToPath"
             @dock-drag-start="onPaneDragStart(FILES_PANE_KEY, $event)"
             @dock-drag-move="onPaneDragMove(FILES_PANE_KEY, $event)"
             @dock-drag-end="onPaneDragEnd(FILES_PANE_KEY, $event)"
             @dock-drag-cancel="onPaneDragCancel"
-            @edits="emit('edits', $event)"
             @transfers="emit('transfers', $event)"
             @close="close(FILES_PANE_KEY)"
           />

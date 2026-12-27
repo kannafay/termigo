@@ -25,7 +25,6 @@ function setup(t, confirmClose = false) {
     () => {},
     state.duplicate,
     state.files,
-    state.chooseProject,
     undefined,
     () => confirmClose,
   )
@@ -118,15 +117,15 @@ test('count running, paused and conflicting jobs once, ignore history and preser
   assert.equal(tabs().length, 0)
 })
 
-test('batch close uses the original targets and rechecks writes, including background projects', (t) => {
-  const { open, files, openProject, tabs, duplicate, actions, exit } = setup(t)
+test('batch close uses the original targets and rechecks writes, including background editors', (t) => {
+  const { open, files, openRemoteFile, tabs, duplicate, actions, exit } = setup(t)
   files(host)
   const source = tabs()[0]
-  openProject(source.key, { root: '/project' })
-  const project = tabs()[1]
-  project.activity.edits = { dirty: 2, saving: false }
-  project.activity.transfers = 1
-  duplicate(project.key)
+  openRemoteFile(host, { path: '/etc', name: 'hosts' })
+  const editor = tabs()[1]
+  editor.activity.edits = { dirty: 2, saving: false }
+  editor.activity.transfers = 1
+  duplicate(editor.key)
   assert.equal(closeImpact(tabs()).dirty, 2)
   assert.equal(closeImpact(tabs()).transfers, 1)
   source.activity.transfers = 3
@@ -138,10 +137,10 @@ test('batch close uses the original targets and rechecks writes, including backg
   files(host)
   const late = tabs().at(-1)
   late.activity.edits = { dirty: 1, saving: true }
-  project.activity.edits = { dirty: 2, saving: true }
+  editor.activity.edits = { dirty: 2, saving: true }
   actions.confirmClose()
   assert.equal(tabs().length, 5)
-  project.activity.edits = { dirty: 0, saving: false }
+  editor.activity.edits = { dirty: 0, saving: false }
   assert.doesNotMatch(actions.description.value, /未保存/)
   actions.confirmClose()
   assert.deepEqual(tabs(), [source, late])

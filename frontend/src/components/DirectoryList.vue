@@ -13,7 +13,6 @@ import {
   FilePenLine,
   FilePlus2,
   Folder,
-  FolderCode,
   FolderOpen,
   FolderOutput,
   FolderPlus,
@@ -43,36 +42,26 @@ const props = defineProps<{
   loading: boolean
   remote: boolean
   blocked: boolean
-  projectRoot?: string
-  canOpenProject: boolean
   terminalAction?: 'sync' | 'open'
 }>()
 const emit = defineEmits<{
   open: [entry: Entry]
   openWith: [entry: Entry]
-  project: [entry?: Entry]
   terminal: [path: string]
   edit: [action: FileAction, items: Entry[], index: number]
   compress: [names: string[]]
   extract: [entry: Entry]
   compare: [entry: Entry]
 }>()
-const choosing = computed(() => props.projectRoot === '')
 const columns = computed(() => ({
   name: t('名称'),
-  ...(!choosing.value ? { size: t('大小') } : {}),
-  ...(props.remote && !choosing.value ? { permissions: t('权限') } : {}),
+  size: t('大小'),
+  ...(props.remote ? { permissions: t('权限') } : {}),
   modified: t('修改时间'),
 }))
 const column = shallowRef<Column>('name')
 const reverse = shallowRef(false)
-const entries = computed(() => {
-  const items = props.directory.entries ?? []
-  const shown = choosing.value
-    ? items.filter((item) => item.kind === 'directory' || item.kind === 'link')
-    : items
-  return sortedEntries(shown, column.value, reverse.value)
-})
+const entries = computed(() => sortedEntries(props.directory.entries ?? [], column.value, reverse.value))
 const { cursor, selection, selectedEntry, names, clear, choose, all, canSend } = useFileSelection(entries)
 const { ready, run, busy, cancel, current, stopping, status, dismiss } = inject(transferKey)!
 const { id, external, dragging, over, start, dragOver, leave, drop } = useFileDrop(props.remote)
@@ -100,7 +89,7 @@ const isArchive = computed(() => {
   return /\.(tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar|zip)$/.test(name)
 })
 const terminalTargetPath = computed(() => {
-  if (choosing.value || !props.terminalAction) return ''
+  if (!props.terminalAction) return ''
   if (selected.value.length === 1) {
     const item = selected.value[0]!
     if (item.kind === 'directory' || item.kind === 'drive') {
@@ -114,7 +103,7 @@ const locked = computed(
 )
 
 function edit(action: FileAction) {
-  if (choosing.value || locked.value || !canEdit(action, selected.value)) return
+  if (locked.value || !canEdit(action, selected.value)) return
   const items = action === 'file' || action === 'directory' ? [] : selected.value
   const index = items.length ? entries.value.indexOf(items[0]!) : 0
   emit('edit', action, items, index)
@@ -125,12 +114,6 @@ const actions = computed(() => {
     disabled: locked.value || !canEdit(kind, selected.value),
     run: () => edit(kind),
   })
-  const projectAction = {
-    label: t('以工作区打开'),
-    icon: FolderCode,
-    disabled: !props.canOpenProject || !folder.value,
-    run: () => folder.value && emit('project', folder.value),
-  }
   const terminalMenuItem = props.terminalAction
     ? {
         label: props.terminalAction === 'sync' ? t('终端切换到此目录') : t('在此处打开终端'),
@@ -139,9 +122,7 @@ const actions = computed(() => {
         run: () => terminalTargetPath.value && emit('terminal', terminalTargetPath.value),
       }
     : undefined
-  if (choosing.value) return [projectAction]
   return [
-    ...(props.remote && !props.projectRoot && folder.value ? [projectAction] : []),
     ...(terminalMenuItem && !singleFile.value ? [terminalMenuItem] : []),
     ...(!folder.value
       ? [
@@ -161,7 +142,7 @@ const actions = computed(() => {
       run: () => selected.value[0] && emit('openWith', selected.value[0]),
     },
     ...(terminalMenuItem && singleFile.value ? [terminalMenuItem] : []),
-    ...(!props.projectRoot && singleFile.value && ready.value
+    ...(singleFile.value && ready.value
       ? [
           {
             label: t('与对端同名文件对比'),
@@ -234,7 +215,7 @@ function shortcut(event: KeyboardEvent) {
   const command = matchShortcut(event, 'newFolder', 'rename', 'deleteFiles', 'selectFiles', 'permissions')
   if (!command) return
   event.preventDefault()
-  if (event.repeat || choosing.value) return
+  if (event.repeat) return
   if (command === 'selectFiles') all()
   else if (command === 'permissions') {
     if (props.remote) edit('permissions')
@@ -316,7 +297,7 @@ function open(entry?: Entry) {
 
 function select(index: number, extend = false) {
   if (!entries.value.length) return
-  choose(Math.max(0, Math.min(entries.value.length - 1, index)), extend && !choosing.value)
+  choose(Math.max(0, Math.min(entries.value.length - 1, index)), extend)
   rows.value.scrollToIndex(cursor.value)
 }
 
@@ -345,7 +326,7 @@ watch([() => props.directory.path, column, reverse], () => {
   <div
     :id="id"
     class="directory-list"
-    :class="{ receiving: over === '', remote, choosing }"
+    :class="{ receiving: over === '', remote }"
     :data-file-drop-target="external ? '' : undefined"
     @dragover="dragOver"
     @dragleave="leave"
@@ -371,7 +352,7 @@ watch([() => props.directory.path, column, reverse], () => {
           class="rows"
           role="listbox"
           tabindex="0"
-          :aria-multiselectable="!choosing"
+          aria-multiselectable="true"
           :aria-label="t('{0}文件列表', label)"
           :aria-activedescendant="active"
           :style="{ height: entries.length ? rows.getTotalSize() + 'px' : '100%' }"
@@ -384,7 +365,7 @@ watch([() => props.directory.path, column, reverse], () => {
         >
           <div v-if="!entries.length" class="empty" role="status">
             <FolderOpen :size="26" />
-            {{ choosing ? t('没有子目录') : t('此目录为空') }}
+            {{ t('此目录为空') }}
           </div>
           <div
             v-for="{ entry, index, start: top } in visible"
@@ -401,15 +382,15 @@ watch([() => props.directory.path, column, reverse], () => {
             :data-folder="entry.kind === 'directory' ? entry.name : undefined"
             :data-file-drop-target="external && entry.kind === 'directory' ? '' : undefined"
             @dragstart="drag($event, index)"
-            @click="choose(index, !choosing && $event.shiftKey, !choosing && $event.ctrlKey)"
+            @click="choose(index, $event.shiftKey, $event.ctrlKey)"
             @dblclick="open(entry)"
           >
             <span class="name">
               <component :is="icon(entry)" />
               <bdi class="truncate">{{ entry.name }}</bdi>
             </span>
-            <span v-if="!choosing" class="size">{{ size(entry) }}</span>
-            <span v-if="remote && !choosing" class="permissions">{{ entry.permissions ?? '—' }}</span>
+            <span class="size">{{ size(entry) }}</span>
+            <span v-if="remote" class="permissions">{{ entry.permissions ?? '—' }}</span>
             <span class="modified">{{ modified(entry) }}</span>
           </div>
         </div>
@@ -428,15 +409,6 @@ watch([() => props.directory.path, column, reverse], () => {
       </AppTooltip>
       <button v-if="notice?.error" class="icon-btn" :aria-label="t('收起传输提示')" @click="dismiss"><X /></button>
       <button
-        v-if="choosing"
-        class="button primary choose"
-        :disabled="!canOpenProject || (selection.size > 0 && !folder)"
-        @click="emit('project', folder)"
-      >
-        <FolderCode :size="15" />{{ folder ? t('打开所选目录') : t('打开当前目录') }}
-      </button>
-      <button
-        v-else-if="!projectRoot"
         class="transfer"
         :disabled="!ready || !canSend"
         @click="run(!remote, names)"
@@ -444,7 +416,7 @@ watch([() => props.directory.path, column, reverse], () => {
         <component :is="remote ? Download : Upload" :size="14" />{{ verb }}
       </button>
       <ActionMenu
-        v-if="!choosing && directory.path !== '此电脑'"
+        v-if="directory.path !== '此电脑'"
         v-model:open="optionsOpen"
         :label="t('{0}文件操作', label)"
         :items="actions"
@@ -583,12 +555,6 @@ footer span {
 .transfer:enabled:hover {
   background: var(--accent-soft);
 }
-.button.choose {
-  height: 28px;
-  font-size: 13px;
-  border-radius: 6px;
-  padding-inline: 10px;
-}
 .transfer:disabled {
   color: var(--muted);
 }
@@ -628,14 +594,6 @@ footer span {
     grid-template-columns: minmax(0, 1fr) 58px;
     gap: 6px;
     padding-inline: 4px;
-  }
-}
-.remote.choosing .line {
-  grid-template-columns: minmax(0, 1fr) 112px;
-}
-@container (width < 400px) {
-  .remote.choosing .line {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

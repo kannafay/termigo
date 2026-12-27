@@ -4,7 +4,6 @@ import {
   ArrowRightToLine,
   Columns2,
   CopyPlus,
-  FolderCode,
   FolderOpen,
   FoldHorizontal,
   ListX,
@@ -84,7 +83,6 @@ export function useTabActions(
   select: (key: number) => void,
   duplicate: (key: number) => void,
   files: (host: Host) => void,
-  project: (host: Host) => void,
   rename?: (key: number) => void,
   shouldConfirmClose: () => boolean = () => confirmCloseTab.value,
 ) {
@@ -107,7 +105,7 @@ export function useTabActions(
     const tabImpact = closeImpact([tab])
     const confirmSession = shouldConfirmClose() && tab.kind !== 'editor'
     if (!tabImpact.needsConfirmation && !confirmSession) return onClose(key)
-    const title = tab.kind === 'project' ? t('关闭项目') : tab.kind === 'editor' ? t('关闭文件') : t('关闭会话')
+    const title = tab.kind === 'editor' ? t('关闭文件') : t('关闭会话')
     let baseDescription = t('关闭「{0}」？', tab.title)
     if (tab.kind === 'terminal') {
       const paneCount = tab.layout.terminalCount
@@ -117,8 +115,6 @@ export function useTabActions(
           : t('关闭「{0}」？将断开当前终端会话。', tab.title)
     } else if (tab.kind === 'sftp') {
       baseDescription = t('关闭「{0}」？将断开当前 SFTP 连接。', tab.title)
-    } else if (tab.kind === 'project') {
-      baseDescription = t('关闭「{0}」？将关闭当前远程项目工作区。', tab.title)
     }
     request.value = {
       title,
@@ -172,7 +168,6 @@ export function useTabActions(
       ...(host && tab.kind !== 'sftp'
         ? [{ label: t('打开 SFTP'), icon: FolderOpen, run: () => files(host) }]
         : []),
-      ...(host && layout ? [{ label: t('打开远程项目'), icon: FolderCode, run: () => project(host) }] : []),
       ...(layout ? splitActions(layout, layout.current, () => select(key)) : []),
       { label: t('关闭'), icon: X, separatorBefore: true, run: () => closeOne(key) },
       {

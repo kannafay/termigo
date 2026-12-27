@@ -170,7 +170,7 @@ async function openDirectory() {
       <div class="pref-card">
         <div class="pref">
           <span class="pref-label">{{ t('关闭页签前确认') }}</span>
-          <AppTooltip :text="t('关闭终端、SFTP 或项目页签前弹出确认提示，避免误关运行中的会话')" side="left">
+          <AppTooltip :text="t('关闭终端或 SFTP 页签前弹出确认提示，避免误关运行中的会话')" side="left">
             <AppSwitch
               :model-value="confirmCloseTab"
               :aria-label="t('关闭页签前确认')"

@@ -21,9 +21,8 @@ function storage(t) {
 test('defaults work in the matching area and expose readable and accessible labels', () => {
   for (const id of commandIds) assert.equal(binding(id), commands[id].key)
   const event = { code: 'KeyF', ctrlKey: true, shiftKey: true }
-  assert.equal(matchShortcut(event, 'findProject', 'replaceProject'), 'findProject')
   assert.equal(matchShortcut(event, 'findOutput', 'snippets'), 'findOutput')
-  assert.equal(matchShortcut({ code: 'F5' }, 'debug'), 'debug')
+  assert.equal(matchShortcut({ code: 'KeyS', ctrlKey: true }, 'save'), 'save')
   assert.equal(matchShortcut({ code: 'F5' }, 'refresh'), 'refresh')
   assert.equal(shortcutLabel('tabLeft'), 'Ctrl+Shift+←')
   assert.equal(ariaShortcuts('tabLeft', 'snippets'), 'Control+Shift+ArrowLeft Control+Shift+P')
@@ -44,14 +43,14 @@ test('binding changes are live, scoped and persisted as overrides only', (t) => 
   assert.match(setBinding('quick', 'Ctrl+T'), /打开本地终端/)
   assert.equal(saved(), undefined)
   assert.equal(setBinding('findOutput', 'Alt+R'), '')
-  assert.equal(setBinding('findProject', 'Alt+R'), '')
-  assert.match(setBinding('address', 'Alt+R'), /搜索项目/)
+  assert.equal(setBinding('save', 'Alt+R'), '')
+  assert.match(setBinding('address', 'Alt+R'), /保存文件/)
   assert.equal(setBinding('local', ''), '')
   assert.equal(ariaShortcuts('local'), undefined)
   assert.equal(matchShortcut({ code: 'KeyT', ctrlKey: true }, 'local'), undefined)
-  assert.deepEqual(saved(), { local: '', findOutput: 'Alt+R', findProject: 'Alt+R' })
+  assert.deepEqual(saved(), { local: '', findOutput: 'Alt+R', save: 'Alt+R' })
   assert.equal(setBinding('findOutput', commands.findOutput.key), '')
-  assert.deepEqual(saved(), { local: '', findProject: 'Alt+R' })
+  assert.deepEqual(saved(), { local: '', save: 'Alt+R' })
   assert.equal(resetBindings(), '')
   assert.deepEqual(saved(), {})
   assert.equal(shortcutHint('local'), '打开本地终端 (Ctrl+T)')
@@ -72,7 +71,7 @@ test('invalid input, system keys and editing shortcuts are protected', () => {
   for (const key of ['K', 'Shift+K', 'Ctrl+Ctrl+K', 'Alt+F4', 'Shift+F10', 'Ctrl+C', 'Ctrl+V', 'Ctrl+Z', 'Ctrl+Space']) {
     assert.ok(setBinding('save', key))
   }
-  assert.deepEqual(parseBindings('{"selectFiles":"Ctrl+X","save":"Ctrl+H","debug":"Ctrl+I"}'), {})
+  assert.deepEqual(parseBindings('{"selectFiles":"Ctrl+X","save":"Ctrl+H"}'), {})
   assert.equal(binding('save'), 'Ctrl+S')
 })
 

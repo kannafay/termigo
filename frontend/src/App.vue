@@ -58,9 +58,6 @@ const {
   openSftpAt,
   openTerminalAt,
   restorePreset,
-  chooseProject,
-  openProject,
-  openProjectForHost,
   openRemoteFile,
   setTarget,
   setSftpPath,
@@ -88,7 +85,6 @@ const hostSessions = computed(() =>
       host: tab.host,
       title: tab.title,
       panes: tab.kind === 'terminal' ? tab.layout.terminalCount : 1,
-      projectRoot: tab.kind === 'project' ? tab.project.root : undefined,
     })),
     active.value,
   ),
@@ -262,7 +258,6 @@ onMounted(async () => {
       @duplicate="duplicate"
       @rename="rename"
       @files="files"
-      @project="chooseProject"
       @move="move"
       @close="close"
       @presets="presetsOpen = true"
@@ -285,7 +280,6 @@ onMounted(async () => {
         @connect="openHost($event, false)"
         @new-session="openHost($event, true)"
         @files="files"
-        @project="chooseProject"
         @create="show('editor', $event)"
         @create-group="show('group')"
         @rename-group="openRenameGroup"
@@ -333,21 +327,18 @@ onMounted(async () => {
             @open-sftp="(h, p) => openSftpAt(h, p, tab.key)"
           />
           <SftpWorkspace
-            v-else-if="tab.kind !== 'terminal'"
+            v-else-if="tab.kind === 'sftp'"
             ref="panes"
-            :project="tab.kind === 'project' ? tab.project : undefined"
             :host="tab.host"
             :hosts="hosts ?? []"
-            :initial-path="tab.kind === 'sftp' ? tab.initialPath : undefined"
-            :sync-path="tab.kind === 'sftp' ? tab.syncPath : undefined"
+            :initial-path="tab.initialPath"
+            :sync-path="tab.syncPath"
             :active="active === tab.key"
             @choose="setTarget(tab.key, $event)"
-            @edits="tab.activity.edits = $event"
             @transfers="tab.activity.transfers = $event"
-            @project="openProject(tab.key, $event)"
             @open-editor="(h, f, c) => openRemoteFile(h, f, c, tab.key)"
             @open-terminal="(h, p) => openTerminalAt(h, p, tab.key)"
-            @navigate="tab.kind === 'sftp' && setSftpPath(tab.key, $event)"
+            @navigate="setSftpPath(tab.key, $event)"
           />
           <TerminalWorkspace
             v-else
@@ -363,8 +354,6 @@ onMounted(async () => {
             :active="active === tab.key"
             @connected="recent.record"
             @open-sftp="(h, p) => openSftpAt(h, p, tab.key)"
-            @open-project="chooseProject"
-            @open-project-direct="(h, p) => openProjectForHost(h, p, tab.key)"
             @open-editor="(h, f, c) => openRemoteFile(h, f, c, tab.key)"
             @edits="tab.activity.edits = $event"
             @transfers="tab.activity.transfers = $event"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, useTemplateRef } from 'vue'
 import { ArrowLeft, ArrowRight, ArrowUp, FolderOpen, HardDrive, House, Monitor, RefreshCw, Server, Wallpaper, X } from 'lucide-vue-next'
 import { t } from '../i18n.ts'
 import { matchShortcut, shortcutHint } from '../shortcuts'
@@ -8,21 +8,17 @@ import type { useDirectory } from '../composables/useDirectory'
 import { formatTarget } from '../composables/useHosts'
 import { wslUncPath } from '../terminal/cwd'
 import AppTooltip from './ui/AppTooltip.vue'
-import ProjectPath from './ProjectPath.vue'
 
-const { directory, label, host, wslDistro, projectRoot, offline, embedded = false } = defineProps<{
+const { directory, label, host, wslDistro, embedded = false } = defineProps<{
   directory: ReturnType<typeof useDirectory>
   label: string
   host?: Host
   wslDistro?: string
-  projectRoot?: string
-  offline: boolean
   embedded?: boolean
 }>()
 const address = defineModel<string>('address', { required: true })
 const emit = defineEmits<{ browse: [path: string]; retry: [] }>()
 const { current, loading, error, canBack, canForward, navigate, back, forward, up, refresh } = directory
-const editingPath = shallowRef(false)
 const input = useTemplateRef('input')
 const displayedAddress = computed({
   get: () => !host && address.value === '此电脑' ? t('此电脑') : address.value,
@@ -48,15 +44,11 @@ const navControls = computed(() => [
         },
       ]
     : []),
-  ...(projectRoot
-    ? []
-    : [
-        {
-          icon: House,
-          text: t('主目录'),
-          run: () => navigate(wslDistro ? wslUncPath(wslDistro) : ''),
-        },
-      ]),
+  {
+    icon: House,
+    text: t('主目录'),
+    run: () => navigate(wslDistro ? wslUncPath(wslDistro) : ''),
+  },
 ])
 
 const refreshControl = computed(() => ({
@@ -73,15 +65,14 @@ function navigateByKey(event: KeyboardEvent) {
   const command = matchShortcut(event, 'back', 'forward', 'up', 'refresh', 'address')
   if (!command) return
   event.preventDefault()
-  if (event.repeat || offline) return
+  if (event.repeat) return
   if (command === 'address') return void focusAddress()
   const control = controls.value.find((item) => 'command' in item && item.command === command)
   if (control && !control.disabled) void control.run()
 }
 
 function reset() {
-  editingPath.value = false
-  address.value = current.value?.path ?? projectRoot ?? ''
+  address.value = current.value?.path ?? ''
   if (current.value) error.value = ''
 }
 function submit() {
@@ -89,15 +80,10 @@ function submit() {
   emit('browse', address.value)
 }
 async function focusAddress() {
-  editingPath.value = true
   await nextTick()
   input.value?.focus()
   input.value?.select()
 }
-
-watch([current, () => offline], () => {
-  editingPath.value = false
-})
 
 defineExpose({ navigateByKey })
 </script>
@@ -114,7 +100,7 @@ defineExpose({ navigateByKey })
         <span class="truncate">{{ host?.name ?? (wslDistro ? `WSL · ${wslDistro}` : t('本地')) }}</span>
       </h2>
     </AppTooltip>
-    <div v-if="embedded && !offline" class="nav-group">
+    <div v-if="embedded" class="nav-group">
       <AppTooltip
         v-for="control in navControls"
         :key="control.text"
@@ -132,33 +118,23 @@ defineExpose({ navigateByKey })
     </div>
     <div class="tool-group">
       <slot />
-      <template v-if="!offline">
-        <AppTooltip
-          v-for="control in embedded ? [refreshControl] : controls"
-          :key="control.text"
-          :text="'command' in control && control.command ? shortcutHint(control.command, control.text) : control.text"
+      <AppTooltip
+        v-for="control in embedded ? [refreshControl] : controls"
+        :key="control.text"
+        :text="'command' in control && control.command ? shortcutHint(control.command, control.text) : control.text"
+      >
+        <button
+          class="icon-btn"
+          :aria-label="t('{0}，{1}', label, control.text)"
+          :disabled="control.disabled"
+          @click="control.run()"
         >
-          <button
-            class="icon-btn"
-            :aria-label="t('{0}，{1}', label, control.text)"
-            :disabled="control.disabled"
-            @click="control.run()"
-          >
-            <component :is="control.icon" :class="{ 'loading-spin': loading && control.icon === RefreshCw }" />
-          </button>
-        </AppTooltip>
-      </template>
+          <component :is="control.icon" :class="{ 'loading-spin': loading && control.icon === RefreshCw }" />
+        </button>
+      </AppTooltip>
     </div>
   </div>
-  <ProjectPath
-    v-if="projectRoot && !editingPath && !offline"
-    class="path"
-    :root="projectRoot"
-    :path="current?.path ?? address"
-    @navigate="emit('browse', $event)"
-    @edit="focusAddress"
-  />
-  <form v-else-if="!offline" class="form path" @submit.prevent="submit">
+  <form class="form path" @submit.prevent="submit">
     <FolderOpen />
     <input
       ref="input"
@@ -168,14 +144,13 @@ defineExpose({ navigateByKey })
       spellcheck="false"
       :placeholder="loading ? t('正在读取…') : t('输入目录路径')"
       @focus="input?.select()"
-      @blur="projectRoot && address === current?.path && (editingPath = false)"
       @keydown.esc.prevent="reset"
     />
     <button v-if="address && address !== current?.path" class="icon-btn" type="submit" :aria-label="t('前往{0}目录', label)">
       <ArrowRight />
     </button>
   </form>
-  <div v-if="error && !offline" class="failure" role="alert">
+  <div v-if="error" class="failure" role="alert">
     <p class="warning">{{ error }}</p>
     <button class="link" @click="emit('retry')">{{ t('重试') }}</button>
     <button v-if="current" class="icon-btn" :aria-label="t('收起提示')" @click="reset"><X /></button>

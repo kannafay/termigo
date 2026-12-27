@@ -113,7 +113,7 @@ func runMonitorScript(ctx context.Context, client *ssh.Client) (string, error) {
 	defer sess.Close()
 	stop := context.AfterFunc(cmdCtx, func() { _ = sess.Close() })
 	defer stop()
-	out := &gitOutput{limit: 32 << 10}
+	out := &boundedOutput{limit: 32 << 10}
 	sess.Stdout = out
 	err = sess.Run(monitorScript)
 	if cmdCtx.Err() != nil {

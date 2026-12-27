@@ -73,14 +73,12 @@ test('changing language translates a pending directory error without repeating t
   const pane = scope.run(() => useDirectory(async () => {
     calls++
     throw Error('没有权限访问该目录')
-  }, '/repo'))
+  }))
   await pane.navigate('/repo/private')
   language.value = 'en'
   assert.equal(pane.error.value, 'You do not have permission to access this folder.')
-  await pane.navigate('/outside')
-  assert.equal(pane.error.value, 'Path is outside this project')
   language.value = 'zh-CN'
-  assert.equal(pane.error.value, '路径不在当前项目内')
+  assert.equal(pane.error.value, '没有权限访问该目录')
   assert.equal(calls, 1)
 })
 

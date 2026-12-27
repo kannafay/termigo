@@ -60,7 +60,7 @@ export function useDirectoryActions(
     if (!current.value) return
     const id = toValue(session)
     const pane = { path: current.value.path, blocked: loading.value || !!error.value, refresh }
-    // Only a local pane has no session prop. An empty ID is an offline project.
+    // Only a local pane has no session prop. An empty ID is a disconnected remote pane.
     if (id === undefined) transfers.local.value = pane
     else transfers.remote.value = id ? { ...pane, id } : undefined
   })

@@ -65,8 +65,8 @@ func runRemoteShell(ctx context.Context, client *ssh.Client, timeout time.Durati
 	defer sess.Close()
 	stop := context.AfterFunc(cmdCtx, func() { _ = sess.Close() })
 	defer stop()
-	stdout := &gitOutput{limit: limit}
-	stderr := &gitOutput{limit: 2048}
+	stdout := &boundedOutput{limit: limit}
+	stderr := &boundedOutput{limit: 2048}
 	sess.Stdin = strings.NewReader(input)
 	sess.Stdout = stdout
 	sess.Stderr = stderr
@@ -98,7 +98,7 @@ func runRemoteShell(ctx context.Context, client *ssh.Client, timeout time.Durati
 
 // CompressRemote packs selected remote entries into a tar.gz or zip archive in dir.
 func (s *fileService) CompressRemote(ctx context.Context, id string, req ArchiveRequest) error {
-	if !validProjectRoot(req.Dir) || !validRemoteEntryName(req.Archive) || len(req.Names) == 0 || len(req.Names) > 200 {
+	if !validRemoteDir(req.Dir) || !validRemoteEntryName(req.Archive) || len(req.Names) == 0 || len(req.Names) > 200 {
 		return errors.New("无效的压缩参数或文件名")
 	}
 	for _, name := range req.Names {
@@ -149,7 +149,7 @@ done
 
 // ExtractRemote extracts a supported archive file in place inside dir.
 func (s *fileService) ExtractRemote(ctx context.Context, id, dir, name string) error {
-	if !validProjectRoot(dir) || !validRemoteEntryName(name) {
+	if !validRemoteDir(dir) || !validRemoteEntryName(name) {
 		return errors.New("无效的压缩文件路径")
 	}
 	kind := archiveExtractKind(name)
@@ -237,7 +237,7 @@ func parseRemoteSearchHits(baseDir, raw string) []RemoteSearchHit {
 // SearchRemoteFiles searches filenames under dir (up to depth 8) over the existing SSH transport.
 func (s *fileService) SearchRemoteFiles(ctx context.Context, id, dir, query string, limit int) ([]RemoteSearchHit, error) {
 	query = strings.TrimSpace(query)
-	if !validProjectRoot(dir) {
+	if !validRemoteDir(dir) {
 		return nil, errors.New("无效的搜索目录")
 	}
 	if query == "" || len(query) > 200 || strings.IndexFunc(query, unicode.IsControl) >= 0 {

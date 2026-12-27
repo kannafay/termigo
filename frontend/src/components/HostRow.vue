@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed } from 'vue'
-import { FolderCode, FolderInput, FolderOpen, Pencil, SquareTerminal, Star, Trash2 } from 'lucide-vue-next'
+import { FolderInput, FolderOpen, Pencil, SquareTerminal, Star, Trash2 } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import { hostBadgeStyle } from '../hosts/appearance'
 import type { HostStatusSummary } from '../hosts/status'
@@ -27,7 +27,6 @@ const emit = defineEmits<{
   connect: []
   newSession: []
   files: []
-  project: []
   edit: []
   move: []
   favorite: []
@@ -38,7 +37,6 @@ const actions = computed(() => [
     ? [{ label: t('新建终端会话'), icon: SquareTerminal, run: () => emit('newSession') }]
     : []),
   { label: t('打开 SFTP'), icon: FolderOpen, run: () => emit('files') },
-  { label: t('打开远程项目'), icon: FolderCode, run: () => emit('project') },
   { label: t('编辑主机'), icon: Pencil, separatorBefore: true, run: () => emit('edit') },
   { label: t('移动到分组'), icon: FolderInput, run: () => emit('move') },
   { label: host.favorite ? t('取消收藏') : t('收藏主机'), icon: Star, run: () => emit('favorite') },

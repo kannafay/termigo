@@ -15,8 +15,7 @@ import {
   Upload,
   X,
 } from 'lucide-vue-next'
-import type { EditStatus } from '../composables/useExitProtection'
-import type { Project, SftpConnection } from '../composables/sftpConnection'
+import type { SftpConnection } from '../composables/sftpConnection'
 import { transferKey, useTransfers } from '../composables/useTransfers'
 import { Sessions, type Host } from '../desktop'
 import { nextSftpDock, type SftpDock } from '../terminal/dock'
@@ -41,14 +40,12 @@ const emit = defineEmits<{
   toggleDock: []
   toggleFollow: []
   popout: [path: string]
-  openProject: [project: Project]
   openEditor: [file: { path: string; name: string }, connection?: SftpConnection]
   syncToTerminal: [path: string]
   dockDragStart: [point: { x: number; y: number }]
   dockDragMove: [point: { x: number; y: number }]
   dockDragEnd: [point: { x: number; y: number }]
   dockDragCancel: []
-  edits: [status: EditStatus]
   transfers: [count: number]
   close: []
 }>()
@@ -253,10 +250,7 @@ onBeforeUnmount(cancelDrag)
         :active="active"
         :initial-path="initialPath"
         :sync-path="syncPath"
-        :project-width="0"
         embedded
-        @edits="emit('edits', $event)"
-        @project="emit('openProject', $event)"
         @open-editor="(file, conn) => emit('openEditor', file, conn)"
         @open-terminal="(_, path) => emit('syncToTerminal', path)"
         @navigate="onNavigate"

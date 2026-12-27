@@ -56,7 +56,6 @@ const emit = defineEmits<{
   connect: [host: Host]
   newSession: [host: Host]
   files: [host: Host]
-  project: [host: Host]
   importSsh: []
   settings: []
   reload: []
@@ -422,7 +421,6 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), reveal,
                     @connect="emit('connect', host)"
                     @new-session="emit('newSession', host)"
                     @files="emit('files', host)"
-                    @project="emit('project', host)"
                     @edit="emit('edit', host)"
                     @move="emit('move', host)"
                     @favorite="emit('favorite', host)"

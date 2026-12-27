@@ -16,9 +16,3 @@ export function splitRemotePath(full: string) {
 export function remoteName(full: string) {
   return splitRemotePath(full).name || '/'
 }
-
-// Check both the requested path and the realpath returned by SFTP. A shared
-// string prefix alone is not a project boundary (e.g. /repo and /repo-old).
-export function inProject(root: string, path: string) {
-  return (path === root || path.startsWith(remotePath(root, ''))) && !path.split('/').includes('..')
-}

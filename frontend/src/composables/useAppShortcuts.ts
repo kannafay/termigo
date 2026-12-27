@@ -10,7 +10,7 @@ export function useAppShortcuts(blocked: () => boolean, actions: Record<AppComma
     if (
       event.target instanceof Element &&
       event.target.closest(
-        '.pane, .project-terminal, .project-editor, .remote-file-workspace, .code-editor, .tab-rename, [role="menu"], [role="dialog"]',
+        '.pane, .remote-file-workspace, .code-editor, .tab-rename, [role="menu"], [role="dialog"]',
       )
     ) {
       return

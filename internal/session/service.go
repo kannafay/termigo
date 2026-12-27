@@ -15,8 +15,6 @@ type Service struct {
 	*connections
 	terminalService
 	fileService
-	gitService
-	toolService
 }
 
 func New(book *host.Service, directory string) *Service {
@@ -28,8 +26,6 @@ func New(book *host.Service, directory string) *Service {
 		connections:     c,
 		terminalService: terminalService{sessions: c},
 		fileService:     fileService{sessions: c},
-		gitService:      gitService{lookup: c.file},
-		toolService:     toolService{lookup: c.file},
 	}
 }
 

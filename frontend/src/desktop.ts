@@ -41,11 +41,6 @@ export {
 export {
   Service as Sessions,
   type ArchiveRequest,
-  type GitBranch,
-  type GitCommit,
-  type GitFile,
-  type GitStatus,
-  type GitRequest,
   type LocalShell,
   type Login,
   type OpenResult,

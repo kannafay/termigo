@@ -5,7 +5,7 @@ import type { Tab } from './useTabs'
 export type ExitAction = 'quit' | 'restart' | 'update'
 export type EditStatus = { dirty: number; saving: boolean }
 
-// The standalone editor reports a boolean, the project editor reports a file count.
+// Report unsaved edits and saving state to tab close protection.
 export function watchEdits(
   editor: { dirty: Ref<number | boolean>; saving: Ref<boolean> },
   report: (edits: EditStatus) => void,

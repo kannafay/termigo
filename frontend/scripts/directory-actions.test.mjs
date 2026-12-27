@@ -13,12 +13,13 @@ function setup(t) {
   t.after(() => scope.stop())
   const transfers = scope.run(() => useTransfers({}, () => true))
 
-  function pane(id, read = async (path) => listing(path)) {
+  async function pane(id, read = async (path) => listing(path)) {
     const session = shallowRef(id)
     const saving = shallowRef(false)
     const revealed = []
     const owner = scope.run(() => effectScope())
-    const directory = owner.run(() => useDirectory(read, '/repo', listing('/repo')))
+    const directory = owner.run(() => useDirectory(read))
+    await directory.navigate('/repo')
     const actions = owner.run(() => useDirectoryActions(
       directory, transfers, session, saving, (...args) => revealed.push(args),
     ))
@@ -29,8 +30,8 @@ function setup(t) {
 
 test('refresh preserves queued transfers and closing an old pane never detaches its replacement', async (t) => {
   const { pane, transfers } = setup(t)
-  const local = pane()
-  const remote = pane('one')
+  const local = await pane()
+  const remote = await pane('one')
   assert.equal(transfers.ready.value, true)
   transfers.togglePause()
   await transfers.run(true, [file.name])
@@ -41,7 +42,7 @@ test('refresh preserves queued transfers and closing an old pane never detaches 
   assert.equal(transfers.waiting.value[0], job)
   assert.equal(transfers.ready.value, true)
 
-  const replacement = pane('two')
+  const replacement = await pane('two')
   assert.equal(job.state, 'failed')
   assert.equal(transfers.pending.value, 0)
   remote.close()
@@ -57,8 +58,8 @@ test('file changes refresh and reveal only on the original path and connection',
   const { pane } = setup(t)
   const pending = Promise.withResolvers()
   let calls = 0
-  const { actions, directory, session, revealed } = pane('one', async (path) => {
-    if (++calls === 2) await pending.promise
+  const { actions, directory, session, revealed } = await pane('one', async (path) => {
+    if (++calls === 3) await pending.promise
     return listing(path)
   })
   actions.beginEdit('rename', [file], 3)
@@ -76,13 +77,13 @@ test('file changes refresh and reveal only on the original path and connection',
   actions.beginEdit('rename', [file], 0)
   await directory.navigate('/repo/src')
   await actions.changed('moved.go')
-  assert.equal(calls, 3)
+  assert.equal(calls, 4)
   assert.deepEqual(revealed, [['new.go', 3]])
 })
 
-test('a disconnected project drops pending file dialogs without becoming a local pane', async (t) => {
+test('a disconnected remote pane drops pending file dialogs without becoming a local pane', async (t) => {
   const { pane, transfers } = setup(t)
-  const { actions, session, saving } = pane('one')
+  const { actions, session, saving } = await pane('one')
   saving.value = true
   actions.openWith('/repo', file)
   assert.equal(actions.external.value, undefined)

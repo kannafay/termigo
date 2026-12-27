@@ -1,9 +1,7 @@
-import { remoteName } from '../filePaths.ts'
-import { t } from '../i18n.ts'
 import { computed, shallowReactive, shallowRef } from 'vue'
 import type { Host } from '../desktop'
 import type { EditStatus } from './useExitProtection'
-import type { Project, SftpConnection } from './sftpConnection'
+import type { SftpConnection } from './sftpConnection'
 import { createPaneLayout, type PaneLayout, type SplitSnapshot } from '../terminal/layout.ts'
 import { defaultLocalShell, localShellName } from '../terminal/shells.ts'
 import { sameJumpChain } from '../hosts/jumpChain.ts'
@@ -32,7 +30,6 @@ export type Tab = {
       initialPath?: string
     }
   | { kind: 'sftp'; activity: Activity; initialPath?: string; syncPath?: { path: string; seq: number } }
-  | { kind: 'project'; host: Host; project: Project; activity: Activity }
   | {
       kind: 'editor'
       host: Host | null
@@ -51,7 +48,7 @@ function fileTitle(host: Host | null) {
   return host ? 'SFTP · ' + host.name : 'SFTP'
 }
 
-function sameProjectHost(a: Host, b: Host) {
+function sameTargetHost(a: Host, b: Host) {
   return (
     a.id === b.id &&
     a.address === b.address &&
@@ -126,7 +123,7 @@ export function useTabs() {
   }
 
   function openSftpAt(host: Host, path = '', afterTabKey?: number) {
-    const existing = tabs.value.find((tab) => tab.kind === 'sftp' && tab.host && sameProjectHost(tab.host, host))
+    const existing = tabs.value.find((tab) => tab.kind === 'sftp' && tab.host && sameTargetHost(tab.host, host))
     if (existing && existing.kind === 'sftp') {
       if (path) {
         const nextSync = { path, seq: ++syncSeq }
@@ -173,90 +170,10 @@ export function useTabs() {
         const key = next
         files(host, tabs.value.length, item.initialPath)
         if (!firstKey) firstKey = key
-      } else if (item.kind === 'project') {
-        const host = byId.get(item.hostId)
-        if (!host) continue
-        const key = next++
-        insert(
-          {
-            key,
-            kind: 'project',
-            host,
-            title: remoteName(item.root),
-            project: { root: item.root },
-            activity: createActivity(),
-          },
-          tabs.value.length,
-          false,
-        )
-        if (!firstKey) firstKey = key
       }
     }
     if (firstKey) active.value = firstKey
     return firstKey !== 0
-  }
-
-  function chooseProject(host: Host) {
-    insert(
-      {
-        key: next++,
-        kind: 'project',
-        host,
-        get title() { return t('打开远程项目') },
-        project: { root: '' },
-        activity: createActivity(),
-      },
-      tabs.value.length,
-    )
-  }
-
-  function openProject(key: number, project: Project) {
-    const index = tabs.value.findIndex((tab) => tab.key === key)
-    const source = tabs.value[index]
-    if (!source?.host || source.kind === 'terminal' || source.kind === 'editor' || !project.root) return
-    if (source.kind === 'project' && source.project.root) return
-    // A slow remote read must not steal focus back from another tab.
-    const select = active.value === key
-    const host = source.host
-    const existing = tabs.value.find(
-      (tab) => tab.kind === 'project' && tab.project.root === project.root && sameProjectHost(tab.host, host),
-    )
-    if (existing) {
-      if (source.kind === 'project') close(key)
-      if (select) active.value = existing.key
-      return
-    }
-
-    const title = remoteName(project.root)
-    if (source.kind === 'project') {
-      tabs.value = tabs.value.map((tab) => (tab.key === key ? { ...source, title, project } : tab))
-    } else {
-      insert({ key: next++, kind: 'project', host, title, project, activity: createActivity() }, index + 1, select)
-    }
-  }
-
-  function openProjectForHost(host: Host, project: Project, afterTabKey?: number) {
-    if (!project.root) return
-    const existing = tabs.value.find(
-      (tab) => tab.kind === 'project' && tab.project.root === project.root && sameProjectHost(tab.host, host),
-    )
-    if (existing) {
-      active.value = existing.key
-      return
-    }
-    const index =
-      afterTabKey === undefined ? tabs.value.length : tabs.value.findIndex((t) => t.key === afterTabKey) + 1
-    insert(
-      {
-        key: next++,
-        kind: 'project',
-        host,
-        title: remoteName(project.root),
-        project,
-        activity: createActivity(),
-      },
-      index > 0 ? index : tabs.value.length,
-    )
   }
 
   function openRemoteFile(
@@ -270,7 +187,7 @@ export function useTabs() {
         tab.kind === 'editor' &&
         tab.file.path === file.path &&
         tab.file.name === file.name &&
-        ((tab.host === null && host === null) || (!!tab.host && !!host && sameProjectHost(tab.host, host))),
+        ((tab.host === null && host === null) || (!!tab.host && !!host && sameTargetHost(tab.host, host))),
     )
     if (existing) {
       active.value = existing.key
@@ -323,7 +240,6 @@ export function useTabs() {
     const index = tabs.value.findIndex((tab) => tab.key === key)
     const tab = tabs.value[index]
     if (tab?.kind === 'sftp') files(tab.host, index + 1)
-    else if (tab?.kind === 'project') insert({ ...tab, key: next++, activity: createActivity() }, index + 1)
     else if (tab?.kind === 'editor') insert({ ...tab, key: next++, activity: createActivity() }, index + 1)
     else if (tab) open(tab.host, index + 1, true, tab.shell)
   }
@@ -395,9 +311,6 @@ export function useTabs() {
     openSftpAt,
     openTerminalAt,
     restorePreset,
-    chooseProject,
-    openProject,
-    openProjectForHost,
     openRemoteFile,
     setTarget,
     setSftpPath,

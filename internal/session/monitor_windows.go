@@ -75,7 +75,7 @@ func runWSLMonitorScript(ctx context.Context, wslPath, distro string) (string, e
 		HideWindow:    true,
 		CreationFlags: windows.CREATE_NO_WINDOW,
 	}
-	out := &gitOutput{limit: 32 << 10}
+	out := &boundedOutput{limit: 32 << 10}
 	cmd.Stdout = out
 	err := cmd.Run()
 	if cmdCtx.Err() != nil {

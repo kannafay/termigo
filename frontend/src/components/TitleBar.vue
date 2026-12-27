@@ -6,7 +6,6 @@ import { Events, System, Window } from '@wailsio/runtime'
 import {
   ChevronDown,
   Copy,
-  FolderCode,
   FolderOpen,
   House,
   LayoutGrid,
@@ -45,7 +44,6 @@ const emit = defineEmits<{
   duplicate: [key: number]
   rename: [key: number, title: string]
   files: [host: Host]
-  project: [host: Host]
   local: [shell?: string]
   presets: []
   toggle: []
@@ -73,7 +71,6 @@ const { actions, confirming, request, impact, description, closeOne, confirmClos
   (key) => emit('select', key),
   (key) => emit('duplicate', key),
   (host) => emit('files', host),
-  (host) => emit('project', host),
   queueRename,
 )
 function onConfirmTabClose(dontAsk: boolean) {
@@ -185,25 +182,6 @@ const labels = computed(() => {
       }
     }
     const target = formatTarget(host)
-    if (tab.kind === 'project') {
-      const { root } = tab.project
-      const label = duplicate ? `${key} · ${title}` : title
-      const detail = `${root || title} · ${target}`
-      return {
-        key,
-        kind,
-        host,
-        icon: FolderCode,
-        iconStyle,
-        label,
-        defaultTitle: title,
-        canRename: false,
-        duplicate,
-        broadcasting,
-        detail,
-        tooltip: `${root || title}\n${target}`,
-      }
-    }
     const label = duplicate ? `${key} · ${target}` : liveTitle
     return {
       key,

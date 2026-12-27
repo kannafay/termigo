@@ -13,8 +13,24 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func validProjectRoot(root string) bool {
-	return path.IsAbs(root) && path.Clean(root) == root && !strings.ContainsAny(root, "\x00\r\n")
+func validRemoteDir(dir string) bool {
+	return path.IsAbs(dir) && path.Clean(dir) == dir && !strings.ContainsAny(dir, "\x00\r\n")
+}
+
+type boundedOutput struct {
+	strings.Builder
+	limit    int
+	overflow bool
+}
+
+func (w *boundedOutput) Write(data []byte) (int, error) {
+	n := len(data)
+	if remaining := w.limit - w.Len(); n > remaining {
+		data = data[:remaining]
+		w.overflow = true
+	}
+	_, _ = w.Builder.Write(data)
+	return n, nil
 }
 
 const maxConcurrentReads = 4
@@ -34,7 +50,6 @@ type fileSession struct {
 	closing  bool
 	task     string
 	meter    *files.Meter
-	tools    map[string]*toolPipe
 }
 
 func newFileSession(transport *ssh.Client, client *sftp.Client) *fileSession {
@@ -56,10 +71,6 @@ func (f *fileSession) shutdown() {
 	f.mu.Lock()
 	f.closing = true
 	close(f.done)
-	for _, pipe := range f.tools {
-		pipe.cancel()
-	}
-	f.tools = nil
 	cancel := f.cancel
 	f.mu.Unlock()
 	if cancel == nil {

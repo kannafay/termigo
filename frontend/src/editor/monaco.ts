@@ -54,8 +54,6 @@ import 'monaco-editor/languages/definitions/less/register'
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
 import { createCompletions, completionTarget } from './completion'
 import { languageFor } from './language'
-import { bindDebug } from './debugMonaco'
-import { bindLanguage, remoteCompletions } from './lspMonaco'
 import { watch } from 'vue'
 import { accentColor, activeTheme, themeColor, type Theme } from '../appearance'
 import { bindDocument } from './document'
@@ -122,9 +120,6 @@ languages.registerCompletionItemProvider('*', {
     const index = parts?.findTokenIndexAtOffset(Math.max(0, column - 2)) ?? 0
     // Punctuation triggers bypass Monaco's normal quickSuggestions checks.
     if (context.triggerCharacter && parts?.getStandardTokenType(index)) return
-    const remote = await remoteCompletions(model, position, cancellation)
-    if (cancellation.isCancellationRequested || model.isDisposed()) return
-    if (remote) return remote
     const language = parts?.getLanguageId(index) ?? model.getLanguageId()
     const target = completionTarget(
       language,
@@ -247,7 +242,6 @@ export function createEditor(
   host: HTMLElement,
   scroll: HTMLElement,
   change: (text: string) => void,
-  breakpoints: (lines: number[]) => void = () => {},
   callbacks?: {
     onCursor?: (cursor: EditorCursor) => void
     onLanguage?: (langId: string) => void
@@ -324,7 +318,6 @@ export function createEditor(
   })
 
   // Anonymous models keep identical remote paths on different hosts isolated.
-  const language = bindLanguage(view)
   const document = bindDocument(
     view,
     (text, name) => editor.createModel(text, languageFor(name, text, definitions)),
@@ -333,8 +326,6 @@ export function createEditor(
 
   return {
     ...document,
-    language,
-    debug: bindDebug(view, breakpoints),
     setLanguage(langId: string) {
       const model = view.getModel()
       if (!model || !langId || model.getLanguageId() === langId) return

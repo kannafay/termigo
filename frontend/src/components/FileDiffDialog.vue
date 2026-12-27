@@ -3,7 +3,7 @@ import { t } from '../i18n.ts'
 import { shallowRef, watch } from 'vue'
 import { CircleCheck, GitCompareArrows } from 'lucide-vue-next'
 import { Sessions, message, type FileDiff } from '../desktop'
-import ProjectGitDiff from './ProjectGitDiff.vue'
+import FileDiffView from './FileDiffView.vue'
 import AppDialog from './ui/AppDialog.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
@@ -75,7 +75,7 @@ watch(
         {{ t('本地与远程文件内容完全一致') }}
       </div>
       <div v-else-if="diff?.patch" class="patch-box">
-        <ProjectGitDiff :patch="diff.patch" />
+        <FileDiffView :patch="diff.patch" />
       </div>
     </div>
   </AppDialog>

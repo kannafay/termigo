@@ -1,32 +1,12 @@
 import { useErrorMessage } from '../errors.ts'
 import { shallowRef } from 'vue'
-import type { Directory, Host, Login, OpenResult, Sessions } from '../desktop'
+import type { Host, Login, OpenResult, Sessions } from '../desktop'
 import { beginSession } from './sessionAttempt.ts'
 import { mergeLogin } from '../hosts/jumpChain.ts'
 
 type Transport = Pick<typeof Sessions, 'OpenSFTP' | 'CancelOpen' | 'WaitSFTP' | 'Close'>
 type Attempt = ReturnType<typeof beginSession>
 export type SftpConnection = ReturnType<typeof createSftpConnection>
-export type Project = {
-  root: string
-  connection?: SftpConnection
-  takeInitial?: () => Directory | undefined
-}
-
-// Hand off the validated listing once. Copies and reconnects must read afresh.
-export function createProject(connection: SftpConnection, directory: Directory): Project {
-  const session = connection.id.value
-  let initial: Directory | undefined = directory
-  return {
-    root: directory.path,
-    connection,
-    takeInitial() {
-      const listing = initial
-      initial = undefined
-      return session === connection.id.value ? listing : undefined
-    },
-  }
-}
 
 function connectionSignature(h: Host): string {
   return JSON.stringify({

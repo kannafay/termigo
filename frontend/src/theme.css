@@ -64,7 +64,6 @@
   --broadcast: #f5b942;
   --broadcast-soft: #f5b9421f;
   --status-connected: #22c55e;
-  --debug-paused: #ffc96b;
   --host-color-red: #f87171;
   --host-color-red-soft: #f8717121;
   --host-color-orange: #fbbf24;
@@ -206,7 +205,6 @@
   --broadcast: #c97a00;
   --broadcast-soft: #c97a0018;
   --status-connected: #16a34a;
-  --debug-paused: #a56500;
   --host-color-red: #dc2626;
   --host-color-red-soft: #dc262614;
   --host-color-orange: #d97706;
