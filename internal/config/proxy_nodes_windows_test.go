@@ -496,6 +496,81 @@ proxies:
 	}
 }
 
+func TestLocalFileSubscriptionAndXrayJSONImport(t *testing.T) {
+	dir := t.TempDir()
+	svc := New(Profile{Directory: dir}, nil)
+	defer svc.ShutdownProxyNodes()
+
+	xrayJSON := `{
+		"log": {"loglevel": "warning"},
+		"outbounds": [
+			{
+				"tag": "US Xray JSON",
+				"protocol": "vless",
+				"settings": {
+					"vnext": [{
+						"address": "us-json.example.com",
+						"port": 443,
+						"users": [{"id": "11111111-2222-3333-4444-555555555555", "encryption": "none"}]
+					}]
+				},
+				"streamSettings": {
+					"network": "raw",
+					"security": "tls",
+					"tlsSettings": {"serverName": "us-json.example.com"}
+				}
+			},
+			{"tag": "direct", "protocol": "freedom"},
+			{"tag": "block", "protocol": "blackhole"}
+		]
+	}`
+
+	res, err := svc.ImportProxySubscriptionFile("", "my-xray-config.json", xrayJSON)
+	if err != nil {
+		t.Fatalf("ImportProxySubscriptionFile(xray json): %v", err)
+	}
+	if res.Added != 1 || res.Subscription.Kind != ProxySubKindFile || res.Subscription.Name != "my-xray-config" || res.Subscription.FileName != "my-xray-config.json" {
+		t.Fatalf("unexpected file subscription result: %+v", res)
+	}
+	if len(res.Snapshot.Nodes) != 1 || res.Snapshot.Nodes[0].ActiveCore != ProxyCoreXray || res.Snapshot.Nodes[0].Name != "US Xray JSON" {
+		t.Fatalf("unexpected imported Xray JSON node: %+v", res.Snapshot.Nodes)
+	}
+	origNodeID := res.Snapshot.Nodes[0].ID
+
+	// RefreshProxySubscription rejects file-based subscriptions cleanly.
+	if _, err := svc.RefreshProxySubscription(context.Background(), res.Subscription.ID); err == nil {
+		t.Fatal("expected RefreshProxySubscription to reject file subscription")
+	}
+
+	// ReplaceProxySubscriptionFile updates nodes while preserving stable node IDs.
+	replacedYAML := `
+proxies:
+  - name: "US Xray JSON"
+    type: trojan
+    server: us-updated.example.com
+    port: 8443
+    password: updated-secret
+  - name: "JP Extra"
+    type: trojan
+    server: jp-extra.example.com
+    port: 443
+    password: extra-secret
+`
+	rep, err := svc.ReplaceProxySubscriptionFile(res.Subscription.ID, "updated.yaml", replacedYAML)
+	if err != nil || rep.Added != 2 || rep.Subscription.FileName != "updated.yaml" {
+		t.Fatalf("ReplaceProxySubscriptionFile failed: %+v %v", rep, err)
+	}
+	foundStable := false
+	for _, n := range rep.Snapshot.Nodes {
+		if n.Name == "US Xray JSON" && n.ID == origNodeID {
+			foundStable = true
+		}
+	}
+	if !foundStable {
+		t.Fatalf("expected stable node ID %q preserved across file replace: %+v", origNodeID, rep.Snapshot.Nodes)
+	}
+}
+
 func serveTestSOCKS5(t *testing.T, l net.Listener, wantUser, wantPass string, forwards *atomic.Int32) {
 	t.Helper()
 	for {

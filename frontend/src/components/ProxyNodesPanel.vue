@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import {
   Activity,
   Check,
   ClipboardPaste,
+  FileCode2,
+  FileUp,
   Link2,
   LoaderCircle,
   Plus,
@@ -23,10 +25,12 @@ import {
   formatCoreLabel,
   formatProtocolLabel,
   importProxyNodes,
+  importProxySubscriptionFile,
   latencyTone,
   proxyNodes,
   proxySubscriptions,
   refreshProxySubscription,
+  replaceProxySubscriptionFile,
   testProxyNode,
   testProxyNodes,
 } from '../proxy'
@@ -37,6 +41,7 @@ import AppSelect, { type SelectOption } from './ui/AppSelect.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 import ScrollArea from './ui/ScrollArea.vue'
+import SegmentedControl from './ui/SegmentedControl.vue'
 
 const props = defineProps<{
   activeNodeId: string
@@ -59,12 +64,24 @@ const importing = shallowRef(false)
 const importError = shallowRef('')
 
 // Add subscription dialog
+const MAX_CONFIG_FILE_BYTES = 10 * 1024 * 1024
 const subOpen = shallowRef(false)
+const subMode = shallowRef<'url' | 'file'>('url')
 const subName = shallowRef('')
 const subUrl = shallowRef('')
 const subUseProxy = shallowRef(false)
+const subFile = shallowRef<{ name: string; size: number; content: string } | null>(null)
+const subDragging = shallowRef(false)
 const subSaving = shallowRef(false)
 const subError = shallowRef('')
+const subFileInput = useTemplateRef('subFileInput')
+const replaceFileInput = useTemplateRef('replaceFileInput')
+const replacingSub = shallowRef<ProxySubscription | null>(null)
+
+const subModes = [
+  { value: 'url', get label() { return t('远程链接') }, icon: Link2 },
+  { value: 'file', get label() { return t('本地文件') }, icon: FileCode2 },
+] as const
 
 // Delete subscription confirmation
 const deletingSub = shallowRef<ProxySubscription>()
@@ -136,10 +153,13 @@ async function submitImport() {
   }
 }
 
-function openAddSubscription() {
+function openAddSubscription(initialMode: 'url' | 'file' = 'url') {
+  subMode.value = initialMode
   subName.value = ''
   subUrl.value = ''
   subUseProxy.value = false
+  subFile.value = null
+  subDragging.value = false
   subError.value = ''
   subOpen.value = true
 }
@@ -147,11 +167,80 @@ function openAddSubscription() {
 function closeAddSubscription() {
   if (subSaving.value) return
   subOpen.value = false
+  subFile.value = null
+  subDragging.value = false
   subError.value = ''
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+async function readPickedConfigFile(file: File): Promise<{ name: string; size: number; content: string } | null> {
+  if (file.size > MAX_CONFIG_FILE_BYTES) {
+    subError.value = t('订阅或节点内容过大（上限 10 MiB）')
+    return null
+  }
+  const content = await file.text()
+  if (!content.trim()) {
+    subError.value = t('所选配置文件内容为空')
+    return null
+  }
+  return { name: file.name, size: file.size, content }
+}
+
+async function onSubFilePick(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  subError.value = ''
+  const parsed = await readPickedConfigFile(file)
+  if (parsed) subFile.value = parsed
+}
+
+async function onSubFileDrop(event: DragEvent) {
+  subDragging.value = false
+  const file = event.dataTransfer?.files?.[0]
+  if (!file) return
+  subError.value = ''
+  const parsed = await readPickedConfigFile(file)
+  if (parsed) subFile.value = parsed
 }
 
 async function submitSubscription() {
   if (subSaving.value) return
+  if (subMode.value === 'file') {
+    if (!subFile.value) {
+      subError.value = t('请先选择本地配置文件')
+      return
+    }
+    subSaving.value = true
+    subError.value = ''
+    try {
+      const res = await importProxySubscriptionFile(
+        subName.value.trim(),
+        subFile.value.name,
+        subFile.value.content,
+      )
+      subOpen.value = false
+      subName.value = ''
+      subFile.value = null
+      if (res.skipped > 0) {
+        toast.success(t('已导入配置，新增 {0} 个节点，跳过 {1} 个无效项', res.added, res.skipped))
+      } else {
+        toast.success(t('已导入配置，新增 {0} 个节点', res.added))
+      }
+    } catch (e) {
+      subError.value = message(e)
+    } finally {
+      subSaving.value = false
+    }
+    return
+  }
+
   if (!subUrl.value.trim()) {
     subError.value = t('请输入有效的订阅链接')
     return
@@ -172,6 +261,39 @@ async function submitSubscription() {
     subError.value = message(e)
   } finally {
     subSaving.value = false
+  }
+}
+
+function startReplaceSubFile(sub: ProxySubscription) {
+  if (refreshingSubIds.value.has(sub.id)) return
+  replacingSub.value = sub
+  replaceFileInput.value?.click()
+}
+
+async function onReplaceSubFilePick(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const sub = replacingSub.value
+  replacingSub.value = null
+  if (!file || !sub) return
+  if (file.size > MAX_CONFIG_FILE_BYTES) {
+    toast.error(t('订阅或节点内容过大（上限 10 MiB）'))
+    return
+  }
+  const next = new Set(refreshingSubIds.value)
+  next.add(sub.id)
+  refreshingSubIds.value = next
+  try {
+    const raw = await file.text()
+    const res = await replaceProxySubscriptionFile(sub.id, file.name, raw)
+    toast.success(t('已更新「{0}」，共 {1} 个节点', res.subscription.name, res.added))
+  } catch (e) {
+    toast.error(message(e))
+  } finally {
+    const after = new Set(refreshingSubIds.value)
+    after.delete(sub.id)
+    refreshingSubIds.value = after
   }
 }
 
@@ -294,16 +416,29 @@ defineExpose({ openImport, openAddSubscription })
   <div class="nodes-panel">
     <section class="pref-section">
       <div class="section-head">
-        <h3>{{ t('订阅管理') }}</h3>
-        <button type="button" class="head-action" :disabled="busy" @click="openAddSubscription">
-          <Plus :size="13" aria-hidden="true" />
-          {{ t('添加订阅') }}
-        </button>
+        <h3>{{ t('订阅与配置') }}</h3>
+        <div class="head-actions">
+          <button type="button" class="head-action" :disabled="busy" @click="openAddSubscription('file')">
+            <FileUp :size="13" aria-hidden="true" />
+            {{ t('导入文件') }}
+          </button>
+          <button type="button" class="head-action" :disabled="busy" @click="openAddSubscription('url')">
+            <Plus :size="13" aria-hidden="true" />
+            {{ t('添加订阅') }}
+          </button>
+        </div>
       </div>
+      <input
+        ref="replaceFileInput"
+        type="file"
+        accept=".yaml,.yml,.json,.txt,.conf,text/plain,application/json"
+        hidden
+        @change="onReplaceSubFilePick"
+      />
       <div class="pref-card">
         <div v-if="!proxySubscriptions.length" class="empty-row">
-          <p class="empty-copy">{{ t('支持 Clash / Mihomo YAML 与 v2rayN Base64 订阅链接') }}</p>
-          <button type="button" class="button compact-btn" :disabled="busy" @click="openAddSubscription">
+          <p class="empty-copy">{{ t('支持远程订阅链接，或直接导入本地 Clash YAML / Xray JSON 配置文件') }}</p>
+          <button type="button" class="button compact-btn" :disabled="busy" @click="openAddSubscription('url')">
             <Link2 :size="14" aria-hidden="true" />
             {{ t('添加订阅') }}
           </button>
@@ -312,26 +447,31 @@ defineExpose({ openImport, openAddSubscription })
           <div class="sub-main">
             <div class="sub-title-line">
               <span class="sub-name truncate">{{ sub.name }}</span>
-              <span v-if="sub.useProxy" class="subtle-tag">{{ t('代理拉取') }}</span>
+              <span v-if="sub.kind === 'file'" class="subtle-tag">{{ t('本地文件') }}</span>
+              <span v-else-if="sub.useProxy" class="subtle-tag">{{ t('代理拉取') }}</span>
             </div>
             <p class="sub-meta truncate" :class="{ failed: !!sub.lastError }">
               <template v-if="sub.lastError">{{ sub.lastError }}</template>
               <template v-else>
                 {{ t('{0} 个节点', sub.nodeCount) }}
+                <template v-if="sub.kind === 'file' && sub.fileName && sub.fileName !== sub.name">
+                  · {{ sub.fileName }}
+                </template>
                 <template v-if="formatUpdatedAt(sub.updatedAt)"> · {{ formatUpdatedAt(sub.updatedAt) }}</template>
               </template>
             </p>
           </div>
           <div class="row-actions">
-            <AppTooltip :text="t('更新订阅')">
+            <AppTooltip :text="sub.kind === 'file' ? t('重新导入文件') : t('更新订阅')">
               <button
                 type="button"
                 class="icon-btn"
-                :aria-label="t('更新订阅')"
+                :aria-label="sub.kind === 'file' ? t('重新导入文件') : t('更新订阅')"
                 :disabled="refreshingSubIds.has(sub.id)"
-                @click="refreshSub(sub)"
+                @click="sub.kind === 'file' ? startReplaceSubFile(sub) : refreshSub(sub)"
               >
-                <RefreshCw :size="14" :class="{ spin: refreshingSubIds.has(sub.id) }" aria-hidden="true" />
+                <FileUp v-if="sub.kind === 'file'" :size="14" aria-hidden="true" />
+                <RefreshCw v-else :size="14" :class="{ spin: refreshingSubIds.has(sub.id) }" aria-hidden="true" />
               </button>
             </AppTooltip>
             <AppTooltip :text="t('删除订阅')">
@@ -517,7 +657,7 @@ defineExpose({ openImport, openAddSubscription })
             @keydown.ctrl.enter.prevent="submitImport"
           />
         </label>
-        <p class="dialog-hint">{{ t('支持一次粘贴多行分享链接、Base64 订阅内容以及 Clash / Mihomo YAML 配置。') }}</p>
+        <p class="dialog-hint">{{ t('支持多行分享链接、Base64 订阅、Clash / Mihomo YAML 以及 Xray JSON 配置。') }}</p>
         <div class="actions">
           <button type="button" class="button" :disabled="importing" @click="closeImport">{{ t('取消') }}</button>
           <button type="submit" class="button primary" :disabled="importing || !importText.trim()">
@@ -530,41 +670,117 @@ defineExpose({ openImport, openAddSubscription })
     <AppDialog
       :open="subOpen"
       :width="460"
-      :title="t('添加订阅')"
-      :icon="Link2"
+      :title="subMode === 'file' ? t('导入配置文件') : t('添加订阅')"
+      :icon="subMode === 'file' ? FileCode2 : Link2"
       :busy="subSaving"
       :error="subError"
       @close="closeAddSubscription"
     >
       <form class="form" novalidate autocomplete="off" @submit.prevent="submitSubscription">
+        <div class="field">
+          <span>{{ t('导入方式') }}</span>
+          <SegmentedControl
+            :model-value="subMode"
+            :fit="false"
+            :label="t('导入方式')"
+            :items="subModes"
+            @update:model-value="(val) => { subMode = val as 'url' | 'file'; subError = '' }"
+          />
+        </div>
         <label>
-          {{ t('订阅名称') }}
+          {{ t('配置名称') }}
           <input
             v-model.trim="subName"
             maxlength="80"
             spellcheck="false"
-            :placeholder="t('可选，留空自动识别')"
+            :placeholder="subMode === 'file' ? t('可选，留空使用文件名') : t('可选，留空自动识别')"
           />
         </label>
-        <label>
-          {{ t('订阅地址') }}
-          <input
-            v-model.trim="subUrl"
-            type="url"
-            maxlength="4096"
-            spellcheck="false"
-            data-autofocus
-            placeholder="https://example.com/sub"
-            @input="subError = ''"
-          />
-        </label>
-        <AppCheckbox v-model="subUseProxy" :disabled="subSaving">
-          {{ t('通过当前全局代理拉取订阅') }}
-        </AppCheckbox>
+        <template v-if="subMode === 'url'">
+          <label>
+            {{ t('订阅地址') }}
+            <input
+              v-model.trim="subUrl"
+              type="url"
+              maxlength="4096"
+              spellcheck="false"
+              data-autofocus
+              placeholder="https://example.com/sub"
+              @input="subError = ''"
+            />
+          </label>
+          <div class="checkbox-row">
+            <AppCheckbox v-model="subUseProxy" :disabled="subSaving">
+              {{ t('通过当前全局代理拉取订阅') }}
+            </AppCheckbox>
+          </div>
+        </template>
+        <template v-else>
+          <div class="field">
+            <span>{{ t('配置文件') }}</span>
+            <input
+              ref="subFileInput"
+              type="file"
+              accept=".yaml,.yml,.json,.txt,.conf,text/plain,application/json"
+              hidden
+              @change="onSubFilePick"
+            />
+            <div
+              class="file-drop"
+              :class="{ dragging: subDragging, selected: !!subFile }"
+              @dragover.prevent="subDragging = true"
+              @dragleave.prevent="subDragging = false"
+              @drop.prevent="onSubFileDrop"
+            >
+              <template v-if="subFile">
+                <div class="file-picked">
+                  <FileCode2 :size="16" class="file-picked-icon" aria-hidden="true" />
+                  <div class="file-picked-copy">
+                    <span class="file-picked-name truncate">{{ subFile.name }}</span>
+                    <span class="file-picked-meta">{{ formatFileSize(subFile.size) }}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="button compact-btn"
+                  :disabled="subSaving"
+                  @click="subFileInput?.click()"
+                >
+                  {{ t('重新选择') }}
+                </button>
+              </template>
+              <button
+                v-else
+                type="button"
+                class="file-drop-trigger"
+                data-autofocus
+                :disabled="subSaving"
+                @click="subFileInput?.click()"
+              >
+                <FileUp :size="18" aria-hidden="true" />
+                <span class="file-drop-title">{{ t('点击选择或拖入配置文件') }}</span>
+                <span class="file-drop-sub">{{ t('支持 .yaml / .yml / .json / .txt（上限 10 MiB）') }}</span>
+              </button>
+            </div>
+          </div>
+          <p class="dialog-hint">{{ t('支持 Clash / Mihomo YAML、Xray JSON 以及 v2rayN 分享链接文件。') }}</p>
+        </template>
         <div class="actions">
           <button type="button" class="button" :disabled="subSaving" @click="closeAddSubscription">{{ t('取消') }}</button>
-          <button type="submit" class="button primary" :disabled="subSaving || !subUrl.trim()">
-            {{ subSaving ? t('拉取中…') : t('添加并拉取') }}
+          <button
+            type="submit"
+            class="button primary"
+            :disabled="subSaving || (subMode === 'url' ? !subUrl.trim() : !subFile)"
+          >
+            {{
+              subMode === 'file'
+                ? subSaving
+                  ? t('导入中…')
+                  : t('导入配置')
+                : subSaving
+                  ? t('拉取中…')
+                  : t('添加并拉取')
+            }}
           </button>
         </div>
       </form>
@@ -951,6 +1167,80 @@ defineExpose({ openImport, openAddSubscription })
   color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
+}
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+.file-drop {
+  border: 1px dashed var(--input-border);
+  border-radius: var(--control-radius);
+  background: var(--field-surface);
+  transition:
+    border-color 110ms var(--focus-ease),
+    background-color 110ms var(--focus-ease);
+}
+.file-drop.dragging {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.file-drop.selected {
+  border-style: solid;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.file-drop-trigger {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 18px 14px;
+  border-radius: inherit;
+  color: var(--muted);
+}
+.file-drop-trigger:enabled:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.file-drop-title {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.file-drop-sub {
+  color: var(--muted);
+  font-size: 12px;
+}
+.file-picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.file-picked-icon {
+  flex: none;
+  color: var(--accent);
+}
+.file-picked-copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.file-picked-name {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.file-picked-meta {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
 }
 .spin {
   animation: spin 0.9s linear infinite;

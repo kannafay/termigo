@@ -74,9 +74,21 @@ func parseProxyContent(raw []byte) ([]parsedProxyNode, int, error) {
 	if yamlCandidates := extractYAMLProxies(trimmed); len(yamlCandidates) > 0 {
 		return parseYAMLProxyCandidates(yamlCandidates)
 	}
+	if xrayNodes, skipped, found := extractXrayJSONOutbounds(trimmed); found {
+		if len(xrayNodes) == 0 {
+			return nil, skipped, errors.New("未解析到可用的代理节点，请检查节点协议和参数格式")
+		}
+		return xrayNodes, skipped, nil
+	}
 	if decoded, ok := tryDecodeSubscriptionBase64(trimmed); ok {
 		if yamlCandidates := extractYAMLProxies(decoded); len(yamlCandidates) > 0 {
 			return parseYAMLProxyCandidates(yamlCandidates)
+		}
+		if xrayNodes, skipped, found := extractXrayJSONOutbounds(decoded); found {
+			if len(xrayNodes) == 0 {
+				return nil, skipped, errors.New("未解析到可用的代理节点，请检查节点协议和参数格式")
+			}
+			return xrayNodes, skipped, nil
 		}
 		if nodes, skipped, found := parseShareLinkLines(decoded); found {
 			if len(nodes) == 0 {

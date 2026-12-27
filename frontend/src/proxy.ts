@@ -123,6 +123,27 @@ export async function addProxySubscription(
   return res
 }
 
+export async function importProxySubscriptionFile(
+  name: string,
+  fileName: string,
+  raw: string,
+): Promise<ProxySubscriptionResult> {
+  const res = await Config.ImportProxySubscriptionFile(name, fileName, raw)
+  applySnapshot(res.snapshot)
+  return res
+}
+
+export async function replaceProxySubscriptionFile(
+  id: string,
+  fileName: string,
+  raw: string,
+): Promise<ProxySubscriptionResult> {
+  const res = await Config.ReplaceProxySubscriptionFile(id, fileName, raw)
+  applySnapshot(res.snapshot)
+  await loadGlobalProxy()
+  return res
+}
+
 export async function refreshProxySubscription(id: string): Promise<ProxySubscriptionResult> {
   try {
     const res = await Config.RefreshProxySubscription(id)

@@ -1057,6 +1057,104 @@ func buildXrayStreamFromClash(cfg map[string]any, defaultTLS bool) (map[string]a
 	return stream, true
 }
 
+// extractXrayJSONOutbounds parses Xray/V2Ray config.json files ({"outbounds": [...]}),
+// arrays of outbounds, or a single outbound JSON object into validated Xray nodes.
+func extractXrayJSONOutbounds(data []byte) ([]parsedProxyNode, int, bool) {
+	if len(data) == 0 || (data[0] != '{' && data[0] != '[') {
+		return nil, 0, false
+	}
+
+	var rawOutbounds []map[string]any
+	var doc struct {
+		Outbounds []map[string]any `json:"outbounds"`
+	}
+	if json.Unmarshal(data, &doc) == nil && len(doc.Outbounds) > 0 {
+		rawOutbounds = doc.Outbounds
+	} else {
+		var list []map[string]any
+		if json.Unmarshal(data, &list) == nil && len(list) > 0 {
+			for _, item := range list {
+				if strings.TrimSpace(extractString(item["protocol"])) != "" {
+					rawOutbounds = list
+					break
+				}
+			}
+		} else {
+			var single map[string]any
+			if json.Unmarshal(data, &single) == nil && strings.TrimSpace(extractString(single["protocol"])) != "" {
+				rawOutbounds = []map[string]any{single}
+			}
+		}
+	}
+	if len(rawOutbounds) == 0 {
+		return nil, 0, false
+	}
+
+	nodes := make([]parsedProxyNode, 0, min(len(rawOutbounds), maxNodesPerSource))
+	skipped := 0
+	for _, raw := range rawOutbounds {
+		if len(nodes) >= maxNodesPerSource {
+			skipped++
+			continue
+		}
+		proto := strings.ToLower(strings.TrimSpace(extractString(raw["protocol"])))
+		switch proto {
+		case "", "freedom", "blackhole", "dns", "loopback", "direct", "reject":
+			continue
+		}
+		server, port := extractXrayOutboundEndpoint(proto, raw["settings"])
+		if server == "" || port == 0 {
+			skipped++
+			continue
+		}
+		tag := strings.TrimSpace(extractString(raw["tag"]))
+		if strings.EqualFold(tag, "proxy") || strings.EqualFold(tag, "direct") {
+			tag = ""
+		}
+		encoded, ok := validateXrayOutbound(raw)
+		if !ok {
+			skipped++
+			continue
+		}
+		nodes = append(nodes, parsedProxyNode{
+			Name:           sanitizeNodeName(tag, server, port),
+			Protocol:       normalizeProtocol(proto, proto),
+			Server:         server,
+			Port:           port,
+			XrayConfigJSON: encoded,
+		})
+	}
+	return nodes, skipped, true
+}
+
+func extractXrayOutboundEndpoint(proto string, rawSettings any) (string, int) {
+	settings, ok := rawSettings.(map[string]any)
+	if !ok {
+		return "", 0
+	}
+	if addr := cleanProxyAddress(extractString(settings["address"])); addr != "" {
+		if port := extractPort(settings["port"]); port > 0 {
+			return addr, port
+		}
+	}
+	for _, key := range []string{"vnext", "servers"} {
+		list, ok := settings[key].([]any)
+		if !ok || len(list) == 0 {
+			continue
+		}
+		first, ok := list[0].(map[string]any)
+		if !ok {
+			continue
+		}
+		addr := cleanProxyAddress(extractString(first["address"]))
+		port := extractPort(first["port"])
+		if addr != "" && port > 0 {
+			return addr, port
+		}
+	}
+	return "", 0
+}
+
 func splitCSV(raw string) []string {
 	if strings.TrimSpace(raw) == "" {
 		return nil

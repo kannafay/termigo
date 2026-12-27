@@ -1504,4 +1504,26 @@ export const english = {
   '不支持的代理内核': 'Unsupported proxy core.',
   '无法初始化 Xray 代理节点': 'Failed to initialize Xray proxy node.',
   '无法启动 Xray 代理节点': 'Failed to start Xray proxy node.',
+  '订阅与配置': 'Subscriptions & profiles',
+  '导入配置文件': 'Import config file',
+  '导入方式': 'Import source',
+  '远程链接': 'Remote URL',
+  '配置名称': 'Profile name',
+  '配置文件': 'Config file',
+  '可选，留空使用文件名': 'Optional; uses file name if empty',
+  '点击选择或拖入配置文件': 'Click to choose or drop a config file',
+  '支持 .yaml / .yml / .json / .txt（上限 10 MiB）': 'Supports .yaml, .yml, .json, .txt (up to 10 MiB)',
+  '支持 Clash / Mihomo YAML、Xray JSON 以及 v2rayN 分享链接文件。':
+    'Supports Clash / Mihomo YAML, Xray JSON, and v2rayN share link files.',
+  '支持远程订阅链接，或直接导入本地 Clash YAML / Xray JSON 配置文件':
+    'Add a remote subscription URL or import a local Clash YAML / Xray JSON file',
+  '支持多行分享链接、Base64 订阅、Clash / Mihomo YAML 以及 Xray JSON 配置。':
+    'Supports multi-line share links, Base64 subscriptions, Clash / Mihomo YAML, and Xray JSON configs.',
+  '重新选择': 'Change file',
+  '重新导入文件': 'Re-import file',
+  '所选配置文件内容为空': 'Selected config file is empty.',
+  '请先选择本地配置文件': 'Choose a local config file first.',
+  '已导入配置，新增 {0} 个节点': 'Imported profile ({0} nodes added)',
+  '已导入配置，新增 {0} 个节点，跳过 {1} 个无效项': 'Imported profile ({0} nodes added, {1} invalid skipped)',
+  '本地配置文件请重新选择文件更新': 'Re-import a file to update a local config profile.',
 } as const

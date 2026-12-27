@@ -27,11 +27,18 @@ import (
 // ErrProxyNodeNotFound reports that a referenced proxy node does not exist.
 var ErrProxyNodeNotFound = errors.New("所选代理节点不存在或已被删除")
 
-// ProxySubscription describes a remote Clash/v2rayN subscription source.
+const (
+	ProxySubKindURL  = "url"
+	ProxySubKindFile = "file"
+)
+
+// ProxySubscription describes a remote Clash/v2rayN subscription URL or an imported local config file.
 type ProxySubscription struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
-	URL       string `json:"url"`
+	Kind      string `json:"kind,omitempty"` // "", "url", "file"
+	URL       string `json:"url,omitempty"`
+	FileName  string `json:"fileName,omitempty"`
 	UseProxy  bool   `json:"useProxy,omitempty"`
 	NodeCount int    `json:"nodeCount"`
 	UpdatedAt string `json:"updatedAt,omitempty"`
@@ -548,6 +555,7 @@ func (s *Service) AddProxySubscription(ctx context.Context, name, rawURL string,
 	sub := ProxySubscription{
 		ID:        newProxyID("ps_"),
 		Name:      sanitizeSubscriptionName(name, parsedURL, disposition),
+		Kind:      ProxySubKindURL,
 		URL:       cleanURL,
 		UseProxy:  useProxy,
 		NodeCount: len(parsed),
@@ -590,6 +598,104 @@ func (s *Service) AddProxySubscription(ctx context.Context, name, rawURL string,
 	}, nil
 }
 
+func sanitizeConfigFileName(fileName string) string {
+	base := filepath.Base(strings.TrimSpace(fileName))
+	clean := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, base))
+	if clean == "." || clean == ".." || clean == string(filepath.Separator) {
+		return ""
+	}
+	runes := []rune(clean)
+	if len(runes) > 120 {
+		clean = string(runes[:120])
+	}
+	return clean
+}
+
+// ImportProxySubscriptionFile imports a local Clash YAML, Xray JSON, or v2rayN link/Base64 file
+// as a named subscription group.
+func (s *Service) ImportProxySubscriptionFile(name, fileName, raw string) (ProxySubscriptionResult, error) {
+	parsed, skipped, err := parseProxyContent([]byte(raw))
+	if err != nil {
+		return ProxySubscriptionResult{}, err
+	}
+	cleanFile := sanitizeConfigFileName(fileName)
+	subName := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, name))
+	if subName == "" && cleanFile != "" {
+		subName = strings.TrimSpace(strings.TrimSuffix(cleanFile, filepath.Ext(cleanFile)))
+	}
+	if subName == "" {
+		subName = "本地配置"
+	}
+	if runes := []rune(subName); len(runes) > 80 {
+		subName = string(runes[:80])
+	}
+
+	sub := ProxySubscription{
+		ID:        newProxyID("ps_"),
+		Name:      subName,
+		Kind:      ProxySubKindFile,
+		FileName:  cleanFile,
+		NodeCount: len(parsed),
+		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+
+	preferredCore := s.preferredProxyCore()
+	s.proxyNodesMu.Lock()
+	defer s.proxyNodesMu.Unlock()
+	state, err := s.loadProxyNodesLocked()
+	if err != nil {
+		state = defaultStoredProxyNodes()
+	}
+	if len(state.Nodes)+len(parsed) > maxTotalProxyNodes {
+		return ProxySubscriptionResult{}, fmt.Errorf("代理节点总数不能超过 %d 个", maxTotalProxyNodes)
+	}
+	state.Subscriptions = append(state.Subscriptions, sub)
+	for _, item := range parsed {
+		state.Nodes = append(state.Nodes, storedProxyNode{
+			ProxyNode: ProxyNode{
+				ID:             newProxyID("pn_"),
+				Name:           item.Name,
+				Protocol:       item.Protocol,
+				Server:         item.Server,
+				Port:           item.Port,
+				SubscriptionID: sub.ID,
+			},
+			ConfigJSON:     append(json.RawMessage(nil), item.ConfigJSON...),
+			XrayConfigJSON: append(json.RawMessage(nil), item.XrayConfigJSON...),
+		})
+	}
+	if err := s.saveProxyNodesLocked(state); err != nil {
+		return ProxySubscriptionResult{}, err
+	}
+	return ProxySubscriptionResult{
+		Subscription: sub,
+		Added:        len(parsed),
+		Skipped:      skipped,
+		Snapshot:     state.snapshot(preferredCore),
+	}, nil
+}
+
+// ReplaceProxySubscriptionFile updates an existing local-file subscription from newly selected file contents,
+// preserving stable node IDs for unchanged nodes.
+func (s *Service) ReplaceProxySubscriptionFile(id, fileName, raw string) (ProxySubscriptionResult, error) {
+	parsed, skipped, err := parseProxyContent([]byte(raw))
+	if err != nil {
+		return ProxySubscriptionResult{}, err
+	}
+	cleanFile := sanitizeConfigFileName(fileName)
+	return s.replaceSubscriptionNodes(id, parsed, skipped, cleanFile)
+}
+
 // RefreshProxySubscription re-fetches a saved subscription, replacing its nodes
 // while preserving stable node IDs for unchanged nodes so global/host selections stay valid.
 func (s *Service) RefreshProxySubscription(ctx context.Context, id string) (ProxySubscriptionResult, error) {
@@ -610,6 +716,9 @@ func (s *Service) RefreshProxySubscription(ctx context.Context, id string) (Prox
 	s.proxyNodesMu.Unlock()
 	if target == nil {
 		return ProxySubscriptionResult{}, errors.New("订阅不存在")
+	}
+	if target.Kind == ProxySubKindFile {
+		return ProxySubscriptionResult{}, errors.New("本地配置文件请重新选择文件更新")
 	}
 
 	body, _, fetchErr := s.fetchSubscription(ctx, target.URL, target.UseProxy)
@@ -634,12 +743,15 @@ func (s *Service) RefreshProxySubscription(ctx context.Context, id string) (Prox
 		s.proxyNodesMu.Unlock()
 		return ProxySubscriptionResult{}, opErr
 	}
+	return s.replaceSubscriptionNodes(id, parsed, skipped, "")
+}
 
+func (s *Service) replaceSubscriptionNodes(id string, parsed []parsedProxyNode, skipped int, newFileName string) (ProxySubscriptionResult, error) {
 	var evictedIDs []string
 	var removedIDs map[string]struct{}
 
 	s.proxyNodesMu.Lock()
-	state, err = s.loadProxyNodesLocked()
+	state, err := s.loadProxyNodesLocked()
 	if err != nil {
 		s.proxyNodesMu.Unlock()
 		return ProxySubscriptionResult{}, err
@@ -740,6 +852,9 @@ func (s *Service) RefreshProxySubscription(ctx context.Context, id string) (Prox
 	}
 
 	state.Nodes = append(keptNodes, rebuilt...)
+	if newFileName != "" {
+		state.Subscriptions[subIndex].FileName = newFileName
+	}
 	state.Subscriptions[subIndex].NodeCount = len(rebuilt)
 	state.Subscriptions[subIndex].UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	state.Subscriptions[subIndex].LastError = ""
