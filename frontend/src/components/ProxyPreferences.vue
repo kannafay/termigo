@@ -5,6 +5,7 @@ import { Ban, Check, ClipboardPaste, Globe, PlugZap, Radio, Shield } from 'lucid
 import { message, type ProxyNode, type ProxyUpdate } from '../desktop'
 import {
   findProxyNode,
+  formatCoreLabel,
   formatProtocolLabel,
   globalProxy,
   loadGlobalProxy,
@@ -28,6 +29,7 @@ const hasPassword = shallowRef(!!globalProxy.value.hasPassword)
 const password = shallowRef('')
 const clearPassword = shallowRef(false)
 const nodeId = shallowRef(globalProxy.value.nodeId ?? '')
+const core = shallowRef(globalProxy.value.core || '')
 const applyApp = shallowRef(globalProxy.value.applyApp)
 const applySsh = shallowRef(globalProxy.value.applySsh)
 const bypassLocal = shallowRef(globalProxy.value.bypassLocal)
@@ -44,6 +46,12 @@ const modes = [
   { value: 'node', get label() { return t('代理节点') }, icon: Radio },
 ] as const
 
+const coreModes = [
+  { value: '', get label() { return t('自动') } },
+  { value: 'xray', label: 'Xray' },
+  { value: 'mihomo', label: 'mihomo' },
+] as const
+
 const activeNode = computed(() => findProxyNode(nodeId.value))
 const activeGlobalNodeId = computed(() => (kind.value === 'node' ? nodeId.value : ''))
 
@@ -55,6 +63,7 @@ function syncFromStore() {
   user.value = cfg.user ?? ''
   hasPassword.value = !!cfg.hasPassword
   nodeId.value = cfg.nodeId ?? ''
+  core.value = cfg.core || ''
   password.value = ''
   clearPassword.value = false
   applyApp.value = cfg.applyApp
@@ -79,6 +88,7 @@ const dirty = computed(() => {
     port.value !== (cfg.port ?? 0) ||
     user.value.trim() !== (cfg.user ?? '') ||
     nodeId.value !== (cfg.nodeId ?? '') ||
+    core.value !== (cfg.core || '') ||
     password.value !== '' ||
     clearPassword.value ||
     applyApp.value !== cfg.applyApp ||
@@ -96,6 +106,7 @@ function buildPayload(): ProxyUpdate {
     user: user.value.trim(),
     hasPassword: hasPassword.value,
     nodeId: nodeId.value,
+    core: core.value,
     applyApp: applyApp.value,
     applySsh: applySsh.value,
     bypassLocal: bypassLocal.value,
@@ -155,6 +166,37 @@ function activateNode(node: ProxyNode) {
   kind.value = 'node'
   nodeId.value = node.id
   void persist(t('已切换全局节点：{0}', node.name))
+}
+
+async function selectCore(next: string) {
+  if (saving.value || next === core.value) return
+  const prev = core.value
+  core.value = next
+  const label = next === 'xray' ? 'Xray' : next === 'mihomo' ? 'mihomo' : t('自动')
+  const cfg = globalProxy.value
+  saving.value = true
+  try {
+    await saveGlobalProxy({
+      type: cfg.type || '',
+      address: cfg.address ?? '',
+      port: cfg.port ?? 0,
+      user: cfg.user ?? '',
+      hasPassword: !!cfg.hasPassword,
+      nodeId: cfg.nodeId ?? '',
+      core: next,
+      applyApp: cfg.applyApp,
+      applySsh: cfg.applySsh,
+      bypassLocal: cfg.bypassLocal,
+      passwordAction: '',
+      password: '',
+    })
+    toast.success(t('已切换代理内核：{0}', label))
+  } catch (e) {
+    core.value = prev
+    toast.error(message(e))
+  } finally {
+    saving.value = false
+  }
 }
 
 function onScopeChange() {
@@ -236,6 +278,9 @@ function formatActiveEndpoint(node: ProxyNode): string {
                 <div class="active-node-title">
                   <span class="active-node-name truncate">{{ activeNode.name }}</span>
                   <span class="proto-tag">{{ formatProtocolLabel(activeNode.protocol) }}</span>
+                  <span v-if="activeNode.activeCore" class="core-tag" :data-core="activeNode.activeCore">
+                    {{ formatCoreLabel(activeNode.activeCore) }}
+                  </span>
                 </div>
                 <span class="active-node-meta truncate">{{ formatActiveEndpoint(activeNode) }}</span>
               </div>
@@ -339,6 +384,26 @@ function formatActiveEndpoint(node: ProxyNode): string {
             <p class="scope-hint">{{ t('自动跳过 localhost、127.0.0.1 及常见内网网段') }}</p>
           </div>
           <AppSwitch v-model="bypassLocal" :aria-label="t('本机与局域网直连')" @update:model-value="onScopeChange" />
+        </div>
+      </div>
+    </section>
+
+    <section class="pref-section">
+      <h3>{{ t('内置内核') }}</h3>
+      <div class="pref-card">
+        <div class="pref scope-row">
+          <div class="scope-copy">
+            <span class="pref-label">{{ t('代理内核') }}</span>
+            <p class="scope-hint">{{ t('自动模式：VLESS / VMess / Trojan 优先走 Xray，其余协议走 mihomo') }}</p>
+          </div>
+          <SegmentedControl
+            :model-value="core"
+            class="mode-control"
+            :label="t('代理内核')"
+            :items="coreModes"
+            fit
+            @update:model-value="selectCore"
+          />
         </div>
       </div>
     </section>
@@ -449,6 +514,20 @@ function formatActiveEndpoint(node: ProxyNode): string {
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1.4;
+}
+.core-tag {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.core-tag[data-core='xray'] {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .active-node-meta {
   color: var(--muted);

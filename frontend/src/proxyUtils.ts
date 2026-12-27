@@ -5,6 +5,7 @@ export interface GlobalProxySummary {
   user?: string
   hasPassword?: boolean
   nodeId?: string
+  core?: string
   applyApp: boolean
   applySsh: boolean
   bypassLocal: boolean
@@ -17,6 +18,8 @@ export interface ProxyNodeSummary {
   server: string
   port: number
   subscriptionId?: string
+  cores?: readonly string[] | null
+  activeCore?: string
   latencyMs?: number
   lastError?: string
   testedAt?: string
@@ -30,6 +33,7 @@ export function defaultGlobalProxy(): GlobalProxySummary {
     user: '',
     hasPassword: false,
     nodeId: '',
+    core: '',
     applyApp: true,
     applySsh: true,
     bypassLocal: true,
@@ -56,6 +60,13 @@ export function formatProtocolLabel(protocol: string): string {
   const key = protocol.trim().toLowerCase()
   if (!key) return ''
   return PROTOCOL_LABELS[key] ?? key.toUpperCase()
+}
+
+export function formatCoreLabel(core?: string): string {
+  const key = (core ?? '').trim().toLowerCase()
+  if (key === 'xray') return 'Xray'
+  if (key === 'mihomo') return 'mihomo'
+  return ''
 }
 
 export function latencyTone(latencyMs?: number): 'idle' | 'good' | 'warn' | 'bad' {
@@ -97,11 +108,13 @@ export function filterProxyNodes<T extends ProxyNodeSummary>(
     }
     if (!q) return true
     const proto = formatProtocolLabel(node.protocol).toLowerCase()
+    const core = (node.activeCore ?? '').toLowerCase()
     return (
       node.name.toLowerCase().includes(q) ||
       node.server.toLowerCase().includes(q) ||
       node.protocol.toLowerCase().includes(q) ||
       proto.includes(q) ||
+      core.includes(q) ||
       String(node.port).includes(q)
     )
   })

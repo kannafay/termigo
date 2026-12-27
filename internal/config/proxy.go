@@ -23,10 +23,13 @@ import (
 )
 
 const (
-	ProxyOff      = ""
-	ProxyHTTP     = "http"
-	ProxySOCKS5   = "socks5"
-	ProxyTypeNode = "node"
+	ProxyOff        = ""
+	ProxyHTTP       = "http"
+	ProxySOCKS5     = "socks5"
+	ProxyTypeNode   = "node"
+	ProxyCoreAuto   = ""
+	ProxyCoreXray   = "xray"
+	ProxyCoreMihomo = "mihomo"
 )
 
 // ProxyConfig is the public view of Termigo's global proxy settings.
@@ -38,6 +41,7 @@ type ProxyConfig struct {
 	User        string `json:"user,omitempty"`
 	HasPassword bool   `json:"hasPassword,omitempty"`
 	NodeID      string `json:"nodeId,omitempty"`
+	Core        string `json:"core,omitempty"` // "", "xray", "mihomo"
 	ApplyApp    bool   `json:"applyApp"`
 	ApplySSH    bool   `json:"applySsh"`
 	BypassLocal bool   `json:"bypassLocal"`
@@ -68,6 +72,7 @@ type storedProxy struct {
 	User           string `json:"user,omitempty"`
 	SealedPassword []byte `json:"sealedPassword,omitempty"`
 	NodeID         string `json:"nodeId,omitempty"`
+	Core           string `json:"core,omitempty"`
 	ApplyApp       bool   `json:"applyApp"`
 	ApplySSH       bool   `json:"applySsh"`
 	BypassLocal    bool   `json:"bypassLocal"`
@@ -90,6 +95,7 @@ func (p storedProxy) public() ProxyConfig {
 		User:        p.User,
 		HasPassword: len(p.SealedPassword) > 0,
 		NodeID:      p.NodeID,
+		Core:        p.Core,
 		ApplyApp:    p.ApplyApp,
 		ApplySSH:    p.ApplySSH,
 		BypassLocal: p.BypassLocal,
@@ -164,6 +170,9 @@ func (s *Service) loadProxyLocked() (storedProxy, error) {
 	}
 	if item.Type != ProxyOff && item.Type != ProxyHTTP && item.Type != ProxySOCKS5 && item.Type != ProxyTypeNode {
 		item.Type = ProxyOff
+	}
+	if item.Core != ProxyCoreAuto && item.Core != ProxyCoreXray && item.Core != ProxyCoreMihomo {
+		item.Core = ProxyCoreAuto
 	}
 	s.proxy = item
 	s.proxyLoaded = true
@@ -266,6 +275,14 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 		sealed = nil
 	}
 
+	corePref := strings.ToLower(strings.TrimSpace(update.Core))
+	if corePref == "auto" {
+		corePref = ProxyCoreAuto
+	}
+	if corePref != ProxyCoreAuto && corePref != ProxyCoreXray && corePref != ProxyCoreMihomo {
+		return storedProxy{}, errors.New("不支持的代理内核")
+	}
+
 	return storedProxy{
 		Version:        1,
 		Type:           kind,
@@ -274,6 +291,7 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 		User:           user,
 		SealedPassword: sealed,
 		NodeID:         nodeID,
+		Core:           corePref,
 		ApplyApp:       update.ApplyApp,
 		ApplySSH:       update.ApplySSH,
 		BypassLocal:    update.BypassLocal,

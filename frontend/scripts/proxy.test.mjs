@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   defaultGlobalProxy,
   filterProxyNodes,
+  formatCoreLabel,
   formatGlobalProxyEndpoint,
   formatProtocolLabel,
   isLocalTargetHost,
@@ -37,6 +38,9 @@ test('formatProtocolLabel and latencyTone classify node labels and thresholds', 
   assert.equal(formatProtocolLabel('hysteria2'), 'HY2')
   assert.equal(formatProtocolLabel('ss'), 'SS')
   assert.equal(formatProtocolLabel('trojan'), 'Trojan')
+  assert.equal(formatCoreLabel('xray'), 'Xray')
+  assert.equal(formatCoreLabel('mihomo'), 'mihomo')
+  assert.equal(formatCoreLabel(''), '')
 
   assert.equal(latencyTone(undefined), 'idle')
   assert.equal(latencyTone(0), 'idle')
@@ -50,9 +54,9 @@ test('formatProtocolLabel and latencyTone classify node labels and thresholds', 
 
 test('filterProxyNodes filters by source and search query', () => {
   const nodes = [
-    { id: '1', name: 'Hong Kong 01', protocol: 'vless', server: 'hk1.example.com', port: 443, subscriptionId: 'sub_a' },
-    { id: '2', name: 'Tokyo Direct', protocol: 'trojan', server: 'jp1.example.com', port: 8443 },
-    { id: '3', name: 'US West', protocol: 'hysteria2', server: 'us1.example.com', port: 443, subscriptionId: 'sub_b' },
+    { id: '1', name: 'Hong Kong 01', protocol: 'vless', activeCore: 'xray', server: 'hk1.example.com', port: 443, subscriptionId: 'sub_a' },
+    { id: '2', name: 'Tokyo Direct', protocol: 'trojan', activeCore: 'xray', server: 'jp1.example.com', port: 8443 },
+    { id: '3', name: 'US West', protocol: 'hysteria2', activeCore: 'mihomo', server: 'us1.example.com', port: 443, subscriptionId: 'sub_b' },
   ]
   assert.deepEqual(
     filterProxyNodes(nodes, { source: 'manual' }).map((n) => n.id),
@@ -65,6 +69,10 @@ test('filterProxyNodes filters by source and search query', () => {
   assert.deepEqual(
     filterProxyNodes(nodes, { query: 'hy2' }).map((n) => n.id),
     ['3'],
+  )
+  assert.deepEqual(
+    filterProxyNodes(nodes, { query: 'xray' }).map((n) => n.id),
+    ['1', '2'],
   )
   assert.deepEqual(
     filterProxyNodes(nodes, { query: '8443' }).map((n) => n.id),

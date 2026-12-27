@@ -342,6 +342,160 @@ func TestProxyNodeDialingAppTransportAndLatency(t *testing.T) {
 	}
 }
 
+func TestDualCoreParsingPreferenceAndXrayDialing(t *testing.T) {
+	// Valid 32-byte raw-URL base64 Reality public key fixture.
+	realityPub := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 32))
+	links := strings.Join([]string{
+		fmt.Sprintf(
+			"vless://11111111-2222-3333-4444-555555555555@edge.example.com:21617?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.microsoft.com&fp=chrome&pbk=%s&sid=a1b2c3d4&type=raw#VLESS%%20Raw%%20Reality",
+			realityPub,
+		),
+		"vless://11111111-2222-3333-4444-555555555555@xhttp.example.com:443?encryption=none&security=tls&sni=xhttp.example.com&type=xhttp&path=/xh&mode=auto&extra=%7B%22noGRPCHeader%22%3Atrue%7D#VLESS%20XHTTP",
+		"hy2://hy2-secret@us.example.com:443?sni=us.example.com#US%20HY2",
+	}, "\n")
+
+	dir := t.TempDir()
+	svc := New(Profile{Directory: dir}, nil)
+	defer svc.ShutdownProxyNodes()
+
+	imp, err := svc.ImportProxyNodes(links)
+	if err != nil || imp.Added != 3 {
+		t.Fatalf("import dual-core links: %+v %v", imp, err)
+	}
+	byName := map[string]ProxyNode{}
+	for _, n := range imp.Snapshot.Nodes {
+		byName[n.Name] = n
+	}
+
+	// Auto mode: VLESS defaults to Xray, HY2 defaults to mihomo.
+	if got := byName["VLESS Raw Reality"]; got.ActiveCore != ProxyCoreXray || len(got.Cores) != 2 {
+		t.Fatalf("expected VLESS Raw Reality dual-core with active=xray, got %+v", got)
+	}
+	if got := byName["VLESS XHTTP"]; got.ActiveCore != ProxyCoreXray {
+		t.Fatalf("expected VLESS XHTTP active=xray, got %+v", got)
+	}
+	if got := byName["US HY2"]; got.ActiveCore != ProxyCoreMihomo || len(got.Cores) != 1 {
+		t.Fatalf("expected HY2 mihomo-only, got %+v", got)
+	}
+
+	// Switching preference to mihomo flips VLESS to mihomo while keeping HY2 on mihomo.
+	if _, err := svc.SaveProxy(ProxyUpdate{
+		ProxyConfig: ProxyConfig{Core: ProxyCoreMihomo, ApplyApp: true, ApplySSH: true, BypassLocal: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := svc.ListProxyNodes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range snap.Nodes {
+		if n.Name == "VLESS Raw Reality" && n.ActiveCore != ProxyCoreMihomo {
+			t.Fatalf("expected mihomo preference to select mihomo, got %+v", n)
+		}
+	}
+
+	// Switching preference to xray still safely falls back to mihomo for HY2.
+	if _, err := svc.SaveProxy(ProxyUpdate{
+		ProxyConfig: ProxyConfig{Core: ProxyCoreXray, ApplyApp: true, ApplySSH: true, BypassLocal: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err = svc.ListProxyNodes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range snap.Nodes {
+		if n.Name == "US HY2" && n.ActiveCore != ProxyCoreMihomo {
+			t.Fatalf("expected HY2 fallback to mihomo under xray preference, got %+v", n)
+		}
+	}
+
+	// Clash YAML Trojan node translates to both Xray and mihomo.
+	clashYAML := `
+proxies:
+  - name: "Clash Trojan"
+    type: trojan
+    server: tr.example.com
+    port: 443
+    password: secret
+    sni: tr.example.com
+`
+	impYAML, err := svc.ImportProxyNodes(clashYAML)
+	if err != nil || impYAML.Added != 1 {
+		t.Fatalf("import clash trojan: %+v %v", impYAML, err)
+	}
+	var clashTrojan ProxyNode
+	for _, n := range impYAML.Snapshot.Nodes {
+		if n.Name == "Clash Trojan" {
+			clashTrojan = n
+		}
+	}
+	if clashTrojan.ActiveCore != ProxyCoreXray || len(clashTrojan.Cores) != 2 {
+		t.Fatalf("expected Clash Trojan dual-core with active=xray, got %+v", clashTrojan)
+	}
+
+	// End-to-end TCP dialing & HTTP URLTest through embedded Xray-core.
+	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer targetSrv.Close()
+	svc.testURLOverride = targetSrv.URL
+
+	socksListener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socksListener.Close()
+	var socksForwards atomic.Int32
+	go serveTestSOCKS5(t, socksListener, "xuser", "xpass", &socksForwards)
+	socksPort := socksListener.Addr().(*net.TCPAddr).Port
+
+	impSocks, err := svc.ImportProxyNodes(fmt.Sprintf("socks5://xuser:xpass@127.0.0.1:%d#XraySOCKS", socksPort))
+	if err != nil || impSocks.Added != 1 {
+		t.Fatalf("import socks for xray: %+v %v", impSocks, err)
+	}
+	var xraySocks ProxyNode
+	for _, n := range impSocks.Snapshot.Nodes {
+		if n.Name == "XraySOCKS" {
+			xraySocks = n
+		}
+	}
+	if xraySocks.ActiveCore != ProxyCoreXray {
+		t.Fatalf("expected XraySOCKS active=xray under xray preference, got %+v", xraySocks)
+	}
+
+	testRes, err := svc.TestProxyNode(context.Background(), xraySocks.ID)
+	if err != nil || testRes.LatencyMs < 1 || testRes.Error != "" {
+		t.Fatalf("Xray TestProxyNode failed: %+v %v", testRes, err)
+	}
+	if socksForwards.Load() < 1 {
+		t.Fatalf("expected traffic forwarded via Xray-core -> SOCKS5, forwards=%d", socksForwards.Load())
+	}
+
+	// Route AppTransport through Xray-core node directly.
+	if _, err := svc.SaveProxy(ProxyUpdate{
+		ProxyConfig: ProxyConfig{
+			Type:        ProxyTypeNode,
+			NodeID:      xraySocks.ID,
+			Core:        ProxyCoreXray,
+			ApplyApp:    true,
+			ApplySSH:    true,
+			BypassLocal: false,
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := socksForwards.Load()
+	resp, err := (&http.Client{Transport: svc.AppTransport()}).Get(targetSrv.URL)
+	if err != nil {
+		t.Fatalf("AppTransport via Xray node failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent || socksForwards.Load() <= before {
+		t.Fatalf("expected AppTransport routed via Xray-core: status=%d forwards=%d->%d", resp.StatusCode, before, socksForwards.Load())
+	}
+}
+
 func serveTestSOCKS5(t *testing.T, l net.Listener, wantUser, wantPass string, forwards *atomic.Int32) {
 	t.Helper()
 	for {

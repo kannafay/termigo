@@ -35,11 +35,12 @@ const (
 )
 
 type parsedProxyNode struct {
-	Name       string
-	Protocol   string
-	Server     string
-	Port       int
-	ConfigJSON []byte
+	Name           string
+	Protocol       string
+	Server         string
+	Port           int
+	ConfigJSON     []byte // mihomo config map (optional if Xray-only)
+	XrayConfigJSON []byte // xray-core outbound JSON (optional if mihomo-only)
 }
 
 var blockedProxyConfigKeys = map[string]struct{}{
@@ -70,22 +71,30 @@ func parseProxyContent(raw []byte) ([]parsedProxyNode, int, error) {
 		return nil, 0, errors.New("订阅或节点内容过大（上限 10 MiB）")
 	}
 
-	candidates := extractYAMLProxies(trimmed)
-	if len(candidates) == 0 {
-		if decoded, ok := tryDecodeSubscriptionBase64(trimmed); ok {
-			candidates = extractYAMLProxies(decoded)
-			if len(candidates) == 0 {
-				candidates = extractV2RayProxies(decoded)
+	if yamlCandidates := extractYAMLProxies(trimmed); len(yamlCandidates) > 0 {
+		return parseYAMLProxyCandidates(yamlCandidates)
+	}
+	if decoded, ok := tryDecodeSubscriptionBase64(trimmed); ok {
+		if yamlCandidates := extractYAMLProxies(decoded); len(yamlCandidates) > 0 {
+			return parseYAMLProxyCandidates(yamlCandidates)
+		}
+		if nodes, skipped, found := parseShareLinkLines(decoded); found {
+			if len(nodes) == 0 {
+				return nil, skipped, errors.New("未解析到可用的代理节点，请检查节点协议和参数格式")
 			}
+			return nodes, skipped, nil
 		}
 	}
-	if len(candidates) == 0 {
-		candidates = extractV2RayProxies(trimmed)
+	if nodes, skipped, found := parseShareLinkLines(trimmed); found {
+		if len(nodes) == 0 {
+			return nil, skipped, errors.New("未解析到可用的代理节点，请检查节点协议和参数格式")
+		}
+		return nodes, skipped, nil
 	}
-	if len(candidates) == 0 {
-		return nil, 0, errors.New("未识别到可用的代理节点，请检查分享链接或 Clash 配置格式")
-	}
+	return nil, 0, errors.New("未识别到可用的代理节点，请检查分享链接或 Clash 配置格式")
+}
 
+func parseYAMLProxyCandidates(candidates []map[string]any) ([]parsedProxyNode, int, error) {
 	nodes := make([]parsedProxyNode, 0, min(len(candidates), maxNodesPerSource))
 	skipped := 0
 	for _, rawItem := range candidates {
@@ -104,6 +113,64 @@ func parseProxyContent(raw []byte) ([]parsedProxyNode, int, error) {
 		return nil, skipped, errors.New("未解析到可用的代理节点，请检查节点协议和参数格式")
 	}
 	return nodes, skipped, nil
+}
+
+func parseShareLinkLines(data []byte) ([]parsedProxyNode, int, bool) {
+	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	rawLinks := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.Contains(line, "://") {
+			rawLinks = append(rawLinks, line)
+		}
+	}
+	if len(rawLinks) == 0 {
+		return nil, 0, false
+	}
+
+	nodes := make([]parsedProxyNode, 0, min(len(rawLinks), maxNodesPerSource))
+	skipped := 0
+	for _, line := range rawLinks {
+		if len(nodes) >= maxNodesPerSource {
+			skipped++
+			continue
+		}
+		xrayNode, hasXray := parseXrayShareLink(line)
+
+		var mihomoNode parsedProxyNode
+		hasMihomo := false
+		if converted, err := convert.ConvertsV2Ray([]byte(line)); err == nil && len(converted) > 0 {
+			if cand, ok := validateMihomoCandidate(converted[0]); ok {
+				mihomoNode = cand
+				hasMihomo = true
+			}
+		}
+
+		switch {
+		case hasXray && hasMihomo:
+			mihomoNode.XrayConfigJSON = xrayNode.XrayConfigJSON
+			if mihomoNode.Name == "" {
+				mihomoNode.Name = xrayNode.Name
+			}
+			nodes = append(nodes, mihomoNode)
+		case hasXray:
+			nodes = append(nodes, parsedProxyNode{
+				Name:           xrayNode.Name,
+				Protocol:       xrayNode.Protocol,
+				Server:         xrayNode.Server,
+				Port:           xrayNode.Port,
+				XrayConfigJSON: xrayNode.XrayConfigJSON,
+			})
+		case hasMihomo:
+			nodes = append(nodes, mihomoNode)
+		default:
+			skipped++
+		}
+	}
+	return nodes, skipped, true
 }
 
 func extractYAMLProxies(data []byte) []map[string]any {
@@ -161,29 +228,7 @@ func tryDecodeSubscriptionBase64(data []byte) ([]byte, bool) {
 	return nil, false
 }
 
-func extractV2RayProxies(data []byte) []map[string]any {
-	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
-	cleaned := make([]string, 0, len(lines))
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.Contains(line, "://") {
-			cleaned = append(cleaned, line)
-		}
-	}
-	if len(cleaned) == 0 {
-		return nil
-	}
-	proxies, err := convert.ConvertsV2Ray([]byte(strings.Join(cleaned, "\n")))
-	if err != nil || len(proxies) == 0 {
-		return nil
-	}
-	return proxies
-}
-
-func validateCandidateProxy(raw map[string]any) (parsedProxyNode, bool) {
+func validateMihomoCandidate(raw map[string]any) (parsedProxyNode, bool) {
 	if len(raw) == 0 {
 		return parsedProxyNode{}, false
 	}
@@ -221,6 +266,18 @@ func validateCandidateProxy(raw map[string]any) (parsedProxyNode, bool) {
 		Port:       port,
 		ConfigJSON: encoded,
 	}, true
+}
+
+func validateCandidateProxy(raw map[string]any) (parsedProxyNode, bool) {
+	node, ok := validateMihomoCandidate(raw)
+	if !ok {
+		return parsedProxyNode{}, false
+	}
+	cfg := sanitizeProxyMap(raw)
+	if xrayJSON, xrayOK := clashMapToXrayOutbound(cfg); xrayOK {
+		node.XrayConfigJSON = xrayJSON
+	}
+	return node, true
 }
 
 func safeParseProxy(cfg map[string]any) (p constant.Proxy, err error) {
@@ -410,13 +467,17 @@ type cachedProxyEntry struct {
 type proxyNodeRuntime struct {
 	mu      sync.Mutex
 	entries map[string]cachedProxyEntry
+	xray    *xrayNodeRuntime
 }
 
 func newProxyNodeRuntime() *proxyNodeRuntime {
-	return &proxyNodeRuntime{entries: make(map[string]cachedProxyEntry)}
+	return &proxyNodeRuntime{
+		entries: make(map[string]cachedProxyEntry),
+		xray:    newXrayNodeRuntime(),
+	}
 }
 
-func (r *proxyNodeRuntime) getOrCreate(nodeID string, configJSON []byte) (constant.Proxy, error) {
+func (r *proxyNodeRuntime) getOrCreateMihomo(nodeID string, configJSON []byte) (constant.Proxy, error) {
 	sum := sha256.Sum256(configJSON)
 
 	r.mu.Lock()
@@ -455,8 +516,17 @@ func (r *proxyNodeRuntime) getOrCreate(nodeID string, configJSON []byte) (consta
 	return proxy, nil
 }
 
-func (r *proxyNodeRuntime) dial(ctx context.Context, nodeID string, configJSON []byte, addr string) (net.Conn, error) {
-	p, err := r.getOrCreate(nodeID, configJSON)
+func (r *proxyNodeRuntime) dial(ctx context.Context, coreName, nodeID string, mihomoJSON, xrayJSON []byte, addr string) (net.Conn, error) {
+	if coreName == ProxyCoreXray && len(xrayJSON) > 0 {
+		return r.xray.dial(ctx, nodeID, xrayJSON, addr)
+	}
+	if len(mihomoJSON) == 0 {
+		if len(xrayJSON) > 0 {
+			return r.xray.dial(ctx, nodeID, xrayJSON, addr)
+		}
+		return nil, errors.New("代理节点配置损坏")
+	}
+	p, err := r.getOrCreateMihomo(nodeID, mihomoJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -467,8 +537,17 @@ func (r *proxyNodeRuntime) dial(ctx context.Context, nodeID string, configJSON [
 	return p.DialContext(ctx, &meta)
 }
 
-func (r *proxyNodeRuntime) urlTest(ctx context.Context, nodeID string, configJSON []byte, testURL string) (int, error) {
-	p, err := r.getOrCreate(nodeID, configJSON)
+func (r *proxyNodeRuntime) urlTest(ctx context.Context, coreName, nodeID string, mihomoJSON, xrayJSON []byte, testURL string) (int, error) {
+	if coreName == ProxyCoreXray && len(xrayJSON) > 0 {
+		return r.xray.urlTest(ctx, nodeID, xrayJSON, testURL)
+	}
+	if len(mihomoJSON) == 0 {
+		if len(xrayJSON) > 0 {
+			return r.xray.urlTest(ctx, nodeID, xrayJSON, testURL)
+		}
+		return 0, errors.New("代理节点配置损坏")
+	}
+	p, err := r.getOrCreateMihomo(nodeID, mihomoJSON)
 	if err != nil {
 		return 0, err
 	}
@@ -499,6 +578,7 @@ func (r *proxyNodeRuntime) evict(ids ...string) {
 	for _, p := range toClose {
 		_ = p.Close()
 	}
+	r.xray.evict(ids...)
 }
 
 func (r *proxyNodeRuntime) closeAll() {
@@ -512,4 +592,5 @@ func (r *proxyNodeRuntime) closeAll() {
 	for _, p := range toClose {
 		_ = p.Close()
 	}
+	r.xray.closeAll()
 }

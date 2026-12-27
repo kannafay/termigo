@@ -41,15 +41,17 @@ type ProxySubscription struct {
 // ProxyNode is the public metadata of an imported or subscribed proxy node.
 // Sensitive credentials (passwords, UUIDs, Reality keys, etc.) never cross the Wails RPC boundary.
 type ProxyNode struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Protocol       string `json:"protocol"`
-	Server         string `json:"server"`
-	Port           int    `json:"port"`
-	SubscriptionID string `json:"subscriptionId,omitempty"`
-	LatencyMs      int    `json:"latencyMs,omitempty"` // 0 = untested, -1 = failed/timeout, >0 = ms
-	LastError      string `json:"lastError,omitempty"`
-	TestedAt       string `json:"testedAt,omitempty"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Protocol       string   `json:"protocol"`
+	Server         string   `json:"server"`
+	Port           int      `json:"port"`
+	SubscriptionID string   `json:"subscriptionId,omitempty"`
+	Cores          []string `json:"cores,omitempty"`
+	ActiveCore     string   `json:"activeCore,omitempty"`
+	LatencyMs      int      `json:"latencyMs,omitempty"` // 0 = untested, -1 = failed/timeout, >0 = ms
+	LastError      string   `json:"lastError,omitempty"`
+	TestedAt       string   `json:"testedAt,omitempty"`
 }
 
 // ProxyNodeSnapshot is the full public list of subscriptions and nodes.
@@ -83,7 +85,68 @@ type ProxyNodeTestResult struct {
 
 type storedProxyNode struct {
 	ProxyNode
-	ConfigJSON json.RawMessage `json:"config"`
+	ConfigJSON     json.RawMessage `json:"config,omitempty"`
+	XrayConfigJSON json.RawMessage `json:"xrayConfig,omitempty"`
+}
+
+func (n storedProxyNode) availableCores() []string {
+	cores := make([]string, 0, 2)
+	if len(n.XrayConfigJSON) > 0 {
+		cores = append(cores, ProxyCoreXray)
+	}
+	if len(n.ConfigJSON) > 0 {
+		cores = append(cores, ProxyCoreMihomo)
+	}
+	return cores
+}
+
+func resolveNodeCore(preferredCore string, n storedProxyNode) string {
+	hasXray := len(n.XrayConfigJSON) > 0
+	hasMihomo := len(n.ConfigJSON) > 0
+	switch preferredCore {
+	case ProxyCoreXray:
+		if hasXray {
+			return ProxyCoreXray
+		}
+		if hasMihomo {
+			return ProxyCoreMihomo
+		}
+	case ProxyCoreMihomo:
+		if hasMihomo {
+			return ProxyCoreMihomo
+		}
+		if hasXray {
+			return ProxyCoreXray
+		}
+	default:
+		switch strings.ToLower(n.Protocol) {
+		case "vless", "vmess", "trojan":
+			if hasXray {
+				return ProxyCoreXray
+			}
+			if hasMihomo {
+				return ProxyCoreMihomo
+			}
+		default:
+			if hasMihomo {
+				return ProxyCoreMihomo
+			}
+			if hasXray {
+				return ProxyCoreXray
+			}
+		}
+	}
+	return ""
+}
+
+func (s *Service) preferredProxyCore() string {
+	s.proxyMu.Lock()
+	defer s.proxyMu.Unlock()
+	item, err := s.loadProxyLocked()
+	if err != nil {
+		return ProxyCoreAuto
+	}
+	return item.Core
 }
 
 type storedProxyNodes struct {
@@ -103,12 +166,15 @@ func defaultStoredProxyNodes() storedProxyNodes {
 	}
 }
 
-func (st storedProxyNodes) snapshot() ProxyNodeSnapshot {
+func (st storedProxyNodes) snapshot(preferredCore string) ProxyNodeSnapshot {
 	subs := make([]ProxySubscription, len(st.Subscriptions))
 	copy(subs, st.Subscriptions)
 	nodes := make([]ProxyNode, len(st.Nodes))
 	for i, n := range st.Nodes {
-		nodes[i] = n.ProxyNode
+		pub := n.ProxyNode
+		pub.Cores = n.availableCores()
+		pub.ActiveCore = resolveNodeCore(preferredCore, n)
+		nodes[i] = pub
 	}
 	return ProxyNodeSnapshot{
 		Subscriptions: subs,
@@ -174,6 +240,17 @@ func (s *Service) loadProxyNodesLocked() (storedProxyNodes, error) {
 	if state.Nodes == nil {
 		state.Nodes = []storedProxyNode{}
 	}
+	// Backfill Xray outbound config for legacy mihomo-only stored nodes when supported.
+	for i := range state.Nodes {
+		if len(state.Nodes[i].XrayConfigJSON) == 0 && len(state.Nodes[i].ConfigJSON) > 0 {
+			var m map[string]any
+			if json.Unmarshal(state.Nodes[i].ConfigJSON, &m) == nil {
+				if xrayJSON, ok := clashMapToXrayOutbound(m); ok {
+					state.Nodes[i].XrayConfigJSON = xrayJSON
+				}
+			}
+		}
+	}
 	s.proxyNodes = state
 	s.proxyNodesLoad = true
 	return s.proxyNodes, nil
@@ -224,30 +301,34 @@ func (s *Service) hasProxyNode(nodeID string) bool {
 	return false
 }
 
-func (s *Service) lookupProxyNodeConfig(nodeID string) ([]byte, error) {
+func (s *Service) lookupProxyNode(nodeID string) (storedProxyNode, error) {
 	s.proxyNodesMu.Lock()
 	defer s.proxyNodesMu.Unlock()
 	state, err := s.loadProxyNodesLocked()
 	if err != nil {
-		return nil, err
+		return storedProxyNode{}, err
 	}
 	for _, n := range state.Nodes {
 		if n.ID == nodeID {
-			return append([]byte(nil), n.ConfigJSON...), nil
+			cp := n
+			cp.ConfigJSON = append(json.RawMessage(nil), n.ConfigJSON...)
+			cp.XrayConfigJSON = append(json.RawMessage(nil), n.XrayConfigJSON...)
+			return cp, nil
 		}
 	}
-	return nil, ErrProxyNodeNotFound
+	return storedProxyNode{}, ErrProxyNodeNotFound
 }
 
 // ListProxyNodes returns all saved proxy subscriptions and nodes (metadata only).
 func (s *Service) ListProxyNodes() (ProxyNodeSnapshot, error) {
+	preferredCore := s.preferredProxyCore()
 	s.proxyNodesMu.Lock()
 	defer s.proxyNodesMu.Unlock()
 	state, err := s.loadProxyNodesLocked()
 	if err != nil {
-		return defaultStoredProxyNodes().snapshot(), err
+		return defaultStoredProxyNodes().snapshot(preferredCore), err
 	}
-	return state.snapshot(), nil
+	return state.snapshot(preferredCore), nil
 }
 
 // ImportProxyNodes parses pasted share links (vless/vmess/trojan/ss/hy2/tuic/socks5/http),
@@ -257,6 +338,7 @@ func (s *Service) ImportProxyNodes(raw string) (ProxyNodeImportResult, error) {
 	if err != nil {
 		return ProxyNodeImportResult{}, err
 	}
+	preferredCore := s.preferredProxyCore()
 	s.proxyNodesMu.Lock()
 	defer s.proxyNodesMu.Unlock()
 	state, err := s.loadProxyNodesLocked()
@@ -275,7 +357,8 @@ func (s *Service) ImportProxyNodes(raw string) (ProxyNodeImportResult, error) {
 				Server:   item.Server,
 				Port:     item.Port,
 			},
-			ConfigJSON: append(json.RawMessage(nil), item.ConfigJSON...),
+			ConfigJSON:     append(json.RawMessage(nil), item.ConfigJSON...),
+			XrayConfigJSON: append(json.RawMessage(nil), item.XrayConfigJSON...),
 		})
 	}
 	if err := s.saveProxyNodesLocked(state); err != nil {
@@ -284,7 +367,7 @@ func (s *Service) ImportProxyNodes(raw string) (ProxyNodeImportResult, error) {
 	return ProxyNodeImportResult{
 		Added:    len(parsed),
 		Skipped:  skipped,
-		Snapshot: state.snapshot(),
+		Snapshot: state.snapshot(preferredCore),
 	}, nil
 }
 
@@ -471,6 +554,7 @@ func (s *Service) AddProxySubscription(ctx context.Context, name, rawURL string,
 		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 
+	preferredCore := s.preferredProxyCore()
 	s.proxyNodesMu.Lock()
 	defer s.proxyNodesMu.Unlock()
 	state, err := s.loadProxyNodesLocked()
@@ -491,7 +575,8 @@ func (s *Service) AddProxySubscription(ctx context.Context, name, rawURL string,
 				Port:           item.Port,
 				SubscriptionID: sub.ID,
 			},
-			ConfigJSON: append(json.RawMessage(nil), item.ConfigJSON...),
+			ConfigJSON:     append(json.RawMessage(nil), item.ConfigJSON...),
+			XrayConfigJSON: append(json.RawMessage(nil), item.XrayConfigJSON...),
 		})
 	}
 	if err := s.saveProxyNodesLocked(state); err != nil {
@@ -501,7 +586,7 @@ func (s *Service) AddProxySubscription(ctx context.Context, name, rawURL string,
 		Subscription: sub,
 		Added:        len(parsed),
 		Skipped:      skipped,
-		Snapshot:     state.snapshot(),
+		Snapshot:     state.snapshot(preferredCore),
 	}, nil
 }
 
@@ -623,7 +708,8 @@ func (s *Service) RefreshProxySubscription(ctx context.Context, id string) (Prox
 		if matched != nil {
 			nodeID = matched.ID
 			usedOldIDs[nodeID] = struct{}{}
-			if string(matched.ConfigJSON) == string(item.ConfigJSON) {
+			if string(matched.ConfigJSON) == string(item.ConfigJSON) &&
+				string(matched.XrayConfigJSON) == string(item.XrayConfigJSON) {
 				latency = matched.LatencyMs
 				lastErr = matched.LastError
 				testedAt = matched.TestedAt
@@ -641,7 +727,8 @@ func (s *Service) RefreshProxySubscription(ctx context.Context, id string) (Prox
 				LastError:      lastErr,
 				TestedAt:       testedAt,
 			},
-			ConfigJSON: append(json.RawMessage(nil), item.ConfigJSON...),
+			ConfigJSON:     append(json.RawMessage(nil), item.ConfigJSON...),
+			XrayConfigJSON: append(json.RawMessage(nil), item.XrayConfigJSON...),
 		})
 	}
 
@@ -662,11 +749,11 @@ func (s *Service) RefreshProxySubscription(ctx context.Context, id string) (Prox
 		s.proxyNodesMu.Unlock()
 		return ProxySubscriptionResult{}, err
 	}
-	snapshot := state.snapshot()
 	s.proxyNodesMu.Unlock()
 
 	s.runtime().evict(evictedIDs...)
 	s.bumpProxyGenAndDeactivateDeleted(removedIDs)
+	snapshot, _ := s.ListProxyNodes()
 
 	return ProxySubscriptionResult{
 		Subscription: updatedSub,
@@ -678,11 +765,12 @@ func (s *Service) RefreshProxySubscription(ctx context.Context, id string) (Prox
 
 // DeleteProxySubscription removes a subscription and all nodes belonging to it.
 func (s *Service) DeleteProxySubscription(id string) (ProxyNodeSnapshot, error) {
+	preferredCore := s.preferredProxyCore()
 	s.proxyNodesMu.Lock()
 	state, err := s.loadProxyNodesLocked()
 	if err != nil {
 		s.proxyNodesMu.Unlock()
-		return defaultStoredProxyNodes().snapshot(), err
+		return defaultStoredProxyNodes().snapshot(preferredCore), err
 	}
 	subs := make([]ProxySubscription, 0, len(state.Subscriptions))
 	for _, sub := range state.Subscriptions {
@@ -705,9 +793,9 @@ func (s *Service) DeleteProxySubscription(id string) (ProxyNodeSnapshot, error) 
 	state.Nodes = nodes
 	if err := s.saveProxyNodesLocked(state); err != nil {
 		s.proxyNodesMu.Unlock()
-		return defaultStoredProxyNodes().snapshot(), err
+		return defaultStoredProxyNodes().snapshot(preferredCore), err
 	}
-	snapshot := state.snapshot()
+	snapshot := state.snapshot(preferredCore)
 	s.proxyNodesMu.Unlock()
 
 	s.runtime().evict(evicted...)
@@ -717,11 +805,12 @@ func (s *Service) DeleteProxySubscription(id string) (ProxyNodeSnapshot, error) 
 
 // DeleteProxyNode removes a single proxy node by ID.
 func (s *Service) DeleteProxyNode(id string) (ProxyNodeSnapshot, error) {
+	preferredCore := s.preferredProxyCore()
 	s.proxyNodesMu.Lock()
 	state, err := s.loadProxyNodesLocked()
 	if err != nil {
 		s.proxyNodesMu.Unlock()
-		return defaultStoredProxyNodes().snapshot(), err
+		return defaultStoredProxyNodes().snapshot(preferredCore), err
 	}
 	nodes := make([]storedProxyNode, 0, len(state.Nodes))
 	var subID string
@@ -735,7 +824,7 @@ func (s *Service) DeleteProxyNode(id string) (ProxyNodeSnapshot, error) {
 		nodes = append(nodes, n)
 	}
 	if !found {
-		snapshot := state.snapshot()
+		snapshot := state.snapshot(preferredCore)
 		s.proxyNodesMu.Unlock()
 		return snapshot, nil
 	}
@@ -756,9 +845,9 @@ func (s *Service) DeleteProxyNode(id string) (ProxyNodeSnapshot, error) {
 	}
 	if err := s.saveProxyNodesLocked(state); err != nil {
 		s.proxyNodesMu.Unlock()
-		return defaultStoredProxyNodes().snapshot(), err
+		return defaultStoredProxyNodes().snapshot(preferredCore), err
 	}
-	snapshot := state.snapshot()
+	snapshot := state.snapshot(preferredCore)
 	s.proxyNodesMu.Unlock()
 
 	s.runtime().evict(id)
@@ -768,11 +857,12 @@ func (s *Service) DeleteProxyNode(id string) (ProxyNodeSnapshot, error) {
 
 // ClearManualProxyNodes deletes all manually imported (non-subscription) nodes.
 func (s *Service) ClearManualProxyNodes() (ProxyNodeSnapshot, error) {
+	preferredCore := s.preferredProxyCore()
 	s.proxyNodesMu.Lock()
 	state, err := s.loadProxyNodesLocked()
 	if err != nil {
 		s.proxyNodesMu.Unlock()
-		return defaultStoredProxyNodes().snapshot(), err
+		return defaultStoredProxyNodes().snapshot(preferredCore), err
 	}
 	nodes := make([]storedProxyNode, 0, len(state.Nodes))
 	removed := make(map[string]struct{})
@@ -788,9 +878,9 @@ func (s *Service) ClearManualProxyNodes() (ProxyNodeSnapshot, error) {
 	state.Nodes = nodes
 	if err := s.saveProxyNodesLocked(state); err != nil {
 		s.proxyNodesMu.Unlock()
-		return defaultStoredProxyNodes().snapshot(), err
+		return defaultStoredProxyNodes().snapshot(preferredCore), err
 	}
-	snapshot := state.snapshot()
+	snapshot := state.snapshot(preferredCore)
 	s.proxyNodesMu.Unlock()
 
 	s.runtime().evict(evicted...)
@@ -800,37 +890,38 @@ func (s *Service) ClearManualProxyNodes() (ProxyNodeSnapshot, error) {
 
 // TestProxyNode runs a live end-to-end URL latency test through one proxy node.
 func (s *Service) TestProxyNode(ctx context.Context, id string) (ProxyNodeTestResult, error) {
-	cfgJSON, err := s.lookupProxyNodeConfig(id)
+	node, err := s.lookupProxyNode(id)
 	if err != nil {
 		return ProxyNodeTestResult{}, err
 	}
-	res := s.runSingleNodeTest(ctx, id, cfgJSON)
+	coreName := resolveNodeCore(s.preferredProxyCore(), node)
+	res := s.runSingleNodeTest(ctx, coreName, node)
 	s.applyNodeTestResults([]ProxyNodeTestResult{res})
 	return res, nil
 }
 
 // TestProxyNodes tests the given node IDs (or all nodes when ids is empty) concurrently.
 func (s *Service) TestProxyNodes(ctx context.Context, ids []string) ([]ProxyNodeTestResult, error) {
-	type target struct {
-		id     string
-		config []byte
-	}
+	preferredCore := s.preferredProxyCore()
 	s.proxyNodesMu.Lock()
 	state, err := s.loadProxyNodesLocked()
 	if err != nil {
 		s.proxyNodesMu.Unlock()
 		return nil, err
 	}
-	var targets []target
+	var targets []storedProxyNode
 	if len(ids) == 0 {
-		targets = make([]target, 0, len(state.Nodes))
+		targets = make([]storedProxyNode, 0, len(state.Nodes))
 		for _, n := range state.Nodes {
-			targets = append(targets, target{id: n.ID, config: append([]byte(nil), n.ConfigJSON...)})
+			cp := n
+			cp.ConfigJSON = append(json.RawMessage(nil), n.ConfigJSON...)
+			cp.XrayConfigJSON = append(json.RawMessage(nil), n.XrayConfigJSON...)
+			targets = append(targets, cp)
 		}
 	} else {
-		byID := make(map[string][]byte, len(state.Nodes))
+		byID := make(map[string]storedProxyNode, len(state.Nodes))
 		for _, n := range state.Nodes {
-			byID[n.ID] = n.ConfigJSON
+			byID[n.ID] = n
 		}
 		seen := make(map[string]struct{}, len(ids))
 		for _, id := range ids {
@@ -838,8 +929,11 @@ func (s *Service) TestProxyNodes(ctx context.Context, ids []string) ([]ProxyNode
 				continue
 			}
 			seen[id] = struct{}{}
-			if raw, ok := byID[id]; ok {
-				targets = append(targets, target{id: id, config: append([]byte(nil), raw...)})
+			if n, ok := byID[id]; ok {
+				cp := n
+				cp.ConfigJSON = append(json.RawMessage(nil), n.ConfigJSON...)
+				cp.XrayConfigJSON = append(json.RawMessage(nil), n.XrayConfigJSON...)
+				targets = append(targets, cp)
 			}
 		}
 	}
@@ -858,7 +952,7 @@ func (s *Service) TestProxyNodes(ctx context.Context, ids []string) ([]ProxyNode
 		case sem <- struct{}{}:
 		case <-ctx.Done():
 			results[i] = ProxyNodeTestResult{
-				ID:        item.id,
+				ID:        item.ID,
 				LatencyMs: -1,
 				Error:     "测速已取消",
 				TestedAt:  time.Now().UTC().Format(time.RFC3339),
@@ -866,10 +960,10 @@ func (s *Service) TestProxyNodes(ctx context.Context, ids []string) ([]ProxyNode
 			continue
 		}
 		wg.Add(1)
-		go func(idx int, t target) {
+		go func(idx int, node storedProxyNode) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			results[idx] = s.runSingleNodeTest(ctx, t.id, t.config)
+			results[idx] = s.runSingleNodeTest(ctx, resolveNodeCore(preferredCore, node), node)
 		}(i, item)
 	}
 	wg.Wait()
@@ -878,11 +972,11 @@ func (s *Service) TestProxyNodes(ctx context.Context, ids []string) ([]ProxyNode
 	return results, nil
 }
 
-func (s *Service) runSingleNodeTest(ctx context.Context, id string, cfgJSON []byte) ProxyNodeTestResult {
+func (s *Service) runSingleNodeTest(ctx context.Context, coreName string, node storedProxyNode) ProxyNodeTestResult {
 	testCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	testedAt := time.Now().UTC().Format(time.RFC3339)
-	ms, err := s.runtime().urlTest(testCtx, id, cfgJSON, s.proxyTestURL())
+	ms, err := s.runtime().urlTest(testCtx, coreName, node.ID, node.ConfigJSON, node.XrayConfigJSON, s.proxyTestURL())
 	if err != nil {
 		msg := "连接失败或超时"
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(testCtx.Err(), context.DeadlineExceeded) {
@@ -891,14 +985,14 @@ func (s *Service) runSingleNodeTest(ctx context.Context, id string, cfgJSON []by
 			msg = "测速已取消"
 		}
 		return ProxyNodeTestResult{
-			ID:        id,
+			ID:        node.ID,
 			LatencyMs: -1,
 			Error:     msg,
 			TestedAt:  testedAt,
 		}
 	}
 	return ProxyNodeTestResult{
-		ID:        id,
+		ID:        node.ID,
 		LatencyMs: ms,
 		TestedAt:  testedAt,
 	}
@@ -941,11 +1035,12 @@ func (s *Service) DialProxyNode(ctx context.Context, nodeID, network, addr strin
 	default:
 		return nil, errors.New("代理节点仅支持 TCP 连接")
 	}
-	cfgJSON, err := s.lookupProxyNodeConfig(strings.TrimSpace(nodeID))
+	node, err := s.lookupProxyNode(strings.TrimSpace(nodeID))
 	if err != nil {
 		return nil, err
 	}
-	return s.runtime().dial(ctx, nodeID, cfgJSON, addr)
+	coreName := resolveNodeCore(s.preferredProxyCore(), node)
+	return s.runtime().dial(ctx, coreName, node.ID, node.ConfigJSON, node.XrayConfigJSON, addr)
 }
 
 // ShutdownProxyNodes closes all active embedded proxy node transports.

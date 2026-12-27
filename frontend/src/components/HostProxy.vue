@@ -9,6 +9,7 @@ import { hostJumpChain, validateJumpSelection, wouldCreateJumpCycle } from '../h
 import {
   filterProxyNodes,
   findProxyNode,
+  formatCoreLabel,
   formatGlobalProxyEndpoint,
   formatProtocolLabel,
   globalProxy,
@@ -283,6 +284,9 @@ defineExpose({ prepare })
                     <span class="node-title-line">
                       <span class="node-name truncate">{{ node.name }}</span>
                       <span class="proto-tag">{{ formatProtocolLabel(node.protocol) }}</span>
+                      <span v-if="node.activeCore" class="core-tag" :data-core="node.activeCore">
+                        {{ formatCoreLabel(node.activeCore) }}
+                      </span>
                     </span>
                     <span class="node-meta truncate">
                       {{ formatEndpoint(node) }}
@@ -570,6 +574,20 @@ defineExpose({ prepare })
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1.4;
+}
+.core-tag {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.core-tag[data-core='xray'] {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .node-meta {
   color: var(--muted);

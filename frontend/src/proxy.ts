@@ -13,6 +13,7 @@ import {
 import {
   defaultGlobalProxy,
   filterProxyNodes,
+  formatCoreLabel,
   formatGlobalProxyEndpoint,
   formatProtocolLabel,
   isLocalTargetHost,
@@ -22,6 +23,7 @@ import {
 export {
   defaultGlobalProxy,
   filterProxyNodes,
+  formatCoreLabel,
   formatGlobalProxyEndpoint,
   formatProtocolLabel,
   isLocalTargetHost,
@@ -80,8 +82,12 @@ export async function loadProxyNodes(): Promise<ProxyNodeSnapshot> {
 }
 
 export async function saveGlobalProxy(update: ProxyUpdate): Promise<ProxyConfig> {
+  const prevCore = globalProxy.value.core ?? ''
   const next = await Config.SaveProxy(update)
   globalProxy.value = next
+  if ((next.core ?? '') !== prevCore) {
+    await loadProxyNodes()
+  }
   return next
 }
 

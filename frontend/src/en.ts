@@ -1496,4 +1496,12 @@ export const english = {
   '未选择代理节点': 'No proxy node selected.',
   '无法通过代理节点连接目标主机，请检查节点状态和网络':
     'Cannot reach destination through the proxy node. Check node health and network.',
+  '内置内核': 'Embedded cores',
+  '代理内核': 'Proxy core',
+  '自动模式：VLESS / VMess / Trojan 优先走 Xray，其余协议走 mihomo':
+    'Auto: VLESS / VMess / Trojan prefer Xray; other protocols use mihomo',
+  '已切换代理内核：{0}': 'Proxy core switched to: {0}',
+  '不支持的代理内核': 'Unsupported proxy core.',
+  '无法初始化 Xray 代理节点': 'Failed to initialize Xray proxy node.',
+  '无法启动 Xray 代理节点': 'Failed to start Xray proxy node.',
 } as const
