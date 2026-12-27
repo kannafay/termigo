@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { language, languages, t } from '../i18n.ts'
-import { computed, onBeforeUnmount, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
 import { Check, Copy, FolderOpen, Languages, Monitor, Moon, Sun } from 'lucide-vue-next'
 import { Clipboard } from '@wailsio/runtime'
 import { Opener, type Profile } from '../desktop'
+import {
+  encryptCredentials,
+  isVaultLockedError,
+  loadCredentialEncryption,
+  setCredentialEncryption,
+} from '../credentials'
 import { message } from '../errors'
 import { toast } from '../toast'
 import { recoverDrafts } from '../composables/useDraftRecovery'
@@ -13,13 +19,18 @@ import AppSelect from './ui/AppSelect.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 import AppTooltip from './ui/AppTooltip.vue'
+import VaultDialog from './VaultDialog.vue'
 
 const props = defineProps<{ profile: Profile }>()
 const autoReconnect = defineModel<boolean>('autoReconnect', { required: true })
 const themeIcons = { dark: Moon, light: Sun, system: Monitor } as const
 const themeItems = computed(() => themeOptions.map((item) => ({ ...item, icon: themeIcons[item.value] })))
 const copied = shallowRef(false)
+const savingEncryption = shallowRef(false)
+const pendingEncryption = shallowRef<boolean>()
+const vaultOpen = shallowRef(false)
 let copyTimer: ReturnType<typeof setTimeout> | undefined
+let unmounted = false
 
 function splitLocalPath(fullPath: string): [string, string] | null {
   const trimmed = fullPath.replace(/[\\/]+$/, '')
@@ -34,9 +45,51 @@ function splitLocalPath(fullPath: string): [string, string] | null {
 
 const directoryTarget = computed(() => splitLocalPath(props.profile.directory))
 
+onMounted(() => {
+  void loadCredentialEncryption()
+})
+
 onBeforeUnmount(() => {
+  unmounted = true
   if (copyTimer !== undefined) clearTimeout(copyTimer)
 })
+
+async function toggleEncryption(enabled: boolean) {
+  if (savingEncryption.value) return
+  savingEncryption.value = true
+  try {
+    await setCredentialEncryption(enabled)
+    if (!unmounted) {
+      toast.success(
+        enabled
+          ? t('已开启加密存储，本地已保存密码已加密')
+          : t('已切换为明文存储，本地已保存密码已转为明文'),
+      )
+    }
+  } catch (e) {
+    if (unmounted) return
+    if (isVaultLockedError(e)) {
+      pendingEncryption.value = enabled
+      vaultOpen.value = true
+      return
+    }
+    toast.error(message(e))
+  } finally {
+    savingEncryption.value = false
+  }
+}
+
+function resumeEncryption() {
+  const next = pendingEncryption.value
+  pendingEncryption.value = undefined
+  vaultOpen.value = false
+  if (next !== undefined) void toggleEncryption(next)
+}
+
+function cancelVault() {
+  pendingEncryption.value = undefined
+  vaultOpen.value = false
+}
 
 function toggleRecovery(enabled: boolean) {
   try {
@@ -132,6 +185,20 @@ async function openDirectory() {
           </AppTooltip>
         </div>
         <div class="pref">
+          <span class="pref-label">{{ t('本地密码加密存储') }}</span>
+          <AppTooltip
+            :text="t('关闭时以明文保存本地主机与代理密码（默认），开启后使用 Windows 系统保护加密存储；切换会立即转换已保存凭据')"
+            side="left"
+          >
+            <AppSwitch
+              :model-value="encryptCredentials"
+              :disabled="savingEncryption"
+              :aria-label="t('本地密码加密存储')"
+              @update:model-value="toggleEncryption"
+            />
+          </AppTooltip>
+        </div>
+        <div class="pref">
           <span class="pref-label">{{ t('加密草稿恢复') }}</span>
           <AppTooltip :text="t('在本地保留加密副本，重新打开同一文件可恢复')" side="left">
             <AppSwitch
@@ -182,6 +249,7 @@ async function openDirectory() {
       </div>
     </section>
   </div>
+  <VaultDialog :open="vaultOpen" @unlocked="resumeEncryption" @close="cancelVault" />
 </template>
 
 <style scoped>

@@ -18,14 +18,30 @@ type CredentialEdit struct {
 	PrivateKey string `json:"privateKey,omitempty"`
 }
 
+func (h Host) validSecretMetadata() bool {
+	if !h.HasSecret {
+		return h.KeyFingerprint == ""
+	}
+	if h.Auth == AuthPassword {
+		return h.KeyFingerprint == "" && h.IdentityFile == ""
+	}
+	return h.Auth == AuthKey && h.IdentityFile == "" && h.KeyFingerprint != ""
+}
+
 func (r record) validSecret() bool {
+	if !r.Host.validSecretMetadata() {
+		return false
+	}
 	if !r.HasSecret {
-		return r.KeyFingerprint == ""
+		return len(r.Box) == 0 && r.Password == "" && r.PrivateKey == ""
+	}
+	if len(r.Box) != 0 {
+		return r.Password == "" && r.PrivateKey == ""
 	}
 	if r.Auth == AuthPassword {
-		return r.KeyFingerprint == "" && r.IdentityFile == ""
+		return r.Password != "" && r.PrivateKey == ""
 	}
-	return r.Auth == AuthKey && r.IdentityFile == "" && r.KeyFingerprint != ""
+	return r.Auth == AuthKey && r.PrivateKey != "" && r.Password == ""
 }
 
 // Bind ciphertext to the login target, but permit renames and reorganising while locked.
@@ -40,15 +56,35 @@ func (s *Service) updateCredential(old record, h Host, edit CredentialEdit) (rec
 	h.HasSecret = false
 	h.KeyFingerprint = ""
 	r := record{Host: h}
+	encrypted, err := s.encryptCredentialsLocked()
+	if err != nil {
+		return record{}, err
+	}
 	switch edit.Action {
 	case "":
 		if old.HasSecret {
 			r.HasSecret = true
 			r.KeyFingerprint = old.KeyFingerprint
-			if !bytes.Equal(binding(old.Host), binding(r.Host)) || r.IdentityFile != "" {
-				if old.Auth != r.Auth || r.IdentityFile != "" {
-					return record{}, errors.New("登录目标或认证方式已更改，请重新提供凭据或移除原凭据")
+			if old.Auth != r.Auth || r.IdentityFile != "" {
+				return record{}, errors.New("登录目标或认证方式已更改，请重新提供凭据或移除原凭据")
+			}
+			if old.isPlainSecret() {
+				if !encrypted {
+					r.Password = old.Password
+					r.PrivateKey = old.PrivateKey
+				} else {
+					if err := s.checkVault(); err != nil {
+						return record{}, err
+					}
+					box, err := aead(s.key)
+					if err != nil {
+						return record{}, err
+					}
+					plain := old.plainSecretBytes()
+					defer clear(plain)
+					r.Box = box.Seal(nil, nil, plain, binding(r.Host))
 				}
+			} else if !bytes.Equal(binding(old.Host), binding(r.Host)) {
 				if err := s.checkVault(); err != nil {
 					return record{}, err
 				}
@@ -61,7 +97,13 @@ func (s *Service) updateCredential(old record, h Host, edit CredentialEdit) (rec
 					return record{}, ErrInvalidCredential
 				}
 				defer clear(data)
-				r.Box = box.Seal(nil, nil, data, binding(r.Host))
+				if encrypted {
+					r.Box = box.Seal(nil, nil, data, binding(r.Host))
+				} else if r.Auth == AuthPassword {
+					r.Password = string(data)
+				} else {
+					r.PrivateKey = string(data)
+				}
 			} else {
 				r.Box = old.Box
 			}
@@ -69,20 +111,28 @@ func (s *Service) updateCredential(old record, h Host, edit CredentialEdit) (rec
 	case "forget":
 		// The original private key file is never modified.
 	case "store":
-		if err := s.checkVault(); err != nil {
-			return record{}, err
+		if encrypted {
+			if err := s.checkVault(); err != nil {
+				return record{}, err
+			}
 		}
 		data, err := r.secretInput(edit)
 		if err != nil {
 			return record{}, err
 		}
 		defer clear(data)
-		box, err := aead(s.key)
-		if err != nil {
-			return record{}, err
-		}
 		r.HasSecret = true
-		r.Box = box.Seal(nil, nil, data, binding(r.Host))
+		if encrypted {
+			box, err := aead(s.key)
+			if err != nil {
+				return record{}, err
+			}
+			r.Box = box.Seal(nil, nil, data, binding(r.Host))
+		} else if r.Auth == AuthPassword {
+			r.Password = string(data)
+		} else {
+			r.PrivateKey = string(data)
+		}
 	default:
 		return record{}, errors.New("无效的凭据操作")
 	}
@@ -253,9 +303,6 @@ var ErrInvalidCredential = errors.New("凭据无法验证，请检查主机信�
 func (s *Service) credential(h Host) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.checkVault(); err != nil {
-		return nil, err
-	}
 	items, err := s.load()
 	if err != nil {
 		return nil, err
@@ -263,6 +310,12 @@ func (s *Service) credential(h Host) ([]byte, error) {
 	i := index(items, h.ID)
 	if i < 0 || !items[i].HasSecret || !bytes.Equal(binding(h), binding(items[i].Host)) {
 		return nil, errors.New("主机凭据已更改，请重新打开会话")
+	}
+	if items[i].isPlainSecret() {
+		return items[i].plainSecretBytes(), nil
+	}
+	if err := s.checkVault(); err != nil {
+		return nil, err
 	}
 	box, err := aead(s.key)
 	if err != nil {

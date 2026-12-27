@@ -88,9 +88,14 @@ func normalizeStoredCustomProxies(item storedProxy) storedProxy {
 		if len(user) > 255 || strings.IndexFunc(user, unicode.IsControl) >= 0 || (kind == ProxyHTTP && strings.Contains(user, ":")) {
 			user = ""
 		}
+		var plainPass string
 		var sealed []byte
-		if user != "" && len(cp.SealedPassword) > 0 {
-			sealed = append([]byte(nil), cp.SealedPassword...)
+		if user != "" {
+			if len(cp.SealedPassword) > 0 {
+				sealed = append([]byte(nil), cp.SealedPassword...)
+			} else if cp.Password != "" {
+				plainPass = cp.Password
+			}
 		}
 		cleaned = append(cleaned, storedCustomProxy{
 			ID:             id,
@@ -99,6 +104,7 @@ func normalizeStoredCustomProxies(item storedProxy) storedProxy {
 			Address:        addr,
 			Port:           cp.Port,
 			User:           user,
+			Password:       plainPass,
 			SealedPassword: sealed,
 		})
 	}
@@ -119,6 +125,7 @@ func normalizeStoredCustomProxies(item storedProxy) storedProxy {
 				Address:        addr,
 				Port:           item.Port,
 				User:           item.User,
+				Password:       item.Password,
 				SealedPassword: append([]byte(nil), item.SealedPassword...),
 			},
 		}
@@ -141,6 +148,7 @@ func syncCustomProxyFromActive(item storedProxy) storedProxy {
 	if idx := findStoredCustomProxyIndex(item.CustomProxies, item.CustomID); idx >= 0 {
 		cp := item.CustomProxies[idx]
 		if cp.Type == item.Type && cp.Address == item.Address && cp.Port == item.Port && cp.User == item.User {
+			item.CustomProxies[idx].Password = item.Password
 			item.CustomProxies[idx].SealedPassword = append([]byte(nil), item.SealedPassword...)
 			return item
 		}
@@ -148,6 +156,7 @@ func syncCustomProxyFromActive(item storedProxy) storedProxy {
 	for i := range item.CustomProxies {
 		cp := item.CustomProxies[i]
 		if cp.Type == item.Type && cp.Address == item.Address && cp.Port == item.Port && cp.User == item.User {
+			item.CustomProxies[i].Password = item.Password
 			item.CustomProxies[i].SealedPassword = append([]byte(nil), item.SealedPassword...)
 			item.CustomID = cp.ID
 			return item
@@ -162,6 +171,7 @@ func syncCustomProxyFromActive(item storedProxy) storedProxy {
 			Address:        item.Address,
 			Port:           item.Port,
 			User:           item.User,
+			Password:       item.Password,
 			SealedPassword: append([]byte(nil), item.SealedPassword...),
 		})
 		item.CustomID = id
@@ -169,7 +179,7 @@ func syncCustomProxyFromActive(item storedProxy) storedProxy {
 	return item
 }
 
-func validateCustomProxyUpdate(update CustomProxyUpdate, existing *storedCustomProxy) (storedCustomProxy, error) {
+func validateCustomProxyUpdate(update CustomProxyUpdate, existing *storedCustomProxy, encrypt bool) (storedCustomProxy, error) {
 	kind := strings.ToLower(strings.TrimSpace(update.Type))
 	if kind != ProxyHTTP && kind != ProxySOCKS5 {
 		return storedCustomProxy{}, errors.New("仅支持 HTTP 或 SOCKS5 协议")
@@ -190,13 +200,16 @@ func validateCustomProxyUpdate(update CustomProxyUpdate, existing *storedCustomP
 		return storedCustomProxy{}, errors.New("代理用户名无效")
 	}
 
+	var plainPass string
 	var sealed []byte
 	switch update.PasswordAction {
 	case "":
 		if existing != nil {
+			plainPass = existing.Password
 			sealed = append([]byte(nil), existing.SealedPassword...)
 		}
 	case "clear":
+		plainPass = ""
 		sealed = nil
 	case "store":
 		if len(update.Password) > 4096 {
@@ -206,9 +219,7 @@ func validateCustomProxyUpdate(update CustomProxyUpdate, existing *storedCustomP
 			return storedCustomProxy{}, errors.New("SOCKS5 代理密码最多 255 字节")
 		}
 		if update.Password != "" {
-			plain := []byte(update.Password)
-			defer clear(plain)
-			sealed, err = protectProxySecret(plain)
+			plainPass, sealed, err = storeProxySecret(update.Password, encrypt)
 			if err != nil {
 				return storedCustomProxy{}, err
 			}
@@ -217,6 +228,7 @@ func validateCustomProxyUpdate(update CustomProxyUpdate, existing *storedCustomP
 		return storedCustomProxy{}, errors.New("无效的代理密码操作")
 	}
 	if user == "" {
+		plainPass = ""
 		sealed = nil
 	}
 
@@ -234,6 +246,7 @@ func validateCustomProxyUpdate(update CustomProxyUpdate, existing *storedCustomP
 		Address:        addr,
 		Port:           update.Port,
 		User:           user,
+		Password:       plainPass,
 		SealedPassword: sealed,
 	}, nil
 }
@@ -263,7 +276,7 @@ func (s *Service) SaveCustomProxy(update CustomProxyUpdate) (ProxyConfig, error)
 		return existing.public(), errors.New("最多可保存 64 个自定义代理")
 	}
 
-	entry, err := validateCustomProxyUpdate(update, existingProfile)
+	entry, err := validateCustomProxyUpdate(update, existingProfile, s.proxyEncrypt)
 	if err != nil {
 		return existing.public(), err
 	}
@@ -283,6 +296,7 @@ func (s *Service) SaveCustomProxy(update CustomProxyUpdate) (ProxyConfig, error)
 		next.Address = entry.Address
 		next.Port = entry.Port
 		next.User = entry.User
+		next.Password = entry.Password
 		next.SealedPassword = append([]byte(nil), entry.SealedPassword...)
 		next.CustomID = entry.ID
 	}
@@ -314,6 +328,7 @@ func (s *Service) SelectCustomProxy(id string) (ProxyConfig, error) {
 	next.Address = chosen.Address
 	next.Port = chosen.Port
 	next.User = chosen.User
+	next.Password = chosen.Password
 	next.SealedPassword = append([]byte(nil), chosen.SealedPassword...)
 	next.CustomID = chosen.ID
 
@@ -347,6 +362,7 @@ func (s *Service) DeleteCustomProxy(id string) (ProxyConfig, error) {
 		next.Address = ""
 		next.Port = 0
 		next.User = ""
+		next.Password = ""
 		next.SealedPassword = nil
 		if existing.Type == ProxyHTTP || existing.Type == ProxySOCKS5 {
 			next.Type = ProxyOff
@@ -359,6 +375,23 @@ func (s *Service) DeleteCustomProxy(id string) (ProxyConfig, error) {
 	return next.public(), nil
 }
 
+// RevealCustomProxyPassword returns the saved password of a custom HTTP/SOCKS5 proxy on explicit user request.
+func (s *Service) RevealCustomProxyPassword(id string) (string, error) {
+	id = strings.TrimSpace(id)
+	s.proxyMu.Lock()
+	defer s.proxyMu.Unlock()
+	existing, err := s.loadProxyLocked()
+	if err != nil {
+		return "", err
+	}
+	idx := findStoredCustomProxyIndex(existing.CustomProxies, id)
+	if idx < 0 {
+		return "", errors.New("所选自定义代理不存在或已被删除")
+	}
+	cp := existing.CustomProxies[idx]
+	return readProxySecret(cp.Password, cp.SealedPassword)
+}
+
 // TestCustomProxy checks live connectivity against either a saved custom proxy (by ID)
 // or an unsaved draft from the Add/Edit custom proxy dialog.
 func (s *Service) TestCustomProxy(ctx context.Context, update CustomProxyUpdate) (int, error) {
@@ -366,6 +399,7 @@ func (s *Service) TestCustomProxy(ctx context.Context, update CustomProxyUpdate)
 	addr := cleanProxyAddress(update.Address)
 	port := update.Port
 	user := strings.TrimSpace(update.User)
+	var savedPlain string
 	var sealed []byte
 
 	if id := strings.TrimSpace(update.ID); id != "" {
@@ -386,6 +420,7 @@ func (s *Service) TestCustomProxy(ctx context.Context, update CustomProxyUpdate)
 			if user == "" && update.Address == "" && update.Port == 0 {
 				user = saved.User
 			}
+			savedPlain = saved.Password
 			sealed = append([]byte(nil), saved.SealedPassword...)
 		}
 		s.proxyMu.Unlock()
@@ -412,13 +447,10 @@ func (s *Service) TestCustomProxy(ctx context.Context, update CustomProxyUpdate)
 		case "clear":
 			password = ""
 		default:
-			if len(sealed) > 0 {
-				plain, err := unprotectProxySecret(sealed)
-				if err != nil {
-					return 0, err
-				}
-				password = string(plain)
-				clear(plain)
+			var err error
+			password, err = readProxySecret(savedPlain, sealed)
+			if err != nil {
+				return 0, err
 			}
 		}
 		if kind == ProxySOCKS5 && len(password) > 255 {

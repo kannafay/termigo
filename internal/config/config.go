@@ -39,6 +39,7 @@ type Service struct {
 	proxyMu             sync.Mutex
 	proxy               storedProxy
 	proxyLoaded         bool
+	proxyEncrypt        bool
 	proxyGen            uint64
 	proxyNodesMu        sync.Mutex
 	proxyNodes          storedProxyNodes
@@ -55,7 +56,7 @@ type Service struct {
 }
 
 func New(profile Profile, chooseBackup func() (string, error)) *Service {
-	return &Service{profile: profile, chooseBackup: chooseBackup}
+	return &Service{profile: profile, chooseBackup: chooseBackup, proxyEncrypt: true}
 }
 
 func (s *Service) Current() Profile { return s.profile }

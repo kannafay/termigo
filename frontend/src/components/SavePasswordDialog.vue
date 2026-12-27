@@ -3,6 +3,7 @@ import { t } from '../i18n.ts'
 import { computed, shallowRef, watch } from 'vue'
 import { LockKeyhole } from 'lucide-vue-next'
 import { Hosts, type Host } from '../desktop'
+import { encryptCredentials, loadCredentialEncryption } from '../credentials'
 import { useErrorMessage } from '../errors'
 import { formatTarget } from '../composables/useHosts'
 import AppDialog from './ui/AppDialog.vue'
@@ -41,11 +42,15 @@ async function persist() {
   saving.value = true
   error.value = ''
   try {
-    const state = await Hosts.VaultState()
+    const encrypted = await loadCredentialEncryption()
     if (!props.open || props.host.id !== hostId) return
-    if (state !== 'open') {
-      vault.value = { create: state === 'new' }
-      return
+    if (encrypted) {
+      const state = await Hosts.VaultState()
+      if (!props.open || props.host.id !== hostId) return
+      if (state !== 'open') {
+        vault.value = { create: state === 'new' }
+        return
+      }
     }
     const list = (await Hosts.List()) ?? []
     if (!props.open || props.host.id !== hostId) return
@@ -93,7 +98,11 @@ function onVaultUnlocked() {
     @close="emit('dismiss')"
   >
     <p class="prompt-copy">
-      {{ t('已成功登录 {0}，是否将本次输入的密码加密保存到凭据库，以便下次自动登录？', target) }}
+      {{
+        encryptCredentials
+          ? t('已成功登录 {0}，是否将本次输入的密码加密保存到本地，以便下次自动登录？', target)
+          : t('已成功登录 {0}，是否保存本次输入的密码，以便下次自动登录？', target)
+      }}
     </p>
     <template #actions>
       <button type="button" class="text-action never-btn" :disabled="saving" @click="emit('never')">

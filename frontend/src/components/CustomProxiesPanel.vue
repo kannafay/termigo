@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useTemplateRef } from 'vue'
-import { Check, Globe, LoaderCircle, Pencil, PlugZap, Plus, Trash2 } from 'lucide-vue-next'
-import { message, type CustomProxy, type CustomProxyUpdate } from '../desktop'
+import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { Check, Copy, Eye, EyeOff, Globe, LoaderCircle, Pencil, PlugZap, Plus, Trash2 } from 'lucide-vue-next'
+import { Clipboard } from '@wailsio/runtime'
+import { Config, message, type CustomProxy, type CustomProxyUpdate } from '../desktop'
+import { encryptCredentials } from '../credentials'
 import { t } from '../i18n'
 import {
   customProxyLatencies,
@@ -44,6 +46,12 @@ const user = shallowRef('')
 const hasPassword = shallowRef(false)
 const password = shallowRef('')
 const clearPassword = shallowRef(false)
+const revealedSaved = shallowRef(false)
+const revealedSavedPassword = shallowRef('')
+const revealingSaved = shallowRef(false)
+const copiedSaved = shallowRef(false)
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+let unmounted = false
 const userInvalid = shallowRef(false)
 const dialogSaving = shallowRef(false)
 const dialogTesting = shallowRef(false)
@@ -78,6 +86,25 @@ function latencyTooltip(id: string): string {
   return latencies.value[id]?.error || t('点击测速')
 }
 
+function clearRevealedSaved() {
+  revealedSaved.value = false
+  revealedSavedPassword.value = ''
+  copiedSaved.value = false
+  if (copyTimer !== undefined) {
+    clearTimeout(copyTimer)
+    copyTimer = undefined
+  }
+}
+
+onBeforeUnmount(() => {
+  unmounted = true
+  clearRevealedSaved()
+})
+
+watch(user, (next) => {
+  if (!next.trim()) clearRevealedSaved()
+})
+
 function openCreate() {
   editingId.value = ''
   name.value = ''
@@ -88,6 +115,7 @@ function openCreate() {
   hasPassword.value = false
   password.value = ''
   clearPassword.value = false
+  clearRevealedSaved()
   userInvalid.value = false
   dialogError.value = ''
   endpoint.value?.reset()
@@ -104,6 +132,7 @@ function openEdit(item: CustomProxy) {
   hasPassword.value = !!item.hasPassword
   password.value = ''
   clearPassword.value = false
+  clearRevealedSaved()
   userInvalid.value = false
   dialogError.value = ''
   endpoint.value?.reset()
@@ -114,6 +143,53 @@ function closeDialog() {
   if (dialogBusy.value) return
   dialogOpen.value = false
   dialogError.value = ''
+  clearRevealedSaved()
+}
+
+async function toggleRevealSaved() {
+  if (!editingId.value || revealingSaved.value) return
+  if (revealedSaved.value) {
+    clearRevealedSaved()
+    return
+  }
+  const targetId = editingId.value
+  revealingSaved.value = true
+  dialogError.value = ''
+  try {
+    const secret = await Config.RevealCustomProxyPassword(targetId)
+    if (unmounted || !dialogOpen.value || editingId.value !== targetId || clearPassword.value || password.value) return
+    revealedSavedPassword.value = secret
+    revealedSaved.value = true
+  } catch (e) {
+    if (!unmounted && dialogOpen.value && editingId.value === targetId) dialogError.value = message(e)
+  } finally {
+    revealingSaved.value = false
+  }
+}
+
+async function copySavedPassword() {
+  if (!revealedSaved.value) return
+  if (copyTimer !== undefined) {
+    clearTimeout(copyTimer)
+    copyTimer = undefined
+  }
+  try {
+    await Clipboard.SetText(revealedSavedPassword.value)
+    if (unmounted || !dialogOpen.value) return
+    copiedSaved.value = true
+    toast.success(t('已复制密码'))
+    copyTimer = setTimeout(() => {
+      copiedSaved.value = false
+      copyTimer = undefined
+    }, 1800)
+  } catch (e) {
+    if (!unmounted) toast.error(message(e))
+  }
+}
+
+function clearSavedPassword() {
+  clearPassword.value = true
+  clearRevealedSaved()
 }
 
 function selectProtocol(next: string) {
@@ -248,7 +324,13 @@ defineExpose({ openCreate })
 
     <div class="pref-card">
       <div v-if="!customProxies.length" class="empty-row">
-        <p class="empty-copy">{{ t('支持添加多个 HTTP / SOCKS5 代理，一键切换并安全保存认证密码') }}</p>
+        <p class="empty-copy">
+          {{
+            encryptCredentials
+              ? t('支持添加多个 HTTP / SOCKS5 代理，一键切换并安全保存认证密码')
+              : t('支持添加多个 HTTP / SOCKS5 代理，一键切换并保存认证密码')
+          }}
+        </p>
         <button type="button" class="button compact-btn" :disabled="busy" @click="openCreate">
           <Plus :size="14" aria-hidden="true" />
           {{ t('添加代理') }}
@@ -371,14 +453,22 @@ defineExpose({ openCreate })
           <div class="field">
             <div class="pass-head">
               <span class="pass-label">{{ t('代理密码') }}</span>
-              <button
-                v-if="hasPassword && !clearPassword && !password && user.trim()"
-                type="button"
-                class="clear-pass"
-                @click="clearPassword = true"
-              >
-                {{ t('清除已保存') }}
-              </button>
+              <div v-if="hasPassword && !clearPassword && !password && user.trim()" class="pass-actions">
+                <button
+                  v-if="editingId"
+                  type="button"
+                  class="pass-action"
+                  :disabled="revealingSaved"
+                  @click="toggleRevealSaved"
+                >
+                  <EyeOff v-if="revealedSaved" :size="12" aria-hidden="true" />
+                  <Eye v-else :size="12" aria-hidden="true" />
+                  {{ revealedSaved ? t('隐藏') : t('查看') }}
+                </button>
+                <button type="button" class="clear-pass" @click="clearSavedPassword">
+                  {{ t('清除') }}
+                </button>
+              </div>
             </div>
             <PasswordInput
               v-model="password"
@@ -391,9 +481,24 @@ defineExpose({ openCreate })
                     ? t('已保存，留空保持不变')
                     : t('无需认证时留空')
               "
-              @update:model-value="clearPassword = false; dialogError = ''"
+              @update:model-value="clearPassword = false; clearRevealedSaved(); dialogError = ''"
             />
           </div>
+        </div>
+        <div v-if="revealedSaved && !clearPassword && !password" class="saved-secret-box">
+          <code class="saved-secret-code">{{ revealedSavedPassword }}</code>
+          <AppTooltip :text="copiedSaved ? t('已复制') : t('复制密码')">
+            <button
+              type="button"
+              class="icon-btn"
+              :class="{ copied: copiedSaved }"
+              :aria-label="copiedSaved ? t('已复制') : t('复制密码')"
+              @click="copySavedPassword"
+            >
+              <Check v-if="copiedSaved" :size="14" aria-hidden="true" />
+              <Copy v-else :size="14" aria-hidden="true" />
+            </button>
+          </AppTooltip>
         </div>
         <div class="dialog-footer">
           <button type="button" class="button" :disabled="dialogBusy" @click="testDialog">
@@ -665,16 +770,49 @@ defineExpose({ openCreate })
   font-size: 13px;
   line-height: 20px;
 }
+.pass-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.pass-action,
 .clear-pass {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12px;
   color: var(--muted);
   border-radius: 5px;
   padding: 0 5px;
   height: 20px;
 }
+.pass-action:enabled:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
 .clear-pass:hover {
   color: var(--error);
   background: var(--danger-soft);
+}
+.saved-secret-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 8px;
+  background: var(--group-surface);
+}
+.saved-secret-code {
+  flex: 1;
+  min-width: 0;
+  font: 12.5px/1.5 var(--mono);
+  color: var(--ink);
+  user-select: text;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.icon-btn.copied {
+  color: var(--accent);
 }
 .dialog-footer {
   display: flex;

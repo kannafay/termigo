@@ -3,8 +3,11 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"net"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -115,5 +118,73 @@ func TestCustomProxyProfilesCRUDSelectAndDPAPI(t *testing.T) {
 	cfgDeleted, err := reloaded.DeleteCustomProxy(id1)
 	if err != nil || len(cfgDeleted.CustomProxies) != 1 || cfgDeleted.Type != ProxyOff || cfgDeleted.CustomID != "" {
 		t.Fatalf("DeleteCustomProxy(active): %+v %v", cfgDeleted, err)
+	}
+}
+
+func TestCustomProxyPlaintextDefaultRevealAndConversion(t *testing.T) {
+	dir := t.TempDir()
+	svc := New(Profile{Directory: dir}, nil)
+	svc.SetProxyPasswordEncryption(false)
+
+	cfg, err := svc.SaveCustomProxy(CustomProxyUpdate{
+		Name:           "Plain Proxy",
+		Type:           ProxySOCKS5,
+		Address:        "127.0.0.1",
+		Port:           10808,
+		User:           "bob",
+		PasswordAction: "store",
+		Password:       "plain-proxy-pass",
+		Activate:       true,
+	})
+	if err != nil || len(cfg.CustomProxies) != 1 || !cfg.CustomProxies[0].HasPassword {
+		t.Fatalf("SaveCustomProxy(plain): %+v %v", cfg, err)
+	}
+	id := cfg.CustomProxies[0].ID
+
+	raw, err := os.ReadFile(filepath.Join(dir, "proxy.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte("plain-proxy-pass")) || bytes.Contains(raw, []byte("sealedPassword")) {
+		t.Fatalf("expected plaintext proxy.json: %s", raw)
+	}
+	if got, err := svc.RevealCustomProxyPassword(id); err != nil || got != "plain-proxy-pass" {
+		t.Fatalf("RevealCustomProxyPassword(plain): %q %v", got, err)
+	}
+	if resolved, ok, err := svc.ResolveSSHProxy("104.233.234.81"); err != nil || !ok || resolved.Password != "plain-proxy-pass" {
+		t.Fatalf("ResolveSSHProxy(plain): %+v ok=%v err=%v", resolved, ok, err)
+	}
+
+	// Convert to DPAPI encryption.
+	if err := svc.ConvertProxyPasswordEncryption(true); err != nil {
+		t.Fatalf("ConvertProxyPasswordEncryption(true): %v", err)
+	}
+	raw, err = os.ReadFile(filepath.Join(dir, "proxy.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte("plain-proxy-pass")) || !bytes.Contains(raw, []byte("sealedPassword")) {
+		t.Fatalf("expected encrypted proxy.json: %s", raw)
+	}
+	if got, err := svc.RevealCustomProxyPassword(id); err != nil || got != "plain-proxy-pass" {
+		t.Fatalf("RevealCustomProxyPassword(encrypted): %q %v", got, err)
+	}
+	if resolved, ok, err := svc.ResolveSSHProxy("104.233.234.81"); err != nil || !ok || resolved.Password != "plain-proxy-pass" {
+		t.Fatalf("ResolveSSHProxy(encrypted): %+v ok=%v err=%v", resolved, ok, err)
+	}
+
+	// Convert back to plaintext.
+	if err := svc.ConvertProxyPasswordEncryption(false); err != nil {
+		t.Fatalf("ConvertProxyPasswordEncryption(false): %v", err)
+	}
+	raw, err = os.ReadFile(filepath.Join(dir, "proxy.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte("plain-proxy-pass")) || bytes.Contains(raw, []byte("sealedPassword")) {
+		t.Fatalf("expected decrypted plaintext proxy.json: %s", raw)
+	}
+	if got, err := svc.RevealCustomProxyPassword(id); err != nil || got != "plain-proxy-pass" {
+		t.Fatalf("RevealCustomProxyPassword(decrypted): %q %v", got, err)
 	}
 }

@@ -115,16 +115,17 @@ func sameConnection(a, b host.Host) bool {
 		slices.Equal(a.JumpChain(), b.JumpChain()) && slices.Equal(a.Forwards, b.Forwards)
 }
 
-func needsVault(target *host.Host, jumps []host.Host) bool {
-	if target != nil && target.HasSecret {
-		return true
+func secretHostIDs(target *host.Host, jumps []host.Host) []string {
+	var ids []string
+	if target != nil && target.HasSecret && target.ID != "" {
+		ids = append(ids, target.ID)
 	}
 	for _, hop := range jumps {
-		if hop.HasSecret {
-			return true
+		if hop.HasSecret && hop.ID != "" {
+			ids = append(ids, hop.ID)
 		}
 	}
-	return false
+	return ids
 }
 
 // A login challenge or an offline result has no live connection to publish.
@@ -145,13 +146,19 @@ func (s *sshConnector) login(ctx context.Context, target *host.Host, login Login
 	if err != nil {
 		return nil, OpenResult{}, err
 	}
-	if needsVault(h, jumps) {
-		state, err := s.book.VaultState()
+	if ids := secretHostIDs(h, jumps); len(ids) > 0 {
+		needs, err := s.book.NeedsVault(ids...)
 		if err != nil {
 			return nil, OpenResult{}, err
 		}
-		if state != "open" {
-			return nil, OpenResult{Step: "unlock", Jump: jumpAt(jumps, 0), Jumps: jumps}, nil
+		if needs {
+			state, err := s.book.VaultState()
+			if err != nil {
+				return nil, OpenResult{}, err
+			}
+			if state != "open" {
+				return nil, OpenResult{Step: "unlock", Jump: jumpAt(jumps, 0), Jumps: jumps}, nil
+			}
 		}
 	}
 	first := h

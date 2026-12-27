@@ -103,6 +103,7 @@ type storedCustomProxy struct {
 	Address        string `json:"address"`
 	Port           int    `json:"port"`
 	User           string `json:"user,omitempty"`
+	Password       string `json:"password,omitempty"`
 	SealedPassword []byte `json:"sealedPassword,omitempty"`
 }
 
@@ -114,7 +115,7 @@ func (c storedCustomProxy) public() CustomProxy {
 		Address:     c.Address,
 		Port:        c.Port,
 		User:        c.User,
-		HasPassword: len(c.SealedPassword) > 0,
+		HasPassword: c.Password != "" || len(c.SealedPassword) > 0,
 	}
 }
 
@@ -124,6 +125,7 @@ type storedProxy struct {
 	Address        string              `json:"address,omitempty"`
 	Port           int                 `json:"port,omitempty"`
 	User           string              `json:"user,omitempty"`
+	Password       string              `json:"password,omitempty"`
 	SealedPassword []byte              `json:"sealedPassword,omitempty"`
 	CustomID       string              `json:"customId,omitempty"`
 	CustomProxies  []storedCustomProxy `json:"customProxies,omitempty"`
@@ -155,7 +157,7 @@ func (p storedProxy) public() ProxyConfig {
 		Address:       p.Address,
 		Port:          p.Port,
 		User:          p.User,
-		HasPassword:   len(p.SealedPassword) > 0,
+		HasPassword:   p.Password != "" || len(p.SealedPassword) > 0,
 		CustomID:      p.CustomID,
 		CustomProxies: customs,
 		NodeID:        p.NodeID,
@@ -166,6 +168,111 @@ func (p storedProxy) public() ProxyConfig {
 		ApplySSH:      p.ApplySSH,
 		BypassLocal:   p.BypassLocal,
 	}
+}
+
+func storeProxySecret(plain string, encrypt bool) (string, []byte, error) {
+	if plain == "" {
+		return "", nil, nil
+	}
+	if !encrypt {
+		return plain, nil, nil
+	}
+	buf := []byte(plain)
+	defer clear(buf)
+	sealed, err := protectProxySecret(buf)
+	if err != nil {
+		return "", nil, err
+	}
+	return "", sealed, nil
+}
+
+func readProxySecret(plain string, sealed []byte) (string, error) {
+	if plain != "" {
+		return plain, nil
+	}
+	if len(sealed) == 0 {
+		return "", nil
+	}
+	raw, err := unprotectProxySecret(sealed)
+	if err != nil {
+		return "", err
+	}
+	defer clear(raw)
+	return string(raw), nil
+}
+
+// SetProxyPasswordEncryption configures whether newly saved proxy passwords
+// are encrypted with Windows DPAPI (true) or stored in plaintext (false).
+//
+//wails:ignore
+func (s *Service) SetProxyPasswordEncryption(encrypted bool) {
+	s.proxyMu.Lock()
+	s.proxyEncrypt = encrypted
+	s.proxyMu.Unlock()
+}
+
+// ConvertProxyPasswordEncryption updates the proxy password storage mode and
+// immediately converts any existing passwords in proxy.json.
+//
+//wails:ignore
+func (s *Service) ConvertProxyPasswordEncryption(encrypted bool) error {
+	s.proxyMu.Lock()
+	defer s.proxyMu.Unlock()
+	s.proxyEncrypt = encrypted
+	if _, err := os.Stat(s.proxyPath()); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	existing, err := s.loadProxyLocked()
+	if err != nil {
+		return err
+	}
+	next := existing
+	next.CustomProxies = cloneStoredCustomProxies(existing.CustomProxies)
+	changed := false
+
+	convertField := func(plain string, sealed []byte) (string, []byte, bool, error) {
+		if plain == "" && len(sealed) == 0 {
+			return "", nil, false, nil
+		}
+		if encrypted && len(sealed) > 0 && plain == "" {
+			return "", sealed, false, nil
+		}
+		if !encrypted && plain != "" && len(sealed) == 0 {
+			return plain, nil, false, nil
+		}
+		raw, err := readProxySecret(plain, sealed)
+		if err != nil {
+			return "", nil, false, err
+		}
+		newPlain, newSealed, err := storeProxySecret(raw, encrypted)
+		if err != nil {
+			return "", nil, false, err
+		}
+		return newPlain, newSealed, true, nil
+	}
+
+	var didChange bool
+	next.Password, next.SealedPassword, didChange, err = convertField(next.Password, next.SealedPassword)
+	if err != nil {
+		return err
+	}
+	if didChange {
+		changed = true
+	}
+	for i := range next.CustomProxies {
+		cp := &next.CustomProxies[i]
+		cp.Password, cp.SealedPassword, didChange, err = convertField(cp.Password, cp.SealedPassword)
+		if err != nil {
+			return err
+		}
+		if didChange {
+			changed = true
+		}
+	}
+	if changed {
+		return s.persistProxyLocked(next)
+	}
+	return nil
 }
 
 var proxyHostLabel = regexp.MustCompile(`^[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?$`)
@@ -281,7 +388,7 @@ func (s *Service) GetProxy() (ProxyConfig, error) {
 	return item.public(), nil
 }
 
-func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy, error) {
+func validateProxyUpdate(update ProxyUpdate, existing storedProxy, encrypt bool) (storedProxy, error) {
 	kind := strings.ToLower(strings.TrimSpace(update.Type))
 	if kind != ProxyOff && kind != ProxySystem && kind != ProxyHTTP && kind != ProxySOCKS5 && kind != ProxyTypeNode {
 		return storedProxy{}, errors.New("不支持的代理类型")
@@ -349,11 +456,14 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 		}
 	}
 
+	var plainPass string
 	var sealed []byte
 	switch update.PasswordAction {
 	case "":
+		plainPass = existing.Password
 		sealed = append([]byte(nil), existing.SealedPassword...)
 	case "clear":
+		plainPass = ""
 		sealed = nil
 	case "store":
 		if len(update.Password) > 4096 {
@@ -363,10 +473,8 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 			return storedProxy{}, errors.New("SOCKS5 代理密码最多 255 字节")
 		}
 		if update.Password != "" {
-			plain := []byte(update.Password)
-			defer clear(plain)
 			var err error
-			sealed, err = protectProxySecret(plain)
+			plainPass, sealed, err = storeProxySecret(update.Password, encrypt)
 			if err != nil {
 				return storedProxy{}, err
 			}
@@ -376,6 +484,7 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 	}
 
 	if user == "" {
+		plainPass = ""
 		sealed = nil
 	}
 
@@ -418,6 +527,7 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy) (storedProxy,
 		Address:        addr,
 		Port:           port,
 		User:           user,
+		Password:       plainPass,
 		SealedPassword: sealed,
 		CustomID:       customID,
 		CustomProxies:  customs,
@@ -454,7 +564,7 @@ func (s *Service) SaveProxy(update ProxyUpdate) (ProxyConfig, error) {
 	if err != nil {
 		return existing.public(), err
 	}
-	next, err := validateProxyUpdate(update, existing)
+	next, err := validateProxyUpdate(update, existing, s.proxyEncrypt)
 	if err != nil {
 		return existing.public(), err
 	}
@@ -539,13 +649,10 @@ func (s *Service) TestProxy(ctx context.Context, update ProxyUpdate) (int, error
 		case "clear":
 			password = ""
 		default:
-			if len(existing.SealedPassword) > 0 {
-				plain, err := unprotectProxySecret(existing.SealedPassword)
-				if err != nil {
-					return 0, err
-				}
-				password = string(plain)
-				clear(plain)
+			var err error
+			password, err = readProxySecret(existing.Password, existing.SealedPassword)
+			if err != nil {
+				return 0, err
 			}
 		}
 		if kind == ProxySOCKS5 && len(password) > 255 {
@@ -643,13 +750,12 @@ func (s *Service) resolveLocked(scopeApp bool, targetHost string) (ResolvedProxy
 		return ResolvedProxy{Type: ProxySystem}, s.proxyGen, true, nil
 	}
 	var password string
-	if item.Type != ProxyTypeNode && item.User != "" && len(item.SealedPassword) > 0 {
-		plain, err := unprotectProxySecret(item.SealedPassword)
+	if item.Type != ProxyTypeNode && item.User != "" {
+		var err error
+		password, err = readProxySecret(item.Password, item.SealedPassword)
 		if err != nil {
 			return ResolvedProxy{}, s.proxyGen, false, err
 		}
-		password = string(plain)
-		clear(plain)
 	}
 	return ResolvedProxy{
 		Type:     item.Type,
@@ -673,13 +779,12 @@ func (s *Service) resolveAppConfigLocked() (ResolvedProxy, uint64, bool, bool, e
 		return ResolvedProxy{Type: ProxySystem}, s.proxyGen, true, item.BypassLocal, nil
 	}
 	var password string
-	if item.Type != ProxyTypeNode && item.User != "" && len(item.SealedPassword) > 0 {
-		plain, err := unprotectProxySecret(item.SealedPassword)
+	if item.Type != ProxyTypeNode && item.User != "" {
+		var err error
+		password, err = readProxySecret(item.Password, item.SealedPassword)
 		if err != nil {
 			return ResolvedProxy{}, s.proxyGen, false, item.BypassLocal, err
 		}
-		password = string(plain)
-		clear(plain)
 	}
 	return ResolvedProxy{
 		Type:     item.Type,

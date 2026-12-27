@@ -54,6 +54,7 @@ func main() {
 
 	hosts := host.New(profile.Directory)
 	hosts.EnableAutoVault()
+	hosts.EnablePlaintextDefault()
 	sessions := session.New(hosts, profile.Directory)
 	icons, err := frontend.LoadIcons()
 	if err != nil {
@@ -66,6 +67,8 @@ func main() {
 			SetFilename("termigo.json").AddFilter("Termigo JSON", "*.json").PromptForSingleSelection()
 	}
 	cfg := config.New(profile, chooseBackup)
+	cfg.SetProxyPasswordEncryption(hosts.IsCredentialEncryptionEnabled())
+	hosts.SetOnEncryptionChange(cfg.ConvertProxyPasswordEncryption)
 	sessions.SetProxyResolver(cfg.ResolveSSHProxy)
 	sessions.SetProxyNodeDialer(cfg.DialProxyNode)
 	key := sha256.Sum256([]byte(strings.ToLower(profile.Directory)))

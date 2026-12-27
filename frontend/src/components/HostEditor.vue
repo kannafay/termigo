@@ -3,6 +3,7 @@ import { t } from '../i18n.ts'
 import { nextTick, onBeforeUnmount, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { ArrowLeftRight, CircleAlert, Folder, KeyRound, Network, Server, Star } from 'lucide-vue-next'
 import { Hosts, message, type CredentialEdit, type Host } from '../desktop'
+import { loadCredentialEncryption } from '../credentials'
 import { normalizeStartupCommand, validateStartupCommand } from '../terminal/startup'
 import EndpointFields from './EndpointFields.vue'
 import HostAuth from './HostAuth.vue'
@@ -134,11 +135,15 @@ async function submit() {
     const opener = document.activeElement
     checking.value = true
     try {
-      const state = await Hosts.VaultState()
+      const encrypted = await loadCredentialEncryption()
       if (unmounted || !props.open || !authentication.value || current !== props.initial) return
-      if (state !== 'open') {
-        vault.value = { create: state === 'new', opener: opener instanceof HTMLElement ? opener : null }
-        return
+      if (encrypted) {
+        const state = await Hosts.VaultState()
+        if (unmounted || !props.open || !authentication.value || current !== props.initial) return
+        if (state !== 'open') {
+          vault.value = { create: state === 'new', opener: opener instanceof HTMLElement ? opener : null }
+          return
+        }
       }
     } catch (e) {
       if (!unmounted && props.open) vaultError.value = message(e)
@@ -258,7 +263,7 @@ async function submit() {
               </div>
             </div>
           </div>
-          <HostAuth v-else-if="value === 'auth'" ref="authentication" :initial="initial" />
+          <HostAuth v-else-if="value === 'auth'" ref="authentication" :initial="initial" :open="open" />
           <HostProxy v-else-if="value === 'proxy'" ref="proxy" :initial="initial" :hosts="hosts" />
           <HostForwards v-else ref="forwards" :initial="initial.forwards" />
         </template>

@@ -67,17 +67,17 @@ func (s *Service) ExportEncryptedBackup(passphrase string, clientData string) (s
 		return "", err
 	}
 
-	hasSecrets := false
+	hasEncryptedSecrets := false
 	for _, r := range items {
-		if r.HasSecret {
-			hasSecrets = true
+		if r.isEncryptedSecret() {
+			hasEncryptedSecrets = true
 			break
 		}
 	}
 	var vaultBox interface {
 		Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error)
 	}
-	if hasSecrets {
+	if hasEncryptedSecrets {
 		if err := s.checkVault(); err != nil {
 			return "", err
 		}
@@ -98,7 +98,9 @@ func (s *Service) ExportEncryptedBackup(passphrase string, clientData string) (s
 	for _, r := range items {
 		h := r.Host
 		var secret []byte
-		if r.HasSecret {
+		if r.isPlainSecret() {
+			secret = r.plainSecretBytes()
+		} else if r.isEncryptedSecret() {
 			plain, err := vaultBox.Open(nil, nil, r.Box, binding(r.Host))
 			if err != nil {
 				return "", ErrInvalidCredential
@@ -239,7 +241,7 @@ func (s *Service) importEncryptedBackup(data string, passphrase string, apply bo
 		h.ID = id
 		rec := record{Host: h}
 		if h.HasSecret {
-			if !rec.validSecret() {
+			if !h.validSecretMetadata() {
 				return EncryptedImportResult{}, fmt.Errorf("配置中的第 %d 台主机无效", i+1)
 			}
 			result.Secrets++
@@ -276,15 +278,29 @@ func (s *Service) importEncryptedBackup(data string, passphrase string, apply bo
 	result.Added = len(items) - start
 	if apply && result.Added > 0 {
 		if len(secretsToSeal) > 0 {
-			if err := s.checkVault(); err != nil {
-				return EncryptedImportResult{}, err
-			}
-			vaultBox, err := aead(s.key)
+			encrypted, err := s.encryptCredentialsLocked()
 			if err != nil {
 				return EncryptedImportResult{}, err
 			}
-			for _, ps := range secretsToSeal {
-				items[ps.index].Box = vaultBox.Seal(nil, nil, ps.secret, binding(items[ps.index].Host))
+			if encrypted {
+				if err := s.checkVault(); err != nil {
+					return EncryptedImportResult{}, err
+				}
+				vaultBox, err := aead(s.key)
+				if err != nil {
+					return EncryptedImportResult{}, err
+				}
+				for _, ps := range secretsToSeal {
+					items[ps.index].Box = vaultBox.Seal(nil, nil, ps.secret, binding(items[ps.index].Host))
+				}
+			} else {
+				for _, ps := range secretsToSeal {
+					if items[ps.index].Auth == AuthPassword {
+						items[ps.index].Password = string(ps.secret)
+					} else {
+						items[ps.index].PrivateKey = string(ps.secret)
+					}
+				}
 			}
 		}
 		if err := s.persist(items); err != nil {

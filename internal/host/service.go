@@ -19,10 +19,31 @@ import (
 
 var ErrNotFound = errors.New("主机已不存在，请刷新列表")
 
-// The encrypted record is private to the storage layer. Wails only receives Host.
+// Stored credentials stay private to the storage layer. Wails list APIs only receive Host.
 type record struct {
 	Host
-	Box []byte `json:"sealed,omitempty"`
+	Box        []byte `json:"sealed,omitempty"`
+	Password   string `json:"password,omitempty"`
+	PrivateKey string `json:"privateKey,omitempty"`
+}
+
+func (r record) isEncryptedSecret() bool {
+	return len(r.Box) != 0
+}
+
+func (r record) isPlainSecret() bool {
+	return r.Password != "" || r.PrivateKey != ""
+}
+
+func (r record) hasStoredSecret() bool {
+	return r.isEncryptedSecret() || r.isPlainSecret()
+}
+
+func (r record) plainSecretBytes() []byte {
+	if r.Auth == AuthPassword {
+		return []byte(r.Password)
+	}
+	return []byte(r.PrivateKey)
 }
 
 func public(items []record) []Host {
@@ -34,21 +55,25 @@ func public(items []record) []Host {
 }
 
 type Service struct {
-	mu              sync.Mutex
-	path            string
-	vaultPath       string
-	autoVault       bool
-	key             []byte
-	vaultDigest     [sha256.Size]byte
-	pickSSHConfig   func(english bool) (string, error)
-	sshPreviewToken string
-	sshPreview      []SSHConfigEntry
+	mu                 sync.Mutex
+	path               string
+	vaultPath          string
+	securityPath       string
+	autoVault          bool
+	plaintextDefault   bool
+	onEncryptionChange func(bool) error
+	key                []byte
+	vaultDigest        [sha256.Size]byte
+	pickSSHConfig      func(english bool) (string, error)
+	sshPreviewToken    string
+	sshPreview         []SSHConfigEntry
 }
 
 func New(dir string) *Service {
 	return &Service{
-		path:      filepath.Join(dir, "hosts.json"),
-		vaultPath: filepath.Join(dir, "vault.json"),
+		path:         filepath.Join(dir, "hosts.json"),
+		vaultPath:    filepath.Join(dir, "vault.json"),
+		securityPath: filepath.Join(dir, "security.json"),
 	}
 }
 
@@ -87,7 +112,7 @@ func (s *Service) load() ([]record, error) {
 	seen := map[string]bool{}
 	for i, h := range items {
 		normalized, err := Normalize(h.Host)
-		invalid := h.ID == "" || seen[h.ID] || h.HasSecret != (len(h.Box) != 0)
+		invalid := h.ID == "" || seen[h.ID] || h.HasSecret != h.hasStoredSecret()
 		if err != nil || invalid || !h.validSecret() {
 			return nil, fmt.Errorf("hosts.json 中第 %d 条主机无效，原文件已保留", i+1)
 		}
@@ -260,7 +285,7 @@ func (s *Service) persist(items []record) error {
 	})
 }
 
-// ResetAll removes all saved hosts and wipes the encrypted credential vault.
+// ResetAll removes all saved hosts, credentials, and credential storage settings.
 func (s *Service) ResetAll() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -272,6 +297,12 @@ func (s *Service) ResetAll() error {
 	s.lockVault()
 	if err := os.Remove(s.vaultPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.New("重置主机与凭据库失败")
+	}
+	if err := os.Remove(s.securityPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("重置主机与凭据库失败")
+	}
+	if s.onEncryptionChange != nil {
+		_ = s.onEncryptionChange(!s.plaintextDefault)
 	}
 	return nil
 }

@@ -1653,4 +1653,31 @@ export const english = {
   '仅支持 HTTP 或 SOCKS5 协议': 'Only HTTP and SOCKS5 protocols are supported.',
   '所选自定义代理不存在或已被删除': 'The selected custom proxy does not exist or has been deleted.',
   '最多可保存 64 个自定义代理': 'Up to 64 custom proxies can be saved.',
+  '本地密码加密存储': 'Encrypt local saved passwords',
+  '关闭时以明文保存本地主机与代理密码（默认），开启后使用 Windows 系统保护加密存储；切换会立即转换已保存凭据':
+    'Stores local host and proxy passwords in plain text when off (default), or encrypts them with Windows protection when on. Toggling converts existing credentials immediately.',
+  '已开启加密存储，本地已保存密码已加密': 'Encrypted storage enabled; existing local passwords are now encrypted',
+  '已切换为明文存储，本地已保存密码已转为明文': 'Switched to plain-text storage; existing local passwords are now plain text',
+  '明文': 'Plain',
+  '已加密': 'Encrypted',
+  '查看密码': 'View password',
+  '复制密码': 'Copy password',
+  '已复制密码': 'Password copied',
+  '查看': 'View',
+  '隐藏': 'Hide',
+  '清除': 'Clear',
+  '填写后明文保存在本地主机配置中': 'Stored in plain text in the local host config',
+  '私钥明文保存在本地主机配置中': 'Stored in plain text in the local host config',
+  '已成功登录 {0}，是否保存本次输入的密码，以便下次自动登录？':
+    'Signed in to {0}. Save this password locally for automatic sign-in next time?',
+  '已成功登录 {0}，是否将本次输入的密码加密保存到本地，以便下次自动登录？':
+    'Signed in to {0}. Save this password encrypted locally for automatic sign-in next time?',
+  '支持添加多个 HTTP / SOCKS5 代理，一键切换并保存认证密码':
+    'Add multiple HTTP or SOCKS5 proxies to switch with one click and save auth passwords',
+  '清空全部已保存主机、分组、已保存凭据及本地加密草稿':
+    'Clear all saved hosts, groups, saved credentials, and local encrypted drafts',
+  '该主机未保存密码': 'No saved password for this host.',
+  '无法读取安全设置，原文件已保留': 'Cannot read security settings. The original file was kept.',
+  '无法访问安全设置': 'Cannot access security settings.',
+  '保存安全设置失败': 'Failed to save security settings.',
 } as const

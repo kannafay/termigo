@@ -10,6 +10,7 @@ import type { Backup, ResetScope } from './configuration'
 import { computed, defineAsyncComponent, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { FolderInput, FolderPlus, Pencil, Server, Settings2, Trash2 } from 'lucide-vue-next'
 import { refreshTheme } from './appearance'
+import { loadCredentialEncryption } from './credentials'
 import { loadGlobalProxy, loadProxyNodes, loadSystemProxy } from './proxy'
 import TitleBar from './components/TitleBar.vue'
 import ExitDialog from './components/ExitDialog.vue'
@@ -167,6 +168,7 @@ function onReset(scope: ResetScope) {
     discardOpenDrafts()
     restore([])
     library.value?.resetCollapsed()
+    void loadCredentialEncryption()
   } else if (scope.preferences && hosts.value) {
     restore(hosts.value)
   }
@@ -238,6 +240,7 @@ useAppShortcuts(
 watch(autoReconnect, (value) => localStorage.setItem('autoReconnect', String(value)))
 onMounted(async () => {
   void loadLocalShells(() => Sessions.LocalShells())
+  void loadCredentialEncryption()
   void loadGlobalProxy()
   void loadProxyNodes()
   void loadSystemProxy()

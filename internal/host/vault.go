@@ -245,7 +245,7 @@ func (s *Service) checkNewVault() error {
 		return err
 	}
 	for _, item := range items {
-		if item.HasSecret {
+		if item.isEncryptedSecret() {
 			return errors.New("已有加密凭据，请恢复原来的 vault.json")
 		}
 	}

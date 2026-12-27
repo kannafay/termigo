@@ -5,6 +5,7 @@ import { toast } from '../toast'
 import { computed, onBeforeUnmount, shallowRef, useTemplateRef } from 'vue'
 import { Download, FileDown, FileJson, LockKeyhole, RotateCcw, ShieldCheck, Upload } from 'lucide-vue-next'
 import { Config, Hosts, type Host } from '../desktop'
+import { loadCredentialEncryption } from '../credentials'
 import { resetGlobalProxy } from '../proxy'
 import {
   applyConfig,
@@ -108,11 +109,15 @@ async function openEncryptedExport() {
   if (props.hosts.some((h) => h.hasSecret)) {
     busy.value = true
     try {
-      const state = await Hosts.VaultState()
+      const encrypted = await loadCredentialEncryption()
       if (unmounted) return
-      if (state !== 'open') {
-        vault.value = { create: state === 'new', next: 'export' }
-        return
+      if (encrypted) {
+        const state = await Hosts.VaultState()
+        if (unmounted) return
+        if (state !== 'open') {
+          vault.value = { create: state === 'new', next: 'export' }
+          return
+        }
       }
     } catch (e) {
       if (!unmounted) toast.error(message(e))
@@ -216,11 +221,15 @@ async function acceptEncrypted() {
   if (transfer.result.secrets > 0) {
     busy.value = true
     try {
-      const state = await Hosts.VaultState()
+      const encrypted = await loadCredentialEncryption()
       if (unmounted || encryptedPending.value !== transfer) return
-      if (state !== 'open') {
-        vault.value = { create: state === 'new', next: 'import' }
-        return
+      if (encrypted) {
+        const state = await Hosts.VaultState()
+        if (unmounted || encryptedPending.value !== transfer) return
+        if (state !== 'open') {
+          vault.value = { create: state === 'new', next: 'import' }
+          return
+        }
       }
     } catch (e) {
       if (!unmounted && encryptedPending.value === transfer) error.value = e
@@ -286,7 +295,10 @@ function confirmReset() {
       await resetGlobalProxy()
       await Config.ResetWindowState()
     }
-    if (scope.hosts) await Hosts.ResetAll()
+    if (scope.hosts) {
+      await Hosts.ResetAll()
+      await loadCredentialEncryption()
+    }
     resetConfigStorage(localStorage, scope)
     emit('reset', scope)
     resetDialog.value = false
@@ -527,7 +539,7 @@ function cancel() {
           <AppCheckbox v-model="resetHosts" :disabled="busy">
             <span class="reset-copy">
               <span class="reset-title">{{ t('主机、分组与凭据库') }}</span>
-              <span class="reset-desc">{{ t('清空全部已保存主机、分组、加密凭据及本地加密草稿') }}</span>
+              <span class="reset-desc">{{ t('清空全部已保存主机、分组、已保存凭据及本地加密草稿') }}</span>
             </span>
           </AppCheckbox>
         </div>

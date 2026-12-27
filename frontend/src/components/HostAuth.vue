@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, shallowRef, useTemplateRef, watch } from 'vue'
-import { KeyRound, LockKeyhole, ShieldCheck, Sparkles } from 'lucide-vue-next'
-import type { CredentialEdit, Host } from '../desktop'
+import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
+import { Check, Copy, Eye, EyeOff, KeyRound, LockKeyhole, ShieldCheck, Sparkles } from 'lucide-vue-next'
+import { Clipboard } from '@wailsio/runtime'
+import { Hosts, message, type CredentialEdit, type Host } from '../desktop'
+import { encryptCredentials, isVaultLockedError } from '../credentials'
+import { toast } from '../toast'
 import HostKey from './HostKey.vue'
+import VaultDialog from './VaultDialog.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import PasswordInput from './ui/PasswordInput.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
-const props = defineProps<{ initial: Host }>()
+const props = withDefaults(defineProps<{ initial: Host; open?: boolean }>(), { open: true })
 const auth = shallowRef(props.initial.auth || 'auto')
 const agentForward = shallowRef(!!props.initial.agentForward)
 const editing = shallowRef<'replace' | 'remove'>()
@@ -18,6 +22,15 @@ const password = useTemplateRef('password')
 const key = useTemplateRef('key')
 const missing = shallowRef(false)
 const filled = shallowRef(false)
+const revealed = shallowRef(false)
+const revealedPassword = shallowRef('')
+const revealing = shallowRef(false)
+const revealError = shallowRef('')
+const copied = shallowRef(false)
+const vaultOpen = shallowRef(false)
+const pendingRevealAction = shallowRef<'reveal' | 'copy'>()
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+let unmounted = false
 const storing = computed(() =>
   auth.value === 'key'
     ? key.value?.importing
@@ -29,11 +42,120 @@ const modes = [
   { get label() { return t('私钥') }, value: 'key', icon: KeyRound },
 ]
 
+function clearRevealed() {
+  revealed.value = false
+  revealedPassword.value = ''
+  revealError.value = ''
+  copied.value = false
+  vaultOpen.value = false
+  pendingRevealAction.value = undefined
+  if (copyTimer !== undefined) {
+    clearTimeout(copyTimer)
+    copyTimer = undefined
+  }
+}
+
+onBeforeUnmount(() => {
+  unmounted = true
+  clearRevealed()
+})
+
 watch(auth, () => {
   editing.value = undefined
   filled.value = false
   missing.value = false
+  clearRevealed()
 })
+
+watch(editing, () => {
+  clearRevealed()
+})
+
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) clearRevealed()
+  },
+)
+
+watch(
+  () => props.initial,
+  () => {
+    clearRevealed()
+  },
+)
+
+async function fetchSavedPassword(action: 'reveal' | 'copy'): Promise<string | null> {
+  if (!props.initial.id) return null
+  revealing.value = true
+  revealError.value = ''
+  const hostId = props.initial.id
+  try {
+    const secret = await Hosts.RevealPassword(hostId)
+    if (unmounted || !props.open || props.initial.id !== hostId || !saved.value) return null
+    return secret
+  } catch (e) {
+    if (unmounted || !props.open || props.initial.id !== hostId) return null
+    if (isVaultLockedError(e)) {
+      pendingRevealAction.value = action
+      vaultOpen.value = true
+      return null
+    }
+    revealError.value = message(e)
+    return null
+  } finally {
+    revealing.value = false
+  }
+}
+
+async function toggleReveal() {
+  if (revealing.value) return
+  if (revealed.value) {
+    revealed.value = false
+    revealedPassword.value = ''
+    revealError.value = ''
+    return
+  }
+  const secret = await fetchSavedPassword('reveal')
+  if (secret === null) return
+  revealedPassword.value = secret
+  revealed.value = true
+}
+
+async function copyPassword() {
+  if (revealing.value) return
+  const secret = revealed.value ? revealedPassword.value : await fetchSavedPassword('copy')
+  if (secret === null) return
+  if (copyTimer !== undefined) {
+    clearTimeout(copyTimer)
+    copyTimer = undefined
+  }
+  try {
+    await Clipboard.SetText(secret)
+    if (unmounted || !props.open) return
+    copied.value = true
+    toast.success(t('已复制密码'))
+    copyTimer = setTimeout(() => {
+      copied.value = false
+      copyTimer = undefined
+    }, 1800)
+  } catch (e) {
+    if (!unmounted) toast.error(message(e))
+  }
+}
+
+function resumeReveal() {
+  const action = pendingRevealAction.value
+  pendingRevealAction.value = undefined
+  vaultOpen.value = false
+  if (action === 'reveal') void toggleReveal()
+  else if (action === 'copy') void copyPassword()
+}
+
+function cancelVault() {
+  pendingRevealAction.value = undefined
+  vaultOpen.value = false
+}
 
 function onPasswordInput() {
   missing.value = false
@@ -89,15 +211,49 @@ defineExpose({ prepare })
       <div v-if="saved" class="stored">
         <div class="stored-head">
           <span class="stored-badge" aria-hidden="true">
-            <ShieldCheck :size="15" />
+            <ShieldCheck v-if="encryptCredentials" :size="15" />
+            <KeyRound v-else :size="15" />
           </span>
-          <span class="stored-title">{{ auth === 'password' ? t('已保存密码') : t('已导入私钥') }}</span>
+          <span class="stored-title">
+            {{ auth === 'password' ? t('已保存密码') : t('已导入私钥') }}
+            <span class="stored-mode">{{ encryptCredentials ? t('已加密') : t('明文') }}</span>
+          </span>
           <div class="stored-actions">
+            <template v-if="auth === 'password'">
+              <AppTooltip :text="revealed ? t('隐藏密码') : t('查看密码')">
+                <button
+                  type="button"
+                  class="stored-icon-btn"
+                  :aria-label="revealed ? t('隐藏密码') : t('查看密码')"
+                  :aria-pressed="revealed"
+                  :disabled="revealing"
+                  @click="toggleReveal"
+                >
+                  <EyeOff v-if="revealed" :size="14" aria-hidden="true" />
+                  <Eye v-else :size="14" aria-hidden="true" />
+                </button>
+              </AppTooltip>
+              <AppTooltip :text="copied ? t('已复制') : t('复制密码')">
+                <button
+                  type="button"
+                  class="stored-icon-btn"
+                  :class="{ copied }"
+                  :aria-label="copied ? t('已复制') : t('复制密码')"
+                  :disabled="revealing"
+                  @click="copyPassword"
+                >
+                  <Check v-if="copied" :size="14" aria-hidden="true" />
+                  <Copy v-else :size="14" aria-hidden="true" />
+                </button>
+              </AppTooltip>
+            </template>
             <button type="button" class="stored-btn" @click="editing = 'replace'">{{ t('更换') }}</button>
             <button type="button" class="stored-btn danger" @click="remove">{{ t('移除') }}</button>
           </div>
         </div>
-        <code v-if="initial.keyFingerprint" class="stored-fingerprint">{{ initial.keyFingerprint }}</code>
+        <code v-if="auth === 'password' && revealed" class="stored-secret">{{ revealedPassword }}</code>
+        <code v-else-if="initial.keyFingerprint" class="stored-fingerprint">{{ initial.keyFingerprint }}</code>
+        <p v-if="revealError" class="warning stored-error" role="alert">{{ revealError }}</p>
       </div>
       <template v-else-if="auth === 'password'">
         <label>
@@ -112,7 +268,9 @@ defineExpose({ prepare })
           <span v-if="missing" class="warning" role="alert">{{ t('请输入新密码') }}</span>
         </label>
         <p v-if="!initial.hasSecret" class="options">
-          <LockKeyhole :size="14" aria-hidden="true" />{{ t('填写后随主机加密保存') }}
+          <LockKeyhole v-if="encryptCredentials" :size="14" aria-hidden="true" />
+          <KeyRound v-else :size="14" aria-hidden="true" />
+          {{ encryptCredentials ? t('填写后随主机加密保存') : t('填写后明文保存在本地主机配置中') }}
         </p>
       </template>
       <HostKey v-else-if="auth === 'key'" ref="key" :initial-path="initial.identityFile" />
@@ -122,8 +280,15 @@ defineExpose({ prepare })
         <button class="option" type="button" @click="undo">{{ t('撤销') }}</button>
       </div>
       <p v-else-if="auth === 'key' && !saved" class="options">
-        <LockKeyhole v-if="storing" :size="14" aria-hidden="true" />
-        {{ storing ? t('私钥随主机加密保存') : t('只保存本机文件路径') }}
+        <LockKeyhole v-if="storing && encryptCredentials" :size="14" aria-hidden="true" />
+        <KeyRound v-else-if="storing" :size="14" aria-hidden="true" />
+        {{
+          storing
+            ? encryptCredentials
+              ? t('私钥随主机加密保存')
+              : t('私钥明文保存在本地主机配置中')
+            : t('只保存本机文件路径')
+        }}
       </p>
     </div>
     <div class="agent-row">
@@ -133,6 +298,7 @@ defineExpose({ prepare })
       </AppTooltip>
     </div>
   </div>
+  <VaultDialog :open="open && vaultOpen" @unlocked="resumeReveal" @close="cancelVault" />
 </template>
 
 <style scoped>
@@ -178,15 +344,46 @@ defineExpose({ prepare })
 .stored-title {
   flex: 1;
   min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 13.5px;
   font-weight: 500;
   color: var(--ink);
+}
+.stored-mode {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
 }
 .stored-actions {
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+.stored-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--muted);
+  background: transparent;
+}
+.stored-icon-btn:enabled:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.stored-icon-btn[aria-pressed='true'],
+.stored-icon-btn.copied {
+  color: var(--accent);
 }
 .stored-btn {
   display: inline-flex;
@@ -210,15 +407,28 @@ defineExpose({ prepare })
 .stored-btn.danger:hover {
   background: var(--danger-soft);
 }
+.stored-secret,
 .stored-fingerprint {
   display: block;
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px solid var(--group-divider);
-  font: 12px/1.5 var(--mono);
+  font: 12.5px/1.5 var(--mono);
   user-select: text;
   overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.stored-secret {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.stored-fingerprint {
+  font-size: 12px;
   color: var(--muted);
+}
+.stored-error {
+  margin: 8px 0 0;
+  font-size: 12.5px;
 }
 .option {
   padding-inline: 6px;
