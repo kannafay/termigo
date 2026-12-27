@@ -45,6 +45,7 @@ type Service struct {
 	proxyNodesLoad      bool
 	proxyRuntime        *proxyNodeRuntime
 	proxyCoresMu        sync.Mutex
+	proxyCoreInstallMu  sync.Mutex
 	proxyCoreReleases   map[string][]cachedCoreRelease
 	coreAPIBaseOverride string
 	systemProxyReader   func() rawSystemProxy

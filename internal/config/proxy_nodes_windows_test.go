@@ -612,6 +612,55 @@ proxies:
 	}
 }
 
+func TestXrayAllowInsecureNormalizationAndBase64JSON(t *testing.T) {
+	dir := t.TempDir()
+	svc := New(Profile{Directory: dir}, nil)
+	defer svc.ShutdownProxyNodes()
+
+	// 1) Clash YAML with skip-cert-verify: true must still build valid Xray outbound under Xray v26.12.
+	clashYAML := `
+proxies:
+  - name: "SkipVerify Trojan"
+    type: trojan
+    server: tr-insecure.example.com
+    port: 443
+    password: secret
+    sni: tr-insecure.example.com
+    skip-cert-verify: true
+`
+	impYAML, err := svc.ImportProxyNodes(clashYAML)
+	if err != nil || impYAML.Added != 1 {
+		t.Fatalf("import clash skip-cert-verify trojan: %+v %v", impYAML, err)
+	}
+	if got := impYAML.Snapshot.Nodes[0]; got.ActiveCore != ProxyCoreXray || len(got.Cores) != 2 {
+		t.Fatalf("expected dual-core xray+mihomo for skip-cert-verify trojan, got %+v", got)
+	}
+
+	// 2) Share link with allowInsecure=1 and XHTTP transport (Xray-only) must succeed.
+	link := "vless://11111111-2222-3333-4444-555555555555@xh.example.com:443?encryption=none&security=tls&sni=xh.example.com&allowInsecure=1&type=xhttp&path=/xh#Insecure%20XHTTP"
+	impLink, err := svc.ImportProxyNodes(link)
+	if err != nil || impLink.Added != 1 {
+		t.Fatalf("import vless xhttp allowInsecure=1: %+v %v", impLink, err)
+	}
+
+	// 3) Base64-encoded Xray JSON with legacy allowInsecure: true must decode and import cleanly.
+	rawJSON := `{"outbounds":[{"tag":"B64 Xray","protocol":"vless","settings":{"address":"b64.example.com","port":443,"id":"11111111-2222-3333-4444-555555555555","encryption":"none"},"streamSettings":{"network":"raw","security":"tls","tlsSettings":{"serverName":"b64.example.com","allowInsecure":true}}}]}`
+	b64JSON := base64.StdEncoding.EncodeToString([]byte(rawJSON))
+	impB64, err := svc.ImportProxyNodes(b64JSON)
+	if err != nil || impB64.Added != 1 {
+		t.Fatalf("import base64 xray json: %+v %v", impB64, err)
+	}
+	var foundB64 bool
+	for _, n := range impB64.Snapshot.Nodes {
+		if n.Name == "B64 Xray" && n.ActiveCore == ProxyCoreXray {
+			foundB64 = true
+		}
+	}
+	if !foundB64 {
+		t.Fatalf("expected B64 Xray node imported with xray core: %+v", impB64.Snapshot.Nodes)
+	}
+}
+
 func serveTestSOCKS5(t *testing.T, l net.Listener, wantUser, wantPass string, forwards *atomic.Int32) {
 	t.Helper()
 	for {

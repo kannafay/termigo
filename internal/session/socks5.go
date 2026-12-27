@@ -43,6 +43,9 @@ func serveSOCKS5(ctx context.Context, incoming net.Conn, dial forwardDial) {
 	timeout, cancel := context.WithTimeout(ctx, 15*time.Second)
 	outgoing, err := dial(timeout, "tcp", target)
 	cancel()
+	// Refresh the reply deadline after the 15s remote dial so replies are never
+	// cut off by the earlier 10s handshake deadline.
+	_ = incoming.SetDeadline(time.Now().Add(10 * time.Second))
 	if err != nil {
 		_ = writeSOCKS5Reply(incoming, socksRepRefused)
 		return

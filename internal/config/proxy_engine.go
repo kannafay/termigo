@@ -234,7 +234,10 @@ func tryDecodeSubscriptionBase64(data []byte) ([]byte, bool) {
 		return nil, false
 	}
 	decoded = bytes.TrimSpace(bytes.TrimPrefix(decoded, []byte{0xEF, 0xBB, 0xBF}))
-	if bytes.Contains(decoded, []byte("://")) || bytes.Contains(decoded, []byte("proxies:")) {
+	if bytes.Contains(decoded, []byte("://")) ||
+		bytes.Contains(decoded, []byte("proxies:")) ||
+		((bytes.HasPrefix(decoded, []byte("{")) || bytes.HasPrefix(decoded, []byte("["))) &&
+			(bytes.Contains(decoded, []byte(`"outbounds"`)) || bytes.Contains(decoded, []byte(`"protocol"`)))) {
 		return decoded, true
 	}
 	return nil, false
@@ -478,6 +481,7 @@ type cachedProxyEntry struct {
 
 type proxyNodeRuntime struct {
 	mu       sync.Mutex
+	gen      uint64
 	entries  map[string]cachedProxyEntry
 	xray     *xrayNodeRuntime
 	external *externalCoreManager
@@ -491,16 +495,7 @@ func newProxyNodeRuntime() *proxyNodeRuntime {
 	}
 }
 
-func (r *proxyNodeRuntime) getOrCreateMihomo(nodeID string, configJSON []byte) (constant.Proxy, error) {
-	sum := sha256.Sum256(configJSON)
-
-	r.mu.Lock()
-	if existing, ok := r.entries[nodeID]; ok && existing.hash == sum {
-		r.mu.Unlock()
-		return existing.proxy, nil
-	}
-	r.mu.Unlock()
-
+func buildMihomoProxy(configJSON []byte) (constant.Proxy, error) {
 	var cfg map[string]any
 	if err := json.Unmarshal(configJSON, &cfg); err != nil {
 		return nil, errors.New("代理节点配置损坏")
@@ -510,9 +505,41 @@ func (r *proxyNodeRuntime) getOrCreateMihomo(nodeID string, configJSON []byte) (
 	if err != nil {
 		return nil, errors.New("无法初始化代理节点")
 	}
+	return proxy, nil
+}
+
+func (r *proxyNodeRuntime) getCachedMihomo(nodeID string, sum [32]byte) constant.Proxy {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if existing, ok := r.entries[nodeID]; ok && existing.hash == sum {
+		return existing.proxy
+	}
+	return nil
+}
+
+func (r *proxyNodeRuntime) getOrCreateMihomo(nodeID string, configJSON []byte) (constant.Proxy, error) {
+	sum := sha256.Sum256(configJSON)
+
+	r.mu.Lock()
+	gen := r.gen
+	if existing, ok := r.entries[nodeID]; ok && existing.hash == sum {
+		r.mu.Unlock()
+		return existing.proxy, nil
+	}
+	r.mu.Unlock()
+
+	proxy, err := buildMihomoProxy(configJSON)
+	if err != nil {
+		return nil, err
+	}
 
 	var replaced constant.Proxy
 	r.mu.Lock()
+	if r.gen != gen {
+		r.mu.Unlock()
+		_ = proxy.Close()
+		return nil, errors.New("代理运行环境已重置")
+	}
 	if existing, ok := r.entries[nodeID]; ok {
 		if existing.hash == sum {
 			r.mu.Unlock()
@@ -569,9 +596,17 @@ func (r *proxyNodeRuntime) urlTest(ctx context.Context, coreName, externalExe, n
 	if externalExe != "" {
 		return r.external.urlTest(ctx, ProxyCoreMihomo, externalExe, nodeID, mihomoJSON, testURL)
 	}
-	p, err := r.getOrCreateMihomo(nodeID, mihomoJSON)
-	if err != nil {
-		return 0, err
+	// Reuse an already-cached active proxy, otherwise use a temporary instance
+	// so batch speed tests never retain thousands of live proxy runtimes.
+	sum := sha256.Sum256(mihomoJSON)
+	p := r.getCachedMihomo(nodeID, sum)
+	if p == nil {
+		created, err := buildMihomoProxy(mihomoJSON)
+		if err != nil {
+			return 0, err
+		}
+		defer created.Close()
+		p = created
 	}
 	delay, err := p.URLTest(ctx, testURL, nil)
 	if err != nil {
@@ -607,6 +642,7 @@ func (r *proxyNodeRuntime) evict(ids ...string) {
 func (r *proxyNodeRuntime) evictCore(coreName string) {
 	if coreName == ProxyCoreMihomo {
 		r.mu.Lock()
+		r.gen++
 		toClose := make([]constant.Proxy, 0, len(r.entries))
 		for _, entry := range r.entries {
 			toClose = append(toClose, entry.proxy)
@@ -624,6 +660,7 @@ func (r *proxyNodeRuntime) evictCore(coreName string) {
 
 func (r *proxyNodeRuntime) closeAll() {
 	r.mu.Lock()
+	r.gen++
 	toClose := make([]constant.Proxy, 0, len(r.entries))
 	for _, entry := range r.entries {
 		toClose = append(toClose, entry.proxy)

@@ -132,3 +132,39 @@ func TestSystemProxyResolveAppTransportAndTestProxy(t *testing.T) {
 		t.Fatalf("expected request routed via system proxy: status=%d hits=%d", resp.StatusCode, proxyHits.Load())
 	}
 }
+
+func TestSystemProxyIPv6OverrideAndSchemePicking(t *testing.T) {
+	// <local> must bypass unqualified hostnames and local IPs, never public IPv6 literals.
+	if matchWindowsProxyOverride("2606:4700:4700::1111", "<local>") {
+		t.Fatal("<local> must not bypass public IPv6 literal")
+	}
+	if matchWindowsProxyOverride("[2001:4860:4860::8888]", "<local>") {
+		t.Fatal("<local> must not bypass bracketed public IPv6 literal")
+	}
+	if !matchWindowsProxyOverride("intranet", "<local>") {
+		t.Fatal("<local> should bypass unqualified hostname")
+	}
+	if !matchWindowsProxyOverride("::1", "<local>") {
+		t.Fatal("<local> should bypass IPv6 loopback")
+	}
+
+	// Bracketed IPv6-with-port rules must match in both Windows ProxyOverride and NO_PROXY.
+	if !matchWindowsProxyOverride("2001:db8::1", "[2001:db8::1]:22") {
+		t.Fatal("expected bracketed IPv6:port match in Windows ProxyOverride")
+	}
+	if !matchEnvNoProxy("2001:db8::1", "[2001:db8::1]:22") {
+		t.Fatal("expected bracketed IPv6:port match in NO_PROXY")
+	}
+
+	// Per-scheme system proxy selection should use http= for http:// and https= for https://.
+	raw, ok := parseWindowsProxyServer("http=127.0.0.1:8080;https=127.0.0.1:8443", "")
+	if !ok {
+		t.Fatal("failed to parse per-scheme system proxy")
+	}
+	if ep, ok := raw.pickForScheme("http"); !ok || ep.Port != 8080 {
+		t.Fatalf("expected port 8080 for http scheme, got %+v ok=%v", ep, ok)
+	}
+	if ep, ok := raw.pickForScheme("https"); !ok || ep.Port != 8443 {
+		t.Fatalf("expected port 8443 for https scheme, got %+v ok=%v", ep, ok)
+	}
+}

@@ -350,7 +350,7 @@ func (s *Service) ImportProxyNodes(raw string) (ProxyNodeImportResult, error) {
 	defer s.proxyNodesMu.Unlock()
 	state, err := s.loadProxyNodesLocked()
 	if err != nil {
-		state = defaultStoredProxyNodes()
+		return ProxyNodeImportResult{}, err
 	}
 	if len(state.Nodes)+len(parsed) > maxTotalProxyNodes {
 		return ProxyNodeImportResult{}, fmt.Errorf("代理节点总数不能超过 %d 个", maxTotalProxyNodes)
@@ -422,7 +422,7 @@ func sanitizeSubscriptionName(name string, parsedURL *url.URL, disposition strin
 	return clean
 }
 
-func (s *Service) subscriptionHTTPClient(useProxy bool) *http.Client {
+func (s *Service) subscriptionHTTPClient(useProxy bool, scheme string) (*http.Client, error) {
 	baseDialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
 	tr := &http.Transport{
 		ForceAttemptHTTP2:     true,
@@ -435,19 +435,28 @@ func (s *Service) subscriptionHTTPClient(useProxy bool) *http.Client {
 		s.proxyMu.Lock()
 		item, err := s.loadProxyLocked()
 		var password string
-		if err == nil && item.User != "" && len(item.SealedPassword) > 0 {
-			if plain, decErr := unprotectProxySecret(item.SealedPassword); decErr == nil {
+		var decErr error
+		if err == nil && item.Type != ProxyOff && item.Type != ProxySystem && item.Type != ProxyTypeNode && item.User != "" && len(item.SealedPassword) > 0 {
+			var plain []byte
+			plain, decErr = unprotectProxySecret(item.SealedPassword)
+			if decErr == nil {
 				password = string(plain)
 				clear(plain)
 			}
 		}
 		s.proxyMu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		if decErr != nil {
+			return nil, decErr
+		}
 
-		if err == nil && item.Type != ProxyOff {
+		if item.Type != ProxyOff {
 			switch item.Type {
 			case ProxySystem:
 				sysRaw := s.readSystemProxy()
-				if ep, ok := sysRaw.pick(false); ok {
+				if ep, ok := sysRaw.pickForScheme(scheme); ok {
 					endpoint := net.JoinHostPort(ep.Address, strconv.Itoa(ep.Port))
 					shouldBypass := func(hostName string) bool {
 						return (item.BypassLocal && IsLocalAddress(hostName)) || sysRaw.shouldBypass(hostName)
@@ -538,7 +547,7 @@ func (s *Service) subscriptionHTTPClient(useProxy bool) *http.Client {
 			}
 			return nil
 		},
-	}
+	}, nil
 }
 
 func (s *Service) fetchSubscription(ctx context.Context, rawURL string, useProxy bool) ([]byte, string, error) {
@@ -551,7 +560,10 @@ func (s *Service) fetchSubscription(ctx context.Context, rawURL string, useProxy
 	req.Header.Set("User-Agent", "clash-verge/v2.0.3")
 	req.Header.Set("Accept", "*/*")
 
-	client := s.subscriptionHTTPClient(useProxy)
+	client, err := s.subscriptionHTTPClient(useProxy, req.URL.Scheme)
+	if err != nil {
+		return nil, "", err
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(fetchCtx.Err(), context.DeadlineExceeded) {
@@ -604,7 +616,7 @@ func (s *Service) AddProxySubscription(ctx context.Context, name, rawURL string,
 	defer s.proxyNodesMu.Unlock()
 	state, err := s.loadProxyNodesLocked()
 	if err != nil {
-		state = defaultStoredProxyNodes()
+		return ProxySubscriptionResult{}, err
 	}
 	if len(state.Nodes)+len(parsed) > maxTotalProxyNodes {
 		return ProxySubscriptionResult{}, fmt.Errorf("代理节点总数不能超过 %d 个", maxTotalProxyNodes)
@@ -691,7 +703,7 @@ func (s *Service) ImportProxySubscriptionFile(name, fileName, raw string) (Proxy
 	defer s.proxyNodesMu.Unlock()
 	state, err := s.loadProxyNodesLocked()
 	if err != nil {
-		state = defaultStoredProxyNodes()
+		return ProxySubscriptionResult{}, err
 	}
 	if len(state.Nodes)+len(parsed) > maxTotalProxyNodes {
 		return ProxySubscriptionResult{}, fmt.Errorf("代理节点总数不能超过 %d 个", maxTotalProxyNodes)
@@ -816,7 +828,6 @@ func (s *Service) replaceSubscriptionNodes(id string, parsed []parsedProxyNode, 
 			continue
 		}
 		oldSubIDs[n.ID] = struct{}{}
-		evictedIDs = append(evictedIDs, n.ID)
 		exactKey := nodeMatchKey(n.Name, n.Protocol, n.Server, n.Port)
 		exactQueues[exactKey] = append(exactQueues[exactKey], n)
 		nameQueues[n.Name] = append(nameQueues[n.Name], n)
@@ -862,6 +873,9 @@ func (s *Service) replaceSubscriptionNodes(id string, parsed []parsedProxyNode, 
 				latency = matched.LatencyMs
 				lastErr = matched.LastError
 				testedAt = matched.TestedAt
+			} else {
+				// Only evict live runtimes when the node's effective proxy config actually changed.
+				evictedIDs = append(evictedIDs, nodeID)
 			}
 		}
 		rebuilt = append(rebuilt, storedProxyNode{
@@ -885,6 +899,7 @@ func (s *Service) replaceSubscriptionNodes(id string, parsed []parsedProxyNode, 
 	for oldID := range oldSubIDs {
 		if _, kept := usedOldIDs[oldID]; !kept {
 			removedIDs[oldID] = struct{}{}
+			evictedIDs = append(evictedIDs, oldID)
 		}
 	}
 

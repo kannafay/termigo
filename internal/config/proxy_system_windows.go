@@ -44,14 +44,22 @@ type rawSystemProxy struct {
 }
 
 func (r rawSystemProxy) pick(forSSH bool) (systemProxyEndpoint, bool) {
+	if forSSH {
+		return r.pickOrder(r.SOCKS, r.HTTPS, r.HTTP, r.Default)
+	}
+	return r.pickOrder(r.HTTPS, r.HTTP, r.Default, r.SOCKS)
+}
+
+func (r rawSystemProxy) pickForScheme(scheme string) (systemProxyEndpoint, bool) {
+	if strings.EqualFold(scheme, "http") {
+		return r.pickOrder(r.HTTP, r.Default, r.HTTPS, r.SOCKS)
+	}
+	return r.pickOrder(r.HTTPS, r.HTTP, r.Default, r.SOCKS)
+}
+
+func (r rawSystemProxy) pickOrder(order ...*systemProxyEndpoint) (systemProxyEndpoint, bool) {
 	if !r.Enabled {
 		return systemProxyEndpoint{}, false
-	}
-	var order []*systemProxyEndpoint
-	if forSSH {
-		order = []*systemProxyEndpoint{r.SOCKS, r.HTTPS, r.HTTP, r.Default}
-	} else {
-		order = []*systemProxyEndpoint{r.HTTPS, r.HTTP, r.Default, r.SOCKS}
 	}
 	for _, ep := range order {
 		if ep != nil && ep.Address != "" && ep.Port > 0 {
@@ -312,6 +320,21 @@ func parseProxyEndpointSpec(raw, defaultType string) (systemProxyEndpoint, bool)
 	}, true
 }
 
+func stripRuleHostPort(rule string) string {
+	if strings.HasPrefix(rule, "[") {
+		if h, _, err := net.SplitHostPort(rule); err == nil {
+			return h
+		}
+		return strings.TrimSuffix(strings.TrimPrefix(rule, "["), "]")
+	}
+	if strings.Count(rule, ":") == 1 {
+		if h, _, err := net.SplitHostPort(rule); err == nil {
+			return h
+		}
+	}
+	return rule
+}
+
 func matchWindowsProxyOverride(targetHost, override string) bool {
 	if strings.TrimSpace(override) == "" {
 		return false
@@ -320,28 +343,24 @@ func matchWindowsProxyOverride(targetHost, override string) bool {
 	if host == "" {
 		return false
 	}
+	_, isIP := parseUnmappedIP(host)
 	for _, entry := range strings.Split(override, ";") {
 		rule := strings.ToLower(strings.TrimSpace(entry))
 		if rule == "" {
 			continue
 		}
 		if rule == "<local>" {
-			if !strings.Contains(host, ".") || IsLocalAddress(host) {
+			// <local> matches dotless hostnames (not public IPv6 literals) and local addresses.
+			if (!isIP && !strings.Contains(host, ".")) || IsLocalAddress(host) {
 				return true
 			}
 			continue
 		}
-		// Strip optional scheme or port from Windows override entries like "http://127.*" or "localhost:8080".
+		// Strip optional scheme or port from Windows override entries like "http://127.*" or "[::1]:8080".
 		if idx := strings.Index(rule, "://"); idx >= 0 {
 			rule = rule[idx+3:]
 		}
-		if !strings.HasPrefix(rule, "[") && strings.Count(rule, ":") == 1 {
-			if h, _, splitErr := net.SplitHostPort(rule); splitErr == nil {
-				rule = h
-			}
-		} else {
-			rule = strings.TrimSuffix(strings.TrimPrefix(rule, "["), "]")
-		}
+		rule = stripRuleHostPort(rule)
 		if globMatch(rule, host) {
 			return true
 		}
@@ -371,13 +390,7 @@ func matchEnvNoProxy(targetHost, noProxy string) bool {
 				return true
 			}
 		}
-		if !strings.HasPrefix(rule, "[") && strings.Count(rule, ":") == 1 {
-			if h, _, splitErr := net.SplitHostPort(rule); splitErr == nil {
-				rule = h
-			}
-		} else {
-			rule = strings.TrimSuffix(strings.TrimPrefix(rule, "["), "]")
-		}
+		rule = stripRuleHostPort(rule)
 		rule = strings.TrimSuffix(rule, ".")
 		if strings.HasPrefix(rule, ".") {
 			bare := rule[1:]

@@ -41,21 +41,26 @@ type externalCoreProc struct {
 	tempDir   string
 	exited    chan struct{}
 	lastUsed  time.Time
+	active    int
+	evicted   bool
+	stopOnce  sync.Once
 }
 
 func (p *externalCoreProc) stop() {
-	if p.cmd != nil && p.cmd.Process != nil {
-		_ = p.cmd.Process.Kill()
-	}
-	if p.exited != nil {
-		select {
-		case <-p.exited:
-		case <-time.After(1500 * time.Millisecond):
+	p.stopOnce.Do(func() {
+		if p.cmd != nil && p.cmd.Process != nil {
+			_ = p.cmd.Process.Kill()
 		}
-	}
-	if p.tempDir != "" {
-		_ = os.RemoveAll(p.tempDir)
-	}
+		if p.exited != nil {
+			select {
+			case <-p.exited:
+			case <-time.After(1500 * time.Millisecond):
+			}
+		}
+		if p.tempDir != "" {
+			_ = os.RemoveAll(p.tempDir)
+		}
+	})
 }
 
 func (p *externalCoreProc) alive() bool {
@@ -72,6 +77,7 @@ func (p *externalCoreProc) alive() bool {
 
 type externalCoreManager struct {
 	mu    sync.Mutex
+	gen   uint64
 	job   windows.Handle
 	procs map[string]*externalCoreProc
 }
@@ -107,10 +113,7 @@ func (m *externalCoreManager) ensureJobLocked() windows.Handle {
 }
 
 func (m *externalCoreManager) assignToJob(pid int) {
-	m.mu.Lock()
-	job := m.ensureJobLocked()
-	m.mu.Unlock()
-	if job == 0 || pid <= 0 {
+	if pid <= 0 {
 		return
 	}
 	procHandle, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(pid))
@@ -118,49 +121,22 @@ func (m *externalCoreManager) assignToJob(pid int) {
 		return
 	}
 	defer windows.CloseHandle(procHandle)
-	_ = windows.AssignProcessToJobObject(job, procHandle)
-}
-
-func (m *externalCoreManager) getOrStart(
-	ctx context.Context,
-	coreName, exePath, nodeID string,
-	configJSON []byte,
-) (*externalCoreProc, error) {
-	sum := sha256.Sum256(append([]byte(exePath+"\x00"), configJSON...))
-	key := coreName + "\x00" + nodeID
-
+	// Hold m.mu across AssignProcessToJobObject so closeAll cannot close m.job mid-call.
 	m.mu.Lock()
-	if existing, ok := m.procs[key]; ok && existing.hash == sum && existing.alive() {
-		existing.lastUsed = time.Now()
-		m.mu.Unlock()
-		return existing, nil
+	job := m.ensureJobLocked()
+	if job != 0 {
+		_ = windows.AssignProcessToJobObject(job, procHandle)
 	}
 	m.mu.Unlock()
+}
 
-	proc, err := m.launchProcess(ctx, key, coreName, exePath, nodeID, sum, configJSON)
-	if err != nil {
-		return nil, err
-	}
-
+func (m *externalCoreManager) evictIdleOverflowLocked(excludeKey string) []*externalCoreProc {
 	var toStop []*externalCoreProc
-	m.mu.Lock()
-	if existing, ok := m.procs[key]; ok {
-		if existing.hash == sum && existing.alive() {
-			existing.lastUsed = time.Now()
-			m.mu.Unlock()
-			proc.stop()
-			return existing, nil
-		}
-		toStop = append(toStop, existing)
-	}
-	m.procs[key] = proc
-
-	// Bound total concurrent child processes by evicting least-recently-used.
 	for len(m.procs) > maxExternalCoreProcesses {
 		var oldestKey string
 		var oldest *externalCoreProc
 		for k, item := range m.procs {
-			if k == key {
+			if k == excludeKey || item.active > 0 {
 				continue
 			}
 			if oldest == nil || item.lastUsed.Before(oldest.lastUsed) {
@@ -171,15 +147,90 @@ func (m *externalCoreManager) getOrStart(
 		if oldest == nil {
 			break
 		}
+		oldest.evicted = true
 		delete(m.procs, oldestKey)
 		toStop = append(toStop, oldest)
 	}
+	return toStop
+}
+
+func (m *externalCoreManager) releaseProc(proc *externalCoreProc) {
+	var toStop []*externalCoreProc
+	m.mu.Lock()
+	if proc.active > 0 {
+		proc.active--
+	}
+	proc.lastUsed = time.Now()
+	if proc.active == 0 {
+		if proc.evicted {
+			toStop = append(toStop, proc)
+		} else if len(m.procs) > maxExternalCoreProcesses {
+			toStop = append(toStop, m.evictIdleOverflowLocked("")...)
+		}
+	}
+	m.mu.Unlock()
+	for _, p := range toStop {
+		p.stop()
+	}
+}
+
+func (m *externalCoreManager) acquire(
+	ctx context.Context,
+	coreName, exePath, nodeID string,
+	configJSON []byte,
+) (*externalCoreProc, func(), error) {
+	sum := sha256.Sum256(append([]byte(exePath+"\x00"), configJSON...))
+	key := coreName + "\x00" + nodeID
+
+	m.mu.Lock()
+	gen := m.gen
+	if existing, ok := m.procs[key]; ok && existing.hash == sum && existing.alive() {
+		existing.lastUsed = time.Now()
+		existing.active++
+		m.mu.Unlock()
+		var once sync.Once
+		return existing, func() { once.Do(func() { m.releaseProc(existing) }) }, nil
+	}
+	m.mu.Unlock()
+
+	proc, err := m.launchProcess(ctx, key, coreName, exePath, nodeID, sum, configJSON)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var toStop []*externalCoreProc
+	m.mu.Lock()
+	if m.gen != gen {
+		m.mu.Unlock()
+		proc.stop()
+		return nil, nil, errors.New("代理运行环境已重置")
+	}
+	if existing, ok := m.procs[key]; ok {
+		if existing.hash == sum && existing.alive() {
+			existing.lastUsed = time.Now()
+			existing.active++
+			m.mu.Unlock()
+			proc.stop()
+			var once sync.Once
+			return existing, func() { once.Do(func() { m.releaseProc(existing) }) }, nil
+		}
+		existing.evicted = true
+		if existing.active == 0 {
+			toStop = append(toStop, existing)
+		}
+	}
+	proc.active = 1
+	m.procs[key] = proc
+
+	// Bound total idle child processes without evicting processes with active sessions or tests.
+	toStop = append(toStop, m.evictIdleOverflowLocked(key)...)
 	m.mu.Unlock()
 
 	for _, p := range toStop {
 		p.stop()
 	}
-	return proc, nil
+	var once sync.Once
+	return proc, func() { once.Do(func() { m.releaseProc(proc) }) }, nil
 }
 
 func (m *externalCoreManager) launchProcess(
@@ -260,21 +311,38 @@ func (m *externalCoreManager) launchProcess(
 	return proc, nil
 }
 
+type externalRefConn struct {
+	net.Conn
+	release func()
+}
+
+func (c *externalRefConn) Close() error {
+	err := c.Conn.Close()
+	c.release()
+	return err
+}
+
 func (m *externalCoreManager) dial(
 	ctx context.Context,
 	coreName, exePath, nodeID string,
 	configJSON []byte,
 	addr string,
 ) (net.Conn, error) {
-	proc, err := m.getOrStart(ctx, coreName, exePath, nodeID, configJSON)
+	proc, release, err := m.acquire(ctx, coreName, exePath, nodeID, configJSON)
 	if err != nil {
 		return nil, err
 	}
 	d, err := proxy.SOCKS5("tcp", proc.socksAddr, &proxy.Auth{User: proc.user, Password: proc.pass}, proxy.Direct)
 	if err != nil {
+		release()
 		return nil, err
 	}
-	return d.(proxy.ContextDialer).DialContext(ctx, "tcp", addr)
+	conn, err := d.(proxy.ContextDialer).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return &externalRefConn{Conn: conn, release: release}, nil
 }
 
 func (m *externalCoreManager) urlTest(
@@ -283,10 +351,11 @@ func (m *externalCoreManager) urlTest(
 	configJSON []byte,
 	testURL string,
 ) (int, error) {
-	proc, err := m.getOrStart(ctx, coreName, exePath, nodeID, configJSON)
+	proc, release, err := m.acquire(ctx, coreName, exePath, nodeID, configJSON)
 	if err != nil {
 		return 0, err
 	}
+	defer release()
 	d, err := proxy.SOCKS5("tcp", proc.socksAddr, &proxy.Auth{User: proc.user, Password: proc.pass}, proxy.Direct)
 	if err != nil {
 		return 0, err
@@ -331,6 +400,7 @@ func (m *externalCoreManager) evictNodes(ids ...string) {
 	m.mu.Lock()
 	for k, p := range m.procs {
 		if _, match := idSet[p.nodeID]; match {
+			p.evicted = true
 			toStop = append(toStop, p)
 			delete(m.procs, k)
 		}
@@ -344,8 +414,10 @@ func (m *externalCoreManager) evictNodes(ids ...string) {
 func (m *externalCoreManager) evictCore(coreName string) {
 	var toStop []*externalCoreProc
 	m.mu.Lock()
+	m.gen++
 	for k, p := range m.procs {
 		if p.coreName == coreName {
+			p.evicted = true
 			toStop = append(toStop, p)
 			delete(m.procs, k)
 		}
@@ -358,8 +430,10 @@ func (m *externalCoreManager) evictCore(coreName string) {
 
 func (m *externalCoreManager) closeAll() {
 	m.mu.Lock()
+	m.gen++
 	toStop := make([]*externalCoreProc, 0, len(m.procs))
 	for _, p := range m.procs {
+		p.evicted = true
 		toStop = append(toStop, p)
 	}
 	clear(m.procs)

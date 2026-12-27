@@ -246,7 +246,7 @@ func (s *Service) SaveCustomProxy(update CustomProxyUpdate) (ProxyConfig, error)
 
 	existing, err := s.loadProxyLocked()
 	if err != nil {
-		existing = defaultStoredProxy()
+		return existing.public(), err
 	}
 	customs := cloneStoredCustomProxies(existing.CustomProxies)
 
@@ -301,7 +301,7 @@ func (s *Service) SelectCustomProxy(id string) (ProxyConfig, error) {
 
 	existing, err := s.loadProxyLocked()
 	if err != nil {
-		existing = defaultStoredProxy()
+		return existing.public(), err
 	}
 	idx := findStoredCustomProxyIndex(existing.CustomProxies, id)
 	if idx < 0 {
@@ -331,7 +331,7 @@ func (s *Service) DeleteCustomProxy(id string) (ProxyConfig, error) {
 
 	existing, err := s.loadProxyLocked()
 	if err != nil {
-		existing = defaultStoredProxy()
+		return existing.public(), err
 	}
 	customs := cloneStoredCustomProxies(existing.CustomProxies)
 	idx := findStoredCustomProxyIndex(customs, id)

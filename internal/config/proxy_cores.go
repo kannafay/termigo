@@ -345,22 +345,27 @@ func (s *Service) InstallProxyCoreVersion(ctx context.Context, coreName, version
 		return ProxyCoresSnapshot{}, errors.New("无效的内核版本号")
 	}
 
+	// Serialize core installations so concurrent UI actions cannot race on staging files.
+	s.proxyCoreInstallMu.Lock()
 	// If already installed on disk, skip download and activate if requested.
 	if info, err := os.Stat(exeDest); err != nil || info.IsDir() || info.Size() == 0 {
 		rel, found := s.lookupCachedRelease(coreName, version)
 		if !found {
 			fetched, fetchErr := s.fetchCoreReleaseByTag(ctx, coreName, version)
 			if fetchErr != nil {
+				s.proxyCoreInstallMu.Unlock()
 				snap, _ := s.GetProxyCores()
 				return snap, fetchErr
 			}
 			rel = fetched
 		}
 		if err := s.downloadAndInstallCore(ctx, coreName, rel, exeDest); err != nil {
+			s.proxyCoreInstallMu.Unlock()
 			snap, _ := s.GetProxyCores()
 			return snap, err
 		}
 	}
+	s.proxyCoreInstallMu.Unlock()
 
 	if activate {
 		return s.SelectProxyCoreVersion(coreName, version)
@@ -391,7 +396,8 @@ func (s *Service) SelectProxyCoreVersion(coreName, version string) (ProxyCoresSn
 	s.proxyMu.Lock()
 	existing, err := s.loadProxyLocked()
 	if err != nil {
-		existing = defaultStoredProxy()
+		s.proxyMu.Unlock()
+		return ProxyCoresSnapshot{}, err
 	}
 	switch coreName {
 	case ProxyCoreXray:
@@ -692,9 +698,11 @@ func (s *Service) downloadAndInstallCore(ctx context.Context, coreName string, r
 
 	expectedSHA := rel.SHA256
 	if expectedSHA == "" && rel.DigestURL != "" {
-		if fetched, err := s.fetchDigestSHA256(dlCtx, rel.DigestURL); err == nil {
-			expectedSHA = fetched
+		fetched, err := s.fetchDigestSHA256(dlCtx, rel.DigestURL)
+		if err != nil {
+			return errors.New("无法获取内核校验摘要，已中止安装")
 		}
+		expectedSHA = fetched
 	}
 
 	req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, rel.DownloadURL, nil)
@@ -740,8 +748,12 @@ func (s *Service) downloadAndInstallCore(ctx context.Context, coreName string, r
 	if err := os.MkdirAll(filepath.Dir(exeDest), 0700); err != nil {
 		return errors.New("无法创建内核安装目录")
 	}
-	stagePath := exeDest + ".tmp"
-	_ = os.Remove(stagePath)
+	stageFile, err := os.CreateTemp(filepath.Dir(exeDest), ".core-*.tmp")
+	if err != nil {
+		return errors.New("无法创建内核临时文件")
+	}
+	stagePath := stageFile.Name()
+	_ = stageFile.Close()
 	if err := extractCoreExecutable(tmpZipPath, coreName, stagePath); err != nil {
 		_ = os.Remove(stagePath)
 		return err

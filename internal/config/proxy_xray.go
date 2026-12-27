@@ -66,8 +66,13 @@ func sanitizeXrayValue(v any) any {
 
 // normalizeXrayOutboundMap upgrades legacy nested Xray/V2Ray outbound settings
 // ("vnext" / "servers") into the flat "settings" schema required by Xray v26.12+
-// (and supported by earlier v26.x releases as well).
+// and strips removed "allowInsecure" flags rejected by Xray v26.12+.
 func normalizeXrayOutboundMap(outbound map[string]any) {
+	if stream, ok := outbound["streamSettings"].(map[string]any); ok {
+		if tlsCfg, ok := stream["tlsSettings"].(map[string]any); ok {
+			delete(tlsCfg, "allowInsecure")
+		}
+	}
 	settings, ok := outbound["settings"].(map[string]any)
 	if !ok || len(settings) == 0 {
 		return
@@ -103,7 +108,9 @@ func normalizeXrayOutboundMap(outbound map[string]any) {
 }
 
 func normalizeXrayOutboundJSON(outboundJSON []byte) []byte {
-	if !bytes.Contains(outboundJSON, []byte(`"vnext"`)) && !bytes.Contains(outboundJSON, []byte(`"servers"`)) {
+	if !bytes.Contains(outboundJSON, []byte(`"vnext"`)) &&
+		!bytes.Contains(outboundJSON, []byte(`"servers"`)) &&
+		!bytes.Contains(outboundJSON, []byte(`"allowInsecure"`)) {
 		return outboundJSON
 	}
 	var m map[string]any
@@ -619,9 +626,6 @@ func buildXrayStreamFromQuery(q url.Values, defaultSecurity string) map[string]a
 		if alpn := splitCSV(q.Get("alpn")); len(alpn) > 0 {
 			tlsCfg["alpn"] = alpn
 		}
-		if parseBoolParam(q.Get("allowInsecure")) || parseBoolParam(q.Get("insecure")) {
-			tlsCfg["allowInsecure"] = true
-		}
 		if pcs := strings.TrimSpace(q.Get("pcs")); pcs != "" {
 			tlsCfg["pinnedPeerCertSha256"] = pcs
 		}
@@ -927,9 +931,6 @@ func buildXrayStreamFromClash(cfg map[string]any, defaultTLS bool) (map[string]a
 		if alpn := extractStringSlice(cfg["alpn"]); len(alpn) > 0 {
 			tlsCfg["alpn"] = alpn
 		}
-		if extractBool(cfg["skip-cert-verify"]) {
-			tlsCfg["allowInsecure"] = true
-		}
 		if pin := strings.TrimSpace(extractString(cfg["fingerprint"])); pin != "" {
 			tlsCfg["pinnedPeerCertSha256"] = pin
 		}
@@ -1184,6 +1185,7 @@ type cachedXrayEntry struct {
 
 type xrayNodeRuntime struct {
 	mu      sync.Mutex
+	gen     uint64
 	entries map[string]cachedXrayEntry
 }
 
@@ -1191,10 +1193,20 @@ func newXrayNodeRuntime() *xrayNodeRuntime {
 	return &xrayNodeRuntime{entries: make(map[string]cachedXrayEntry)}
 }
 
+func (r *xrayNodeRuntime) getCached(nodeID string, sum [32]byte) *core.Instance {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if existing, ok := r.entries[nodeID]; ok && existing.hash == sum {
+		return existing.instance
+	}
+	return nil
+}
+
 func (r *xrayNodeRuntime) getOrCreate(nodeID string, configJSON []byte) (*core.Instance, error) {
 	sum := sha256.Sum256(configJSON)
 
 	r.mu.Lock()
+	gen := r.gen
 	if existing, ok := r.entries[nodeID]; ok && existing.hash == sum {
 		r.mu.Unlock()
 		return existing.instance, nil
@@ -1212,6 +1224,11 @@ func (r *xrayNodeRuntime) getOrCreate(nodeID string, configJSON []byte) (*core.I
 
 	var replaced *core.Instance
 	r.mu.Lock()
+	if r.gen != gen {
+		r.mu.Unlock()
+		_ = inst.Close()
+		return nil, errors.New("代理运行环境已重置")
+	}
 	if existing, ok := r.entries[nodeID]; ok {
 		if existing.hash == sum {
 			r.mu.Unlock()
@@ -1239,7 +1256,7 @@ func (c *xrayLifetimeConn) Close() error {
 	return c.Conn.Close()
 }
 
-func (r *xrayNodeRuntime) dial(ctx context.Context, nodeID string, configJSON []byte, addr string) (net.Conn, error) {
+func dialXrayInstance(ctx context.Context, inst *core.Instance, addr string) (net.Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -1250,10 +1267,6 @@ func (r *xrayNodeRuntime) dial(ctx context.Context, nodeID string, configJSON []
 	portNum, err := strconv.Atoi(portStr)
 	if err != nil || portNum < 1 || portNum > 65535 {
 		return nil, errors.New("目标地址格式无效")
-	}
-	inst, err := r.getOrCreate(nodeID, configJSON)
-	if err != nil {
-		return nil, err
 	}
 	// Xray's core.Dial binds the entire tunnel lifetime (routedDispatch) to the
 	// passed context rather than just the dial phase. Detach from the caller's
@@ -1269,13 +1282,41 @@ func (r *xrayNodeRuntime) dial(ctx context.Context, nodeID string, configJSON []
 	return &xrayLifetimeConn{Conn: conn, cancel: connCancel}, nil
 }
 
+func (r *xrayNodeRuntime) dial(ctx context.Context, nodeID string, configJSON []byte, addr string) (net.Conn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	inst, err := r.getOrCreate(nodeID, configJSON)
+	if err != nil {
+		return nil, err
+	}
+	return dialXrayInstance(ctx, inst, addr)
+}
+
 func (r *xrayNodeRuntime) urlTest(ctx context.Context, nodeID string, configJSON []byte, testURL string) (int, error) {
+	// Reuse an already-cached active instance if present, otherwise spin up a
+	// short-lived instance so batch speed tests never leak thousands of runtimes.
+	sum := sha256.Sum256(configJSON)
+	inst := r.getCached(nodeID, sum)
+	if inst == nil {
+		created, err := buildXrayInstance(configJSON)
+		if err != nil {
+			return 0, errors.New("无法初始化 Xray 代理节点")
+		}
+		if err := created.Start(); err != nil {
+			_ = created.Close()
+			return 0, errors.New("无法启动 Xray 代理节点")
+		}
+		defer created.Close()
+		inst = created
+	}
+
 	tr := &http.Transport{
 		DisableKeepAlives:     true,
 		TLSHandshakeTimeout:   6 * time.Second,
 		ResponseHeaderTimeout: 6 * time.Second,
 		DialContext: func(dialCtx context.Context, network, addr string) (net.Conn, error) {
-			conn, err := r.dial(dialCtx, nodeID, configJSON, addr)
+			conn, err := dialXrayInstance(dialCtx, inst, addr)
 			if err != nil {
 				return nil, err
 			}
@@ -1334,6 +1375,7 @@ func (r *xrayNodeRuntime) evict(ids ...string) {
 
 func (r *xrayNodeRuntime) closeAll() {
 	r.mu.Lock()
+	r.gen++
 	toClose := make([]*core.Instance, 0, len(r.entries))
 	for _, entry := range r.entries {
 		toClose = append(toClose, entry.instance)

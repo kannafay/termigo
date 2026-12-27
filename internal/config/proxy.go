@@ -2,6 +2,8 @@ package config
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -450,7 +452,7 @@ func (s *Service) SaveProxy(update ProxyUpdate) (ProxyConfig, error) {
 	defer s.proxyMu.Unlock()
 	existing, err := s.loadProxyLocked()
 	if err != nil {
-		existing = defaultStoredProxy()
+		return existing.public(), err
 	}
 	next, err := validateProxyUpdate(update, existing)
 	if err != nil {
@@ -734,7 +736,11 @@ func (a *appProxyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	var sysRaw rawSystemProxy
 	if active && resolved.Type == ProxySystem {
 		sysRaw = a.service.readSystemProxy()
-		if ep, ok := sysRaw.pick(false); ok {
+		scheme := ""
+		if req != nil && req.URL != nil {
+			scheme = req.URL.Scheme
+		}
+		if ep, ok := sysRaw.pickForScheme(scheme); ok {
 			resolved = ResolvedProxy{
 				Type:     ep.Type,
 				Address:  ep.Address,
@@ -757,8 +763,9 @@ func (a *appProxyTransport) transportFor(
 	bypassLocal bool,
 	sysRaw rawSystemProxy,
 ) *http.Transport {
+	passSum := sha256.Sum256([]byte(cfg.Password))
 	key := strconv.FormatUint(gen, 10) + "|" + strconv.FormatBool(active) + "|" + strconv.FormatBool(bypassLocal) + "|" +
-		cfg.Type + "|" + cfg.Address + "|" + strconv.Itoa(cfg.Port) + "|" + cfg.User + "|" + cfg.NodeID + "|" +
+		cfg.Type + "|" + cfg.Address + "|" + strconv.Itoa(cfg.Port) + "|" + cfg.User + "|" + hex.EncodeToString(passSum[:8]) + "|" + cfg.NodeID + "|" +
 		sysRaw.Source + "|" + sysRaw.Override + "|" + sysRaw.EnvNoProxy
 
 	a.mu.Lock()
