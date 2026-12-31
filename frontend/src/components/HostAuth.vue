@@ -6,7 +6,7 @@ import { Clipboard } from '@wailsio/runtime'
 import { Hosts, message, type CredentialEdit, type Host } from '../desktop'
 import { encryptCredentials, isVaultLockedError } from '../credentials'
 import { toast } from '../toast'
-import HostKey from './HostKey.vue'
+import HostKey, { type KeySource } from './HostKey.vue'
 import VaultDialog from './VaultDialog.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 import AppTooltip from './ui/AppTooltip.vue'
@@ -15,6 +15,9 @@ import SegmentedControl from './ui/SegmentedControl.vue'
 
 const props = withDefaults(defineProps<{ initial: Host; open?: boolean }>(), { open: true })
 const auth = shallowRef(props.initial.auth || 'auto')
+const keySource = shallowRef<KeySource>(
+  props.initial.keyId ? 'vault' : props.initial.identityFile ? 'path' : 'import',
+)
 const agentForward = shallowRef(!!props.initial.agentForward)
 const editing = shallowRef<'replace' | 'remove'>()
 const saved = computed(() => props.initial.hasSecret && auth.value === props.initial.auth && !editing.value)
@@ -33,7 +36,7 @@ let copyTimer: ReturnType<typeof setTimeout> | undefined
 let unmounted = false
 const storing = computed(() =>
   auth.value === 'key'
-    ? key.value?.importing
+    ? keySource.value === 'import' || keySource.value === 'paste'
     : auth.value === 'password' && (filled.value || editing.value === 'replace'),
 )
 const modes = [
@@ -179,6 +182,7 @@ function prepare() {
   const result = {
     auth: auth.value === 'auto' ? '' : auth.value,
     identityFile: '',
+    keyId: '',
     agentForward: agentForward.value,
     edit,
   }
@@ -187,6 +191,7 @@ function prepare() {
     const identity = key.value?.prepare()
     if (!identity) return null
     result.identityFile = identity.path
+    result.keyId = identity.keyId
     if (identity.importing) {
       edit.action = 'store'
       edit.secret = identity.passphrase
@@ -291,13 +296,19 @@ defineExpose({ prepare })
           {{ encryptCredentials ? t('填写后随主机加密保存') : t('填写后明文保存在本地主机配置中') }}
         </p>
       </template>
-      <HostKey v-else-if="auth === 'key'" ref="key" :initial-path="initial.identityFile" />
+      <HostKey
+        v-else-if="auth === 'key'"
+        ref="key"
+        v-model:source="keySource"
+        :initial-path="initial.identityFile"
+        :initial-key-id="initial.keyId"
+      />
       <p v-else class="options">{{ t('连接时由 SSH 客户端自动选择认证方式。') }}</p>
       <div class="options" v-if="initial.hasSecret && !saved">
         <span>{{ storing ? t('保存后替换原凭据') : t('保存后移除原凭据') }}</span>
         <button class="option" type="button" @click="undo">{{ t('撤销') }}</button>
       </div>
-      <p v-else-if="auth === 'key' && !saved" class="options">
+      <p v-else-if="auth === 'key' && !saved && keySource !== 'vault'" class="options">
         <LockKeyhole v-if="storing && encryptCredentials" :size="14" aria-hidden="true" />
         <KeyRound v-else-if="storing" :size="14" aria-hidden="true" />
         {{
@@ -311,9 +322,7 @@ defineExpose({ prepare })
     </div>
     <div class="agent-row">
       <span class="agent-label">{{ t('SSH Agent 转发') }}</span>
-      <AppTooltip :text="t('允许远端会话通过本机 OpenSSH Agent 认证，仅对可信主机开启')" side="left">
-        <AppSwitch v-model="agentForward" :aria-label="t('SSH Agent 转发')" />
-      </AppTooltip>
+      <AppSwitch v-model="agentForward" :aria-label="t('SSH Agent 转发')" />
     </div>
   </div>
   <VaultDialog :open="open && vaultOpen" @unlocked="resumeReveal" @close="cancelVault" />

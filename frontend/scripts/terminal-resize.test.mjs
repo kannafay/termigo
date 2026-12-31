@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { stabilizeTerminalCellMetrics } from '../src/terminal/cellMetrics.ts'
 import { createTerminalResizer } from '../src/terminal/resize.ts'
 
 function createFakeClock() {
@@ -181,5 +182,108 @@ test('ConPTY waits for repaint before next shrink and resumes immediately on out
     [70, 24],
     [60, 24],
     [55, 24],
+  ])
+})
+
+test('stabilizeTerminalCellMetrics keeps row height invariant across row-count changes at fractional DPI', () => {
+  const rowEl = { style: {} }
+  const screenEl = { style: {} }
+  const bufferService = { cols: 80, rows: 31 }
+  let spacingCalls = 0
+  const renderer = {
+    _coreBrowserService: { dpr: 1.25 },
+    _bufferService: bufferService,
+    _rowElements: [rowEl],
+    _screenElement: screenEl,
+    dimensions: {
+      device: { cell: { width: 11, height: 24 }, canvas: { width: 0, height: 0 } },
+      css: { cell: { width: 0, height: 0 }, canvas: { width: 0, height: 0 } },
+    },
+    _updateDimensions() {
+      // Simulate xterm 6's rounding formula that leaks row count into cell height.
+      const { device, css } = this.dimensions
+      device.canvas.width = device.cell.width * bufferService.cols
+      device.canvas.height = device.cell.height * bufferService.rows
+      css.canvas.width = Math.round(device.canvas.width / 1.25)
+      css.canvas.height = Math.round(device.canvas.height / 1.25)
+      css.cell.width = css.canvas.width / bufferService.cols
+      css.cell.height = css.canvas.height / bufferService.rows
+      rowEl.style.height = `${css.cell.height}px`
+      rowEl.style.lineHeight = `${css.cell.height}px`
+    },
+    _setDefaultSpacing() {
+      spacingCalls++
+    },
+  }
+  const terminal = {
+    get cols() {
+      return bufferService.cols
+    },
+    get rows() {
+      return bufferService.rows
+    },
+    _core: { _renderService: { _renderer: { value: renderer } } },
+  }
+
+  assert.equal(stabilizeTerminalCellMetrics(terminal), true)
+  assert.equal(spacingCalls, 1)
+  assert.equal(renderer.dimensions.css.cell.height, 19.2)
+  assert.equal(rowEl.style.height, '19.2px')
+  assert.equal(rowEl.style.lineHeight, '19.2px')
+
+  for (const rows of [29, 30, 32, 33, 34]) {
+    bufferService.rows = rows
+    renderer._updateDimensions()
+    assert.equal(renderer.dimensions.css.cell.height, 19.2)
+    assert.equal(rowEl.style.height, '19.2px')
+    assert.equal(rowEl.style.lineHeight, '19.2px')
+    assert.equal(screenEl.style.height, `${19.2 * rows}px`)
+  }
+})
+
+test('reconnecting while a previous resize RPC is in flight still syncs the replacement session', async () => {
+  const clock = createFakeClock()
+  let currentSession = 'ssh-1'
+  let size = { cols: 80, rows: 24 }
+  const sent = []
+  const firstRpc = Promise.withResolvers()
+
+  const resizer = createTerminalResizer({
+    conpty: () => false,
+    canFit: () => true,
+    session: () => currentSession,
+    size: () => size,
+    fit: () => {},
+    sendResize: async (session, cols, rows) => {
+      sent.push([session, cols, rows])
+      if (session === 'ssh-1') await firstRpc.promise
+    },
+    onError: () => assert.fail('unexpected error'),
+    remoteThrottleMs: 0,
+    raf: clock.raf,
+    cancelRaf: clock.cancelRaf,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+    now: clock.now,
+  })
+  resizer.resetSession('ssh-1', 80, 24)
+  size = { cols: 100, rows: 30 }
+  resizer.immediate()
+  assert.deepEqual(sent, [['ssh-1', 100, 30]])
+
+  // Reconnect while ssh-1 resize is still pending.
+  currentSession = 'ssh-2'
+  resizer.resetSession('ssh-2', 80, 24)
+  size = { cols: 120, rows: 32 }
+  resizer.immediate()
+  // Blocked by in-flight ssh-1 RPC until it resolves.
+  assert.deepEqual(sent, [['ssh-1', 100, 30]])
+
+  firstRpc.resolve()
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.deepEqual(sent, [
+    ['ssh-1', 100, 30],
+    ['ssh-2', 120, 32],
   ])
 })

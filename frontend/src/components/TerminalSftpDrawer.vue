@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, onBeforeUnmount, provide, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, provide, shallowRef, useTemplateRef, watch } from 'vue'
 import {
+  ArrowLeftRight,
   CornerDownRight,
   ExternalLink,
   Files,
@@ -18,7 +19,7 @@ import {
 import type { SftpConnection } from '../composables/sftpConnection'
 import type { FileOpenMode } from '../editor/preferences'
 import { transferKey, useTransfers } from '../composables/useTransfers'
-import { Sessions, type Host } from '../desktop'
+import { Sessions, type Host, type TerminalDrawerTransfer } from '../desktop'
 import { type SftpDock } from '../terminal/dock'
 import { resolveHomeTildePath, wslUncPath } from '../terminal/cwd'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
@@ -30,17 +31,23 @@ import TransferQueue from './TransferQueue.vue'
 
 const props = defineProps<{
   host: Host | null
+  hostLabel?: string
+  canSwitchToFocused?: boolean
+  focusedHostLabel?: string
   wslDistro?: string
   active: boolean
   dock: SftpDock
   dragging?: boolean
   followCwd: boolean
+  canFollow?: boolean
   cwd: string
   forceSync?: { path: string; seq: number }
+  initialDrawer?: TerminalDrawerTransfer
 }>()
 const emit = defineEmits<{
   setDock: [dock: SftpDock]
   toggleFollow: []
+  switchToFocused: []
   popout: [path: string]
   openEditor: [file: { path: string; name: string }, connection?: SftpConnection, mode?: FileOpenMode]
   syncToTerminal: [path: string]
@@ -60,6 +67,7 @@ const promptView = computed<typeof prompt.value>((prev) => prompt.value ?? prev)
 
 const homePath = shallowRef('')
 let localHomeRequested = false
+let remoteHomeRequested = false
 
 function isSamePath(a: string, b: string): boolean {
   if (!a || !b) return a === b
@@ -78,9 +86,27 @@ function ensureLocalHome() {
     })
 }
 
+function ensureRemoteHome() {
+  if (!props.host || homePath.value || remoteHomeRequested) return
+  const sid = remoteRef.value?.getTransferPayload().sessionId
+  if (!sid) return
+  remoteHomeRequested = true
+  void Sessions.RemoteDirectory(sid, '')
+    .then((dir) => {
+      if (dir.path) homePath.value = dir.path
+    })
+    .catch(() => {
+      remoteHomeRequested = false
+    })
+}
+
 function resolveDrawerPath(cwd: string): string {
   if (!cwd) return ''
   if (props.host) {
+    if ((cwd === '~' || cwd.startsWith('~/')) && !homePath.value) {
+      ensureRemoteHome()
+      return ''
+    }
     return resolveHomeTildePath(cwd, homePath.value, false)
   }
   if (props.wslDistro) {
@@ -98,12 +124,26 @@ function resolveDrawerPath(cwd: string): string {
   return cwd
 }
 
-const initialPath = resolveDrawerPath(props.cwd || '')
+const remoteRef = useTemplateRef('remoteRef')
+const initialPath = props.initialDrawer?.path || resolveDrawerPath(props.cwd || '')
 const currentRemotePath = shallowRef(initialPath)
 const syncPath = shallowRef<{ path: string; seq: number }>()
 let syncSeq = 0
 let lastSyncedCwd = initialPath
 const canSyncToTerminal = computed(() => !!currentRemotePath.value && currentRemotePath.value !== '此电脑')
+
+function getTransferPayload(): TerminalDrawerTransfer {
+  const remotePayload = remoteRef.value?.getTransferPayload()
+  return {
+    open: true,
+    dock: props.dock,
+    follow: props.followCwd,
+    host: props.host ?? undefined,
+    path: remotePayload?.path || currentRemotePath.value || '',
+    sessionId: props.host ? (remotePayload?.sessionId || '') : '',
+  }
+}
+defineExpose({ getTransferPayload })
 
 watch(
   [() => props.cwd, () => props.wslDistro, () => props.followCwd, () => props.active, homePath],
@@ -133,6 +173,8 @@ watch(
 function onNavigate(path: string) {
   if (!homePath.value && !initialPath && path && path !== '此电脑') {
     homePath.value = path
+  } else if (props.host && !homePath.value && (props.cwd === '~' || props.cwd.startsWith('~/'))) {
+    ensureRemoteHome()
   }
   currentRemotePath.value = path
   const resolved = resolveDrawerPath(props.cwd)
@@ -140,7 +182,7 @@ function onNavigate(path: string) {
 }
 
 const drawerLabel = computed(() =>
-  props.host ? t('远程文件') : props.wslDistro ? t('WSL 文件') : t('本地文件'),
+  props.hostLabel || (props.host ? t('远程文件') : props.wslDistro ? t('WSL 文件') : t('本地文件')),
 )
 
 const dockItems = computed<Action[]>(() => [
@@ -249,17 +291,32 @@ onBeforeUnmount(cancelDrag)
       <div class="drawer-title">
         <GripVertical :size="12" class="drawer-grip" aria-hidden="true" />
         <FolderOpen :size="14" class="drawer-icon" aria-hidden="true" />
-        <span>{{ drawerLabel }}</span>
+        <span class="truncate">{{ drawerLabel }}</span>
       </div>
       <div class="drawer-actions">
+        <AppTooltip
+          v-if="canSwitchToFocused"
+          :text="focusedHostLabel ? t('切换到 {0}', focusedHostLabel) : t('切换到当前分屏主机')"
+          side="bottom"
+        >
+          <button
+            type="button"
+            class="drawer-btn"
+            :aria-label="focusedHostLabel ? t('切换到 {0}', focusedHostLabel) : t('切换到当前分屏主机')"
+            @click="emit('switchToFocused')"
+          >
+            <ArrowLeftRight :size="13" aria-hidden="true" />
+          </button>
+        </AppTooltip>
         <AppTooltip :text="followTitle" side="bottom">
           <button
             type="button"
             class="drawer-btn"
             :class="{ active: followCwd }"
             :aria-pressed="followCwd"
+            :disabled="canFollow === false"
             :aria-label="t('目录跟随')"
-            @click="emit('toggleFollow')"
+            @click="canFollow !== false && emit('toggleFollow')"
           >
             <Link2 :size="13" aria-hidden="true" />
           </button>
@@ -311,9 +368,11 @@ onBeforeUnmount(cancelDrag)
     <div class="drawer-body">
       <SftpRemote
         v-if="host"
+        ref="remoteRef"
         :host="host"
         :active="active"
         :initial-path="initialPath"
+        :leased-session-id="initialDrawer?.sessionId || undefined"
         :sync-path="syncPath"
         embedded
         @open-editor="(file, conn, mode) => emit('openEditor', file, conn, mode)"
@@ -376,9 +435,9 @@ onBeforeUnmount(cancelDrag)
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px;
   height: 28px;
-  padding: 0 6px 0 8px;
+  padding: 0 4px 0 6px;
   border-bottom: 1px solid var(--group-divider);
   background: color-mix(in srgb, var(--panel) 55%, var(--canvas));
   cursor: grab;
@@ -388,13 +447,15 @@ onBeforeUnmount(cancelDrag)
   cursor: grabbing;
 }
 .drawer-title {
+  flex: 1 1 auto;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   color: var(--ink);
   font-size: 12px;
   font-weight: 550;
+  white-space: nowrap;
 }
 .drawer-grip {
   flex: none;
@@ -411,7 +472,7 @@ onBeforeUnmount(cancelDrag)
 .drawer-actions {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   flex: none;
   cursor: default;
 }
@@ -419,22 +480,24 @@ onBeforeUnmount(cancelDrag)
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
   color: var(--muted);
 }
-.drawer-btn:enabled:hover,
-.drawer-btn[data-state='open'] {
+@container (width < 200px) {
+  .drawer-icon {
+    display: none;
+  }
+}
+.drawer-btn:not(.active):enabled:hover,
+.drawer-btn:not(.active)[data-state='open'] {
   background: var(--hover);
   color: var(--ink);
 }
 .drawer-btn.active {
   background: var(--accent-soft);
   color: var(--accent);
-}
-.drawer-btn.active:enabled:hover {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .drawer-body {
   position: relative;

@@ -49,6 +49,7 @@ export function useFileDrop(remote: boolean) {
 
   if (remote) {
     const stop = Events.On('sftp:drop', ({ data }) => {
+      over.value = undefined
       if (!external.value || typeof data?.target !== 'string' || !Array.isArray(data.files)) return
       const target = document.getElementById(data.target)
       if (target?.closest('.directory-list')?.id !== id) return
@@ -56,6 +57,9 @@ export function useFileDrop(remote: boolean) {
     })
     onScopeDispose(stop)
   }
+  watch(external, (ok) => {
+    if (!ok) over.value = undefined
+  })
   watch(dragging, (drag) => {
     if (!drag) over.value = undefined
   })

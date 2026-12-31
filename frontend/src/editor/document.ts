@@ -49,7 +49,7 @@ export function bindDocument(
       model.pushStackElement()
       buffer.text = text
     },
-    select(id: number | null, name: string, text: string) {
+    select(id: number | null, name: string, text: string, preserveView = false) {
       let next = id === null ? undefined : buffers.get(id)
       if (id !== null && !next) {
         next = { model: createModel(text, name), text, state: null }
@@ -64,10 +64,15 @@ export function bindDocument(
       }
       // Echoes from v-model and successful saves must not clear the undo stack.
       if (!current || current.text === text) return
+      const state = preserveView ? view.saveViewState() : null
       current.text = text
       view.setValue(text)
-      view.setPosition({ lineNumber: 1, column: 1 })
-      view.setScrollPosition({ scrollTop: 0, scrollLeft: 0 })
+      if (preserveView) {
+        if (state) view.restoreViewState(state)
+      } else {
+        view.setPosition({ lineNumber: 1, column: 1 })
+        view.setScrollPosition({ scrollTop: 0, scrollLeft: 0 })
+      }
     },
     keep(ids: readonly number[]) {
       const open = new Set(ids)

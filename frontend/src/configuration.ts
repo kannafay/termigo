@@ -59,6 +59,15 @@ export function isEncryptedConfig(text: string): boolean {
   }
 }
 
+export function isPlainBundleConfig(text: string): boolean {
+  try {
+    const data = JSON.parse(text.replace(/^\uFEFF/, ''))
+    return data?.format === format && data?.version === 2
+  } catch {
+    return false
+  }
+}
+
 function readStoredSnippets(storage: Storage): Snippet[] {
   try {
     const raw = JSON.parse(storage.getItem('terminalSnippets') ?? '[]')
@@ -301,6 +310,7 @@ const preferenceStorageKeys = [
   'sidebarWidth',
   'hostGroupOrder',
   'hostCollapsedGroups',
+  'hostExpandedGroups',
   'autoReconnect',
   'confirmCloseTab',
   'recoverDrafts',
@@ -327,6 +337,7 @@ const hostStorageKeys = [
   'hostFolders',
   'hostGroupOrder',
   'hostCollapsedGroups',
+  'hostExpandedGroups',
   'dismissedPasswordPrompts',
 ] as const
 

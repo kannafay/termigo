@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed } from 'vue'
-import { File, Folder } from 'lucide-vue-next'
 import type { Entry } from '../desktop'
 import { parsePermissions, symbolicPermissions, togglePermission } from '../composables/filePermissions'
+import { projectFileIcon, projectFolderIcon } from './projectFileIcon'
 import AppCheckbox from './ui/AppCheckbox.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
@@ -20,9 +20,9 @@ const groups = [
   { get label() { return t('其他用户') }, bits: [0o004, 0o002, 0o001] },
 ]
 const special = [
-  { label: 'SetUID', bit: 0o4000, get hint() { return t('设置用户 ID 位') } },
-  { label: 'SetGID', bit: 0o2000, get hint() { return t('设置组 ID 位') } },
-  { label: 'Sticky', bit: 0o1000, get hint() { return t('设置粘滞位') } },
+  { label: 'SetUID', bit: 0o4000 },
+  { label: 'SetGID', bit: 0o2000 },
+  { label: 'Sticky', bit: 0o1000 },
 ]
 function toggle(bit: number) {
   if (item.permissions) code.value = togglePermission(preview.value, bit, item.permissions)
@@ -37,9 +37,9 @@ function showFullMode() {
 
 <template>
   <div class="target">
-    <component :is="folder ? Folder : File" :size="16" />
-    <AppTooltip :text="item.name">
-      <bdi class="truncate">{{ item.name }}</bdi>
+    <component :is="folder ? projectFolderIcon(item.name) : projectFileIcon(item.name)" :size="16" aria-hidden="true" />
+    <AppTooltip :text="item.name" when-truncated>
+      <bdi class="target-name truncate">{{ item.name }}</bdi>
     </AppTooltip>
     <code>{{ mode === undefined ? '—' : symbolicPermissions(mode) }}</code>
   </div>
@@ -66,15 +66,15 @@ function showFullMode() {
       </tbody>
     </table>
     <div class="special">
-      <AppTooltip v-for="flag in special" :key="flag.bit" :text="flag.hint">
-        <AppCheckbox
-          :disabled="busy"
-          :model-value="!!(preview & flag.bit)"
-          @update:model-value="toggle(flag.bit)"
-        >
-          {{ flag.label }}
-        </AppCheckbox>
-      </AppTooltip>
+      <AppCheckbox
+        v-for="flag in special"
+        :key="flag.bit"
+        :disabled="busy"
+        :model-value="!!(preview & flag.bit)"
+        @update:model-value="toggle(flag.bit)"
+      >
+        {{ flag.label }}
+      </AppCheckbox>
     </div>
   </div>
   <label class="octal">
@@ -100,21 +100,28 @@ function showFullMode() {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 .target svg {
+  flex: none;
   color: var(--accent);
 }
+.target-name {
+  min-width: 0;
+  font-weight: 500;
+  color: var(--ink);
+}
 .target code {
+  flex: none;
   margin-left: auto;
   color: var(--muted);
-  font: 13px var(--mono);
+  font: 12.5px var(--mono);
   user-select: text;
 }
 .matrix {
-  border: 1px solid var(--input-border);
-  border-radius: var(--control-radius);
-  background: var(--field-surface);
-  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--group-surface);
+  padding: 6px 14px;
 }
 table {
   width: 100%;
@@ -139,7 +146,7 @@ th:first-child {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-top: 1px solid var(--separator);
+  border-top: 1px solid var(--group-divider);
   margin-top: 6px;
   padding-top: 6px;
 }

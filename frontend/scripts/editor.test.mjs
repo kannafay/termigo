@@ -129,6 +129,13 @@ test('discard and reload restore the remote text and cursor without creating a n
   ])
 })
 
+test('live external sync updates text while preserving view state', () => {
+  const { binding, calls, restored } = setup()
+  binding.select(1, 'a.txt', 'updated on disk', true)
+  assert.deepEqual(calls, [['replace', 'updated on disk']])
+  assert.deepEqual(restored, [{ file: 'a.txt' }])
+})
+
 test('closing the file releases the editor and ignores late changes', () => {
   const { binding, type, calls } = setup()
   binding.dispose()

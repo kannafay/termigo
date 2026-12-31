@@ -89,7 +89,7 @@ onBeforeUnmount(cancel)
 
 <template>
   <!-- Crossing the divider from another tooltip must not skip the delay. -->
-  <AppTooltipProvider :delay-duration="500" :skip-delay-duration="0">
+  <AppTooltipProvider :delay-duration="850" :skip-delay-duration="0">
     <AppTooltip
       :text="split ? t('拖动调整大小，双击均分') : t('拖动调整宽度，双击恢复默认')"
       :side="split === 'y' ? 'bottom' : 'right'"
@@ -130,6 +130,9 @@ onBeforeUnmount(cancel)
   outline: none;
   --wails-draggable: no-drag;
 }
+.resize-handle[hidden] {
+  display: none;
+}
 .resize-handle::before {
   content: '';
   position: absolute;
@@ -143,7 +146,7 @@ onBeforeUnmount(cancel)
   margin: 0;
 }
 .resize-handle[data-split]::before {
-  inset: 0 auto 0 50%;
+  inset: 0 auto 0 var(--split-line, 50%);
   width: 0;
   background: none;
   border-left: 1px solid var(--border);
@@ -153,7 +156,7 @@ onBeforeUnmount(cancel)
   cursor: row-resize;
 }
 .resize-handle[data-split='y']::before {
-  inset: 50% 0 auto;
+  inset: var(--split-line, 50%) 0 auto;
   width: auto;
   height: 0;
   border-left: 0;

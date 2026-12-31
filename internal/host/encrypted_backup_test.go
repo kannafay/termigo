@@ -117,3 +117,113 @@ func TestEncryptedBackupCrossDeviceMigration(t *testing.T) {
 		t.Fatalf("re-import: %+v %v", again, err)
 	}
 }
+
+func TestPlainBackupWithCredentialsRoundTrip(t *testing.T) {
+	t.Parallel()
+	src := New(t.TempDir())
+	src.EnablePlaintextDefault()
+
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pemBlock, err := ssh.MarshalPrivateKey(priv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pemText := string(pem.EncodeToMemory(pemBlock))
+
+	items, err := src.SaveCredential(
+		Host{Name: "bastion", Address: "gw.test", Port: 22, User: "ops", Auth: AuthKey},
+		CredentialEdit{Action: "store", PrivateKey: pemText},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bastion := items[0]
+	if _, err := src.SaveCredential(
+		Host{Name: "app", Address: "10.0.1.5", Port: 2222, User: "deploy", Auth: AuthPassword, JumpID: bastion.ID},
+		CredentialEdit{Action: "store", Secret: "plain-secret-123"},
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	const clientJSON = `{"groups":["Prod"],"snippets":[{"name":"Uptime","command":"uptime"}]}`
+	raw, err := src.ExportBackup(clientJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(raw, `"version": 2`) || !strings.Contains(raw, "plain-secret-123") || !strings.Contains(raw, "OPENSSH PRIVATE KEY") {
+		t.Fatalf("plain backup missing expected credential fields: %s", raw)
+	}
+
+	// Import into an encrypted destination profile: preview works before unlock, apply requires unlock.
+	dstEnc := New(t.TempDir())
+	preview, err := dstEnc.PreviewBackup(raw)
+	if err != nil || preview.Added != 2 || preview.Secrets != 2 || preview.Skipped != 0 {
+		t.Fatalf("unexpected preview: %+v %v", preview, err)
+	}
+	if _, err := dstEnc.ImportBackup(raw); !errors.Is(err, ErrLocked) {
+		t.Fatalf("expected ErrLocked on encrypted target, got %v", err)
+	}
+	if err := dstEnc.UnlockVault("dst-master-pass", true); err != nil {
+		t.Fatal(err)
+	}
+	importedEnc, err := dstEnc.ImportBackup(raw)
+	if err != nil || importedEnc.Added != 2 || importedEnc.Secrets != 2 {
+		t.Fatalf("unexpected encrypted target import: %+v %v", importedEnc, err)
+	}
+	for _, h := range importedEnc.Hosts {
+		secret, err := dstEnc.credential(h)
+		if err != nil {
+			t.Fatalf("decrypt imported secret for %s: %v", h.Name, err)
+		}
+		if h.Name == "app" && string(secret) != "plain-secret-123" {
+			t.Fatalf("password mismatch: %q", secret)
+		}
+		if h.Name == "bastion" && !strings.Contains(string(secret), "OPENSSH PRIVATE KEY") {
+			t.Fatalf("key mismatch")
+		}
+	}
+
+	// Import into a plaintext destination profile works without any vault unlock.
+	dstPlain := New(t.TempDir())
+	dstPlain.EnablePlaintextDefault()
+	importedPlain, err := dstPlain.ImportBackup(raw)
+	if err != nil || importedPlain.Added != 2 || importedPlain.Secrets != 2 {
+		t.Fatalf("unexpected plaintext target import: %+v %v", importedPlain, err)
+	}
+	again, err := dstPlain.ImportBackup(raw)
+	if err != nil || again.Added != 0 || again.Skipped != 2 || again.Secrets != 0 {
+		t.Fatalf("re-import plain backup: %+v %v", again, err)
+	}
+}
+
+func TestImportBackupRejectsInvalidSecretMetadata(t *testing.T) {
+	t.Parallel()
+	dst := New(t.TempDir())
+	dst.EnablePlaintextDefault()
+
+	badBackup := `{
+		"app": "Termigo",
+		"version": 2,
+		"hosts": [
+			{
+				"id": "bad-1",
+				"name": "corrupt-key",
+				"address": "10.0.0.5",
+				"port": 22,
+				"user": "root",
+				"auth": "key",
+				"hasSecret": false,
+				"keyFingerprint": "SHA256:fakefingerprint"
+			}
+		]
+	}`
+	if _, err := dst.PreviewBackup(badBackup); err == nil {
+		t.Fatal("expected PreviewBackup to reject !HasSecret with KeyFingerprint")
+	}
+	if _, err := dst.ImportBackup(badBackup); err == nil {
+		t.Fatal("expected ImportBackup to reject !HasSecret with KeyFingerprint")
+	}
+}

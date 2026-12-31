@@ -3,6 +3,7 @@ import { t } from '../i18n.ts'
 import { computed, shallowRef, watch } from 'vue'
 import { CircleOff, Columns2, ListChecks, Radio } from 'lucide-vue-next'
 import { useBroadcastContext, type BroadcastMode } from '../composables/useBroadcast'
+import { disambiguateTabLabels } from '../composables/tabLabels'
 import AppCheckbox from './ui/AppCheckbox.vue'
 import AppDialog from './ui/AppDialog.vue'
 import ScrollArea from './ui/ScrollArea.vue'
@@ -27,18 +28,79 @@ const currentTabTargets = computed(() => {
 const groupedTargets = computed(() => {
   const groups = new Map<
     number,
-    { tabKey: number; title: string; detail: string; items: { id: string; paneKey: number; index: number }[] }
+    {
+      tabKey: number
+      items: { id: string; paneKey: number; title: string; detail: string; displayTitle: string; paneTag?: number }[]
+    }
   >()
   for (const item of broadcast.targets.value) {
     if (!item.ready()) continue
     let entry = groups.get(item.tabKey)
     if (!entry) {
-      entry = { tabKey: item.tabKey, title: item.title, detail: item.detail, items: [] }
+      entry = { tabKey: item.tabKey, items: [] }
       groups.set(item.tabKey, entry)
     }
-    entry.items.push({ id: item.id, paneKey: item.paneKey, index: entry.items.length + 1 })
+    entry.items.push({
+      id: item.id,
+      paneKey: item.paneKey,
+      title: item.title,
+      detail: item.detail,
+      displayTitle: item.title,
+    })
   }
-  return [...groups.values()]
+
+  const list = [...groups.values()]
+  // Tag panes sharing the same host/title within a tab as "分屏 1 / 分屏 2",
+  // while mixed-host splits keep each pane's own title and endpoint cleanly.
+  const allItems = list.flatMap((group) => {
+    const perTabCounts = new Map<string, number>()
+    for (const item of group.items) {
+      const k = `${item.title}\0${item.detail}`
+      perTabCounts.set(k, (perTabCounts.get(k) ?? 0) + 1)
+    }
+    const perTabSeen = new Map<string, number>()
+    for (const item of group.items) {
+      const k = `${item.title}\0${item.detail}`
+      if ((perTabCounts.get(k) ?? 0) > 1) {
+        const next = (perTabSeen.get(k) ?? 0) + 1
+        perTabSeen.set(k, next)
+        item.paneTag = next
+      }
+    }
+    return group.items
+  })
+
+  // Disambiguate identical titles that appear across distinct tabs (ignoring intra-tab paneTag duplicates).
+  const distinctKeys: string[] = []
+  const keyToItems = new Map<string, typeof allItems>()
+  for (const group of list) {
+    const seenInTab = new Set<string>()
+    for (const item of group.items) {
+      const k = `${group.tabKey}\0${item.title}\0${item.detail}`
+      if (!seenInTab.has(k)) {
+        seenInTab.add(k)
+        distinctKeys.push(k)
+      }
+      const bucket = keyToItems.get(k)
+      if (bucket) bucket.push(item)
+      else keyToItems.set(k, [item])
+    }
+  }
+  const resolved = disambiguateTabLabels(
+    distinctKeys.map((k) => {
+      const sample = keyToItems.get(k)![0]!
+      return { baseLabel: sample.title }
+    }),
+  )
+  distinctKeys.forEach((k, idx) => {
+    const title = resolved[idx]!
+    const text = title.badge ? `${title.label} ${title.badge}` : title.label
+    for (const item of keyToItems.get(k)!) {
+      item.displayTitle = text
+    }
+  })
+
+  return list
 })
 
 const allLiveIds = computed(() => groupedTargets.value.flatMap((group) => group.items.map((item) => item.id)))
@@ -146,26 +208,28 @@ function apply() {
             </button>
           </div>
         </div>
-        <ScrollArea v-if="groupedTargets.length" class="target-scroll" fade padding="2px">
-          <div class="target-list">
-            <div v-for="group in groupedTargets" :key="group.tabKey" class="target-group">
-              <div v-for="item in group.items" :key="item.id" class="target-row">
-                <AppCheckbox
-                  :model-value="picked.has(item.id)"
-                  @update:model-value="toggleId(item.id, $event)"
-                >
-                  <span class="target-info">
-                    <span class="target-name truncate">
-                      {{ group.title }}
-                      <span v-if="group.items.length > 1" class="pane-tag">{{ t('分屏 {0}', item.index) }}</span>
+        <div v-if="groupedTargets.length" class="target-card">
+          <ScrollArea class="target-scroll" fade padding="0">
+            <div class="target-list">
+              <template v-for="group in groupedTargets" :key="group.tabKey">
+                <div v-for="item in group.items" :key="item.id" class="target-row">
+                  <AppCheckbox
+                    :model-value="picked.has(item.id)"
+                    @update:model-value="toggleId(item.id, $event)"
+                  >
+                    <span class="target-info">
+                      <span class="target-name">
+                        <span class="truncate">{{ item.displayTitle }}</span>
+                        <span v-if="item.paneTag" class="pane-tag">{{ t('分屏 {0}', item.paneTag) }}</span>
+                      </span>
+                      <small v-if="item.detail" class="target-detail truncate">{{ item.detail }}</small>
                     </span>
-                    <small v-if="group.detail" class="target-detail truncate">{{ group.detail }}</small>
-                  </span>
-                </AppCheckbox>
-              </div>
+                  </AppCheckbox>
+                </div>
+              </template>
             </div>
-          </div>
-        </ScrollArea>
+          </ScrollArea>
+        </div>
         <p v-else class="empty" role="status">{{ t('暂无可广播的活跃终端') }}</p>
       </div>
       <small v-if="draftMode !== 'off'" class="safety-hint">
@@ -192,18 +256,17 @@ function apply() {
 <style scoped>
 .broadcast-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 .note,
 .panel-note {
   padding: 12px 14px;
   border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  background: var(--group-surface);
 }
 .panel-note .note {
   padding: 0;
-  border: 0;
   background: transparent;
 }
 .note {
@@ -214,6 +277,7 @@ function apply() {
 }
 .selection {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .selection-bar {
@@ -221,6 +285,7 @@ function apply() {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-inline: 2px;
 }
 .selection-count {
   font-size: 12px;
@@ -240,23 +305,34 @@ function apply() {
 .link-btn:enabled:hover {
   background: var(--accent-soft);
 }
-.target-scroll {
-  max-height: min(240px, 38vh);
+.target-card {
   border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  background: var(--group-surface);
+  overflow: hidden;
+}
+.target-scroll {
+  max-height: min(360px, 52vh);
 }
 .target-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  padding: 4px;
-  gap: 2px;
 }
 .target-row {
+  position: relative;
   display: flex;
   align-items: center;
-  padding: 2px 6px;
-  border-radius: 7px;
+  min-width: 0;
+}
+.target-row + .target-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 0;
+  border-top: 1px solid var(--group-divider);
+  pointer-events: none;
 }
 .target-row:hover {
   background: var(--hover);
@@ -264,34 +340,39 @@ function apply() {
 .target-row :deep(.checkbox) {
   flex: 1;
   min-width: 0;
+  width: 100%;
   justify-content: flex-start;
-  padding: 4px 0;
+  padding: 9px 14px;
+  border-radius: 0;
   text-align: left;
 }
 .target-info {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   flex: 1;
+  gap: 1px;
 }
 .target-name {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   color: var(--ink);
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 500;
 }
 .pane-tag {
-  font-size: 11px;
-  color: var(--muted);
-  padding: 0 5px;
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--label);
+  padding: 1px 6px;
   border-radius: 4px;
-  background: var(--key-surface);
-  border: 1px solid var(--separator);
+  background: var(--hover);
 }
 .target-detail {
   color: var(--muted);
-  font-size: 12px;
-  font-family: var(--mono);
+  font: 11.5px/1.35 var(--mono);
 }
 .safety-hint {
   color: var(--muted);
@@ -299,7 +380,9 @@ function apply() {
   line-height: 1.45;
 }
 .empty {
-  padding: 20px 0;
+  padding: 24px 14px;
+  border-radius: 10px;
+  background: var(--group-surface);
   text-align: center;
   color: var(--muted);
   font-size: 13px;

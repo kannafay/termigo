@@ -192,3 +192,30 @@ test('resolveDrop previews the exact post-drop geometry and suppresses no-op dro
   assert.equal(swapDrop?.preview.x, 405)
   assert.equal(swapDrop?.preview.width, 392)
 })
+
+test('resolveExternalDrop and splitAt split any pane edge or outer edge for cross-host drag-drop', () => {
+  const layout = workspace(801, 601)
+  // Single pane: dropping near right edge splits pane 0 on the right.
+  const rightDrop = layout.resolveExternalDrop({ x: 700, y: 300 })
+  assert.equal(rightDrop?.targetKey, 0)
+  assert.equal(rightDrop?.position, 'right')
+
+  const key1 = layout.splitAt(0, 'right')
+  assert.equal(typeof key1, 'number')
+  assert.equal(layout.current, key1)
+  assert.deepEqual(layout.leafKeys(), [0, key1])
+
+  // Dropping on left edge of pane 0 inserts the new pane to the left of pane 0.
+  const key2 = layout.splitAt(0, 'left')
+  assert.equal(typeof key2, 'number')
+  assert.deepEqual(layout.leafKeys(), [key2, 0, key1])
+
+  // Dropping on outer bottom edge creates a full-width bottom pane.
+  const outerBottom = layout.resolveExternalDrop({ x: 400, y: 590 })
+  assert.equal(outerBottom?.targetKey, null)
+  assert.equal(outerBottom?.position, 'bottom')
+  const key3 = layout.splitAt(null, 'bottom')
+  assert.equal(typeof key3, 'number')
+  const bottomPane = layout.geometry.panes.find((p) => p.key === key3)
+  assert.equal(bottomPane?.width, 801)
+})

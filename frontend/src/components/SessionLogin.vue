@@ -141,10 +141,9 @@ function confirm() {
 <style scoped>
 .fingerprint {
   display: block;
-  padding: 10px 12px;
-  border-radius: var(--control-radius);
-  border: 1px solid var(--separator);
-  background: var(--segment-track);
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--group-surface);
   font: 12.5px/1.6 var(--mono);
   color: var(--ink);
   overflow-wrap: anywhere;

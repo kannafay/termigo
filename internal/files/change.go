@@ -180,8 +180,14 @@ func (remoteFolder) valid(name string) bool {
 	return name != "" && name != "." && name != ".." && utf8.ValidString(name) && !strings.ContainsAny(name, "/\\\x00")
 }
 
+func (d remoteFolder) touch() {
+	if d.activity != nil {
+		d.activity()
+	}
+}
+
 func (d remoteFolder) stat(name string) (fs.FileInfo, error) {
-	d.activity()
+	d.touch()
 	return d.client.Lstat(path.Join(d.path, name))
 }
 
@@ -248,6 +254,6 @@ func (d remoteFolder) remove(ctx context.Context, item Entry) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	d.activity()
+	d.touch()
 	return d.client.RemoveDirectory(target)
 }

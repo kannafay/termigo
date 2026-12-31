@@ -90,6 +90,15 @@ func (s *Service) encryptCredentialsLocked() (bool, error) {
 			return true, nil
 		}
 	}
+	keys, err := s.loadSSHKeysLocked()
+	if err != nil {
+		return false, err
+	}
+	for _, k := range keys {
+		if k.isEncrypted() {
+			return true, nil
+		}
+	}
 	return false, nil
 }
 
@@ -178,10 +187,20 @@ func (s *Service) SetCredentialEncryption(encrypted bool) error {
 			return err
 		}
 	}
+	keysChanged, originalKeys, err := s.convertSSHKeysEncryptionLocked(encrypted)
+	if err != nil {
+		if changed {
+			_ = s.persist(original)
+		}
+		return err
+	}
 	if s.onEncryptionChange != nil {
 		if err := s.onEncryptionChange(encrypted); err != nil {
 			if changed {
 				_ = s.persist(original)
+			}
+			if keysChanged {
+				_ = s.persistSSHKeysLocked(originalKeys)
 			}
 			return err
 		}
@@ -189,6 +208,9 @@ func (s *Service) SetCredentialEncryption(encrypted bool) error {
 	if err := s.persistSecurityLocked(encrypted); err != nil {
 		if changed {
 			_ = s.persist(original)
+		}
+		if keysChanged {
+			_ = s.persistSSHKeysLocked(originalKeys)
 		}
 		if s.onEncryptionChange != nil {
 			_ = s.onEncryptionChange(!encrypted)
@@ -209,12 +231,30 @@ func (s *Service) NeedsVault(ids ...string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	var keys []sshKeyRecord
+	keysLoaded := false
 	for _, id := range ids {
 		if id == "" {
 			continue
 		}
-		if i := index(items, id); i >= 0 && items[i].isEncryptedSecret() {
+		i := index(items, id)
+		if i < 0 {
+			continue
+		}
+		if items[i].isEncryptedSecret() {
 			return true, nil
+		}
+		if items[i].KeyID != "" {
+			if !keysLoaded {
+				keys, err = s.loadSSHKeysLocked()
+				if err != nil {
+					return false, err
+				}
+				keysLoaded = true
+			}
+			if ki := slices.IndexFunc(keys, func(r sshKeyRecord) bool { return r.ID == items[i].KeyID }); ki >= 0 && keys[ki].isEncrypted() {
+				return true, nil
+			}
 		}
 	}
 	return false, nil

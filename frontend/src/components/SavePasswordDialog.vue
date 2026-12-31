@@ -32,6 +32,7 @@ watch(
   (open) => {
     if (open) {
       remember.value = false
+      void loadCredentialEncryption()
     } else {
       vault.value = undefined
       error.value = ''

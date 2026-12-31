@@ -22,12 +22,22 @@ $hash = (Get-FileHash -LiteralPath $app.FullName -Algorithm SHA256).Hash
 if ((Get-FileHash -LiteralPath $update.FullName -Algorithm SHA256).Hash -ne $hash -or $update.Length -gt 128MB) {
     throw 'The update must be the same Termigo.exe and fit the updater size limit.'
 }
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$expectedEntries = @(
+    'Termigo/'
+    'Termigo/Termigo.exe'
+    'Termigo/data/'
+    'Termigo/data/cores/'
+    'Termigo/data/WebView2/'
+)
 $zip = [IO.Compression.ZipFile]::OpenRead($portable.FullName)
 try {
-    if ($zip.Entries.Count -ne 1 -or !$zip.GetEntry('Termigo.exe')) {
-        throw 'Expected only Termigo.exe at the root of the portable ZIP.'
+    $actualEntries = @($zip.Entries | ForEach-Object FullName | Sort-Object)
+    if (($actualEntries -join "`n") -cne (($expectedEntries | Sort-Object) -join "`n")) {
+        throw "Unexpected portable ZIP layout:`n$($actualEntries -join "`n")"
     }
-    $stream = $zip.GetEntry('Termigo.exe').Open()
+    $stream = $zip.GetEntry('Termigo/Termigo.exe').Open()
     try {
         if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne $hash) {
             throw 'Portable executable mismatch.'
@@ -37,6 +47,22 @@ try {
     }
 } finally {
     $zip.Dispose()
+}
+$extractDir = Join-Path ([IO.Path]::GetTempPath()) ("termigo-verify-" + [Guid]::NewGuid().ToString('N'))
+try {
+    [IO.Compression.ZipFile]::ExtractToDirectory($portable.FullName, $extractDir)
+    foreach ($rel in 'Termigo/data', 'Termigo/data/cores', 'Termigo/data/WebView2') {
+        if (!(Test-Path -LiteralPath (Join-Path $extractDir $rel) -PathType Container)) {
+            throw "Portable ZIP did not extract expected directory: $rel"
+        }
+    }
+    $extractedExe = Join-Path $extractDir 'Termigo/Termigo.exe'
+    if (!(Test-Path -LiteralPath $extractedExe -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $extractedExe -Algorithm SHA256).Hash -ne $hash) {
+        throw 'Extracted portable executable mismatch.'
+    }
+} finally {
+    if (Test-Path -LiteralPath $extractDir) { Remove-Item -LiteralPath $extractDir -Recurse -Force }
 }
 
 $checksums = foreach ($file in $setup, $portable, $update) {

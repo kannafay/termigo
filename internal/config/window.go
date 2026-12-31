@@ -94,6 +94,18 @@ func defaultBoundsForArea(area WorkArea) (x, y, width, height int) {
 // ResolveWindowBounds computes screen-safe DIP bounds from a saved WindowState
 // and the currently attached monitors' work areas.
 func ResolveWindowBounds(saved WindowState, areas []WorkArea, primary int) ResolvedWindowBounds {
+	validAreas := make([]WorkArea, 0, len(areas))
+	mappedPrimary := -1
+	for i, area := range areas {
+		if area.Width <= 0 || area.Height <= 0 {
+			continue
+		}
+		if i == primary {
+			mappedPrimary = len(validAreas)
+		}
+		validAreas = append(validAreas, area)
+	}
+	areas = validAreas
 	if len(areas) == 0 {
 		w := DefaultWindowWidth
 		h := DefaultWindowHeight
@@ -106,7 +118,9 @@ func ResolveWindowBounds(saved WindowState, areas []WorkArea, primary int) Resol
 			Maximized: saved.Maximized,
 		}
 	}
-	if primary < 0 || primary >= len(areas) {
+	if mappedPrimary >= 0 {
+		primary = mappedPrimary
+	} else {
 		primary = 0
 	}
 	primaryArea := areas[primary]

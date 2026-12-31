@@ -44,3 +44,24 @@ test('pickHostTabToActivate prefers terminal tab first and cycles across open ta
   assert.equal(pickHostTabToActivate(tabs, 'h-a', 1), 2)
   assert.equal(pickHostTabToActivate(tabs, 'h-b', 4), 4)
 })
+
+test('groupTabsByHost and pickHostTabToActivate include secondary hosts in mixed-host split tabs', () => {
+  const tabs = [
+    { key: 1, kind: 'terminal', host: hostA, hosts: [hostA, hostB], title: 'Prod API', panes: 2 },
+  ]
+  const grouped = groupTabsByHost(tabs, 1)
+  assert.deepEqual(Object.keys(grouped).sort(), ['h-a', 'h-b'])
+  assert.equal(grouped['h-a']?.[0]?.active, true)
+  assert.equal(grouped['h-b']?.[0]?.active, true)
+  assert.equal(pickHostTabToActivate(tabs, 'h-b', 0), 1)
+})
+
+test('tabHostIds ignores closed primary host when explicit live hosts list is provided', () => {
+  const tabs = [
+    { key: 1, kind: 'terminal', host: hostA, hosts: [hostB], title: 'Staging', panes: 1 },
+  ]
+  const grouped = groupTabsByHost(tabs, 1)
+  assert.deepEqual(Object.keys(grouped), ['h-b'])
+  assert.equal(pickHostTabToActivate(tabs, 'h-a', 0), null)
+  assert.equal(pickHostTabToActivate(tabs, 'h-b', 0), 1)
+})

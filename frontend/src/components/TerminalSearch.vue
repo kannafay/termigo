@@ -127,25 +127,31 @@ onBeforeUnmount(() => {
       </AppTooltip>
     </div>
     <span class="count" role="status">{{ count }}</span>
-    <button
-      class="icon-btn"
-      :aria-label="t('上一处')"
-      :disabled="!query || !results.resultCount"
-      @mousedown.prevent
-      @click="find(true)"
-    >
-      <ChevronUp />
-    </button>
-    <button
-      class="icon-btn"
-      :aria-label="t('下一处')"
-      :disabled="!query || !results.resultCount"
-      @mousedown.prevent
-      @click="find()"
-    >
-      <ChevronDown />
-    </button>
-    <button class="icon-btn" :aria-label="t('关闭搜索')" @click="emit('close')"><X /></button>
+    <AppTooltip :text="t('上一处')">
+      <button
+        class="icon-btn"
+        :aria-label="t('上一处')"
+        :disabled="!query || !results.resultCount"
+        @mousedown.prevent
+        @click="find(true)"
+      >
+        <ChevronUp />
+      </button>
+    </AppTooltip>
+    <AppTooltip :text="t('下一处')">
+      <button
+        class="icon-btn"
+        :aria-label="t('下一处')"
+        :disabled="!query || !results.resultCount"
+        @mousedown.prevent
+        @click="find()"
+      >
+        <ChevronDown />
+      </button>
+    </AppTooltip>
+    <AppTooltip :text="t('关闭搜索')">
+      <button class="icon-btn" :aria-label="t('关闭搜索')" @click="emit('close')"><X /></button>
+    </AppTooltip>
   </div>
 </template>
 

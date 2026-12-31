@@ -1,6 +1,13 @@
 import type { Component } from 'vue'
-import { Terminal } from 'lucide-vue-next'
-import { shellIconId, type ShellBrandIconId } from '../terminal/shells'
+import { SlidersHorizontal, Terminal } from 'lucide-vue-next'
+import { t } from '../i18n.ts'
+import { openSettingsSection } from '../settingsNav'
+import {
+  localShells,
+  shellIconId,
+  type ShellBrandIconId,
+} from '../terminal/shells'
+import type { Action } from './ui/ActionMenu.vue'
 import { createBrandSvgIcon } from './brandSvg'
 
 function createOfficialShellIcon(id: ShellBrandIconId): Component {
@@ -35,4 +42,22 @@ const shellIconMap: Record<ShellBrandIconId, Component> = {
 
 export function shellIcon(id?: string, name = ''): Component {
   return shellIconMap[shellIconId(id, name)]
+}
+
+export function buildLocalShellMenuActions(onOpen: (shellId: string) => void): Action[] {
+  const shells = localShells.value
+  const items: Action[] = shells.map((shell) => ({
+    label: shell.name,
+    icon: shellIcon(shell.id, shell.name),
+    run: () => onOpen(shell.id),
+  }))
+  if (shells.length > 1) {
+    items.push({
+      label: t('设置默认终端'),
+      icon: SlidersHorizontal,
+      separatorBefore: true,
+      run: () => openSettingsSection('terminal', 'defaultShell'),
+    })
+  }
+  return items
 }

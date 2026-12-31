@@ -10,8 +10,8 @@ import { resetGlobalProxy } from '../proxy'
 import {
   applyConfig,
   exportClientBundle,
-  exportConfig,
   isEncryptedConfig,
+  isPlainBundleConfig,
   maxBackupSize,
   readClientBundle,
   readConfig,
@@ -36,7 +36,7 @@ const picker = useTemplateRef('picker')
 const error = useErrorMessage()
 const restore = shallowRef(true)
 const restoreSnippets = shallowRef(true)
-const vault = shallowRef<{ create: boolean; next: 'export' | 'import' }>()
+const vault = shallowRef<{ create: boolean; next: 'exportPlain' | 'exportEncrypted' | 'importBundle' }>()
 let unmounted = false
 onBeforeUnmount(() => {
   unmounted = true
@@ -56,19 +56,20 @@ const exportPass = shallowRef('')
 const exportConfirm = shallowRef('')
 const exportError = useErrorMessage()
 
-// Encrypted import dialog state
+// Bundle import dialog state (v2 plain with credentials or encrypted)
 const decryptPrompt = shallowRef<{ name: string; raw: string }>()
 const decryptPromptView = computed<typeof decryptPrompt.value>((prev) => decryptPrompt.value ?? prev)
 const decryptPass = shallowRef('')
 const decryptError = useErrorMessage()
-const encryptedPending = shallowRef<{
+const bundlePending = shallowRef<{
+  mode: 'plain' | 'encrypted'
   name: string
   raw: string
   passphrase: string
   bundle: ClientBundle
-  result: Awaited<ReturnType<typeof Hosts.PreviewEncryptedBackup>>
+  result: Awaited<ReturnType<typeof Hosts.PreviewBackup>>
 }>()
-const encryptedPendingView = computed<typeof encryptedPending.value>((prev) => encryptedPending.value ?? prev)
+const bundlePendingView = computed<typeof bundlePending.value>((prev) => bundlePending.value ?? prev)
 
 // Selective reset dialog state
 const resetDialog = shallowRef(false)
@@ -96,35 +97,58 @@ async function run(work: () => Promise<void>, targetError?: typeof error) {
   }
 }
 
-function download() {
+async function ensureVaultReady(
+  next: 'exportPlain' | 'exportEncrypted' | 'importBundle',
+  targetError?: typeof error,
+): Promise<boolean> {
+  busy.value = true
+  try {
+    const encrypted = await loadCredentialEncryption()
+    if (unmounted) return false
+    if (encrypted) {
+      const state = await Hosts.VaultState()
+      if (unmounted) return false
+      if (state !== 'open') {
+        vault.value = { create: state === 'new', next }
+        return false
+      }
+    }
+    return true
+  } catch (e) {
+    if (!unmounted) {
+      if (targetError) targetError.value = e
+      else toast.error(message(e))
+    }
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function performPlainExport() {
   void run(async () => {
     if (!props.hosts) return
-    const saved = await Config.SaveBackup(exportConfig(props.hosts, props.groups, localStorage))
+    const bundle = exportClientBundle(props.groups, localStorage)
+    const raw = await Hosts.ExportBackup(bundle)
+    const saved = await Config.SaveBackup(raw)
     if (saved) toast.success(t('配置已导出'))
   })
+}
+
+async function download() {
+  if (busy.value || !props.hosts) return
+  if (props.hosts.some((h) => h.hasSecret)) {
+    const ok = await ensureVaultReady('exportPlain')
+    if (!ok || unmounted) return
+  }
+  performPlainExport()
 }
 
 async function openEncryptedExport() {
   if (busy.value || !props.hosts) return
   if (props.hosts.some((h) => h.hasSecret)) {
-    busy.value = true
-    try {
-      const encrypted = await loadCredentialEncryption()
-      if (unmounted) return
-      if (encrypted) {
-        const state = await Hosts.VaultState()
-        if (unmounted) return
-        if (state !== 'open') {
-          vault.value = { create: state === 'new', next: 'export' }
-          return
-        }
-      }
-    } catch (e) {
-      if (!unmounted) toast.error(message(e))
-      return
-    } finally {
-      busy.value = false
-    }
+    const ok = await ensureVaultReady('exportEncrypted')
+    if (!ok || unmounted) return
   }
   if (unmounted) return
   exportPass.value = ''
@@ -168,6 +192,21 @@ function preview() {
       decryptPrompt.value = { name: file.name, raw }
       return
     }
+    if (isPlainBundleConfig(raw)) {
+      const result = await Hosts.PreviewBackup(raw)
+      const bundle = readClientBundle(result.clientData)
+      restore.value = true
+      restoreSnippets.value = true
+      bundlePending.value = {
+        mode: 'plain',
+        name: file.name,
+        raw,
+        passphrase: '',
+        bundle,
+        result,
+      }
+      return
+    }
     const data = readConfig(raw)
     const result = await Hosts.ImportHosts(JSON.stringify(data.hosts), false)
     restore.value = true
@@ -186,7 +225,8 @@ function unlockEncryptedImport() {
     const bundle = readClientBundle(result.clientData)
     restore.value = true
     restoreSnippets.value = true
-    encryptedPending.value = {
+    bundlePending.value = {
+      mode: 'encrypted',
       name: item.name,
       raw: item.raw,
       passphrase: decryptPass.value,
@@ -215,32 +255,16 @@ function accept() {
   }, error)
 }
 
-async function acceptEncrypted() {
-  const transfer = encryptedPending.value
+async function acceptBundle() {
+  const transfer = bundlePending.value
   if (!transfer || busy.value) return
   if (transfer.result.secrets > 0) {
-    busy.value = true
-    try {
-      const encrypted = await loadCredentialEncryption()
-      if (unmounted || encryptedPending.value !== transfer) return
-      if (encrypted) {
-        const state = await Hosts.VaultState()
-        if (unmounted || encryptedPending.value !== transfer) return
-        if (state !== 'open') {
-          vault.value = { create: state === 'new', next: 'import' }
-          return
-        }
-      }
-    } catch (e) {
-      if (!unmounted && encryptedPending.value === transfer) error.value = e
-      return
-    } finally {
-      busy.value = false
-    }
+    const ok = await ensureVaultReady('importBundle', error)
+    if (!ok || unmounted || bundlePending.value !== transfer) return
   }
-  if (unmounted || encryptedPending.value !== transfer) return
+  if (unmounted || bundlePending.value !== transfer) return
   void run(async () => {
-    const { raw, passphrase, bundle, result } = transfer
+    const { mode, raw, passphrase, bundle, result } = transfer
     const occupied = new Set((result.hosts ?? []).map((item) => item.group))
     const empty = [...new Set([...props.groups, ...bundle.groups])].filter((name) => !occupied.has(name))
     const prefs = restore.value ? bundle.preferences : undefined
@@ -249,25 +273,30 @@ async function acceptEncrypted() {
       localStorage,
       empty,
       prefs,
-      () => Hosts.ImportEncryptedBackup(raw, passphrase),
+      () =>
+        mode === 'encrypted'
+          ? Hosts.ImportEncryptedBackup(raw, passphrase)
+          : Hosts.ImportBackup(raw),
       snippets,
     )
     emit('imported', merged.hosts ?? [], prefs)
-    encryptedPending.value = undefined
-    toast.success(t('加密配置已导入'))
+    bundlePending.value = undefined
+    toast.success(mode === 'encrypted' ? t('加密配置已导入') : t('配置已导入'))
   }, error)
 }
 
 function onVaultUnlocked() {
   const next = vault.value?.next
   vault.value = undefined
-  if (next === 'export') {
+  if (next === 'exportPlain') {
+    performPlainExport()
+  } else if (next === 'exportEncrypted') {
     exportPass.value = ''
     exportConfirm.value = ''
     exportError.value = ''
     exportDialog.value = true
-  } else if (next === 'import') {
-    void acceptEncrypted()
+  } else if (next === 'importBundle') {
+    void acceptBundle()
   }
 }
 
@@ -293,7 +322,6 @@ function confirmReset() {
   void run(async () => {
     if (scope.preferences) {
       await resetGlobalProxy()
-      await Config.ResetWindowState()
     }
     if (scope.hosts) {
       await Hosts.ResetAll()
@@ -308,7 +336,7 @@ function confirmReset() {
 
 function cancel() {
   pending.value = undefined
-  encryptedPending.value = undefined
+  bundlePending.value = undefined
   decryptPrompt.value = undefined
   exportDialog.value = false
   resetDialog.value = false
@@ -330,20 +358,16 @@ function cancel() {
         <div class="row">
           <div>
             <h3>{{ t('导出配置') }}</h3>
-            <p>{{ t('将主机、分组和偏好设置保存为 JSON 文件。') }}</p>
+            <p>{{ t('导出主机、已保存凭据、命令片段与偏好设置。') }}</p>
           </div>
-          <button class="button compact-btn" :disabled="busy || !hosts" @click="download">
-            <Download :size="15" />{{ t('导出') }}
-          </button>
-        </div>
-        <div class="row">
-          <div>
-            <h3>{{ t('加密导出配置') }}</h3>
-            <p>{{ t('使用口令加密导出主机、已保存凭据和命令片段。') }}</p>
+          <div class="row-actions">
+            <button class="button compact-btn" :disabled="busy || !hosts" @click="download">
+              <Download :size="15" />{{ t('导出') }}
+            </button>
+            <button class="button compact-btn" :disabled="busy || !hosts" @click="openEncryptedExport">
+              <LockKeyhole :size="15" />{{ t('加密导出') }}
+            </button>
           </div>
-          <button class="button compact-btn" :disabled="busy || !hosts" @click="openEncryptedExport">
-            <LockKeyhole :size="15" />{{ t('加密导出') }}
-          </button>
         </div>
         <div class="row">
           <div>
@@ -388,7 +412,7 @@ function cancel() {
       </div>
     </section>
 
-    <p class="note">{{ t('明文配置不含密码和私钥；跨设备迁移凭据与命令片段请使用加密导出。') }}</p>
+    <p class="note">{{ t('默认导出含已保存凭据，请妥善保管；跨设备传输建议使用加密导出。') }}</p>
     <p v-if="!hosts" class="warning" role="alert">{{ t('请先加载主机库') }}</p>
   </div>
 
@@ -482,37 +506,43 @@ function cancel() {
   </AppDialog>
 
   <AppDialog
-    :open="!!encryptedPending"
+    :open="!!bundlePending"
     :width="460"
-    :title="t('导入加密配置')"
-    :icon="ShieldCheck"
+    :title="bundlePendingView?.mode === 'encrypted' ? t('导入加密配置') : t('导入配置')"
+    :icon="bundlePendingView?.mode === 'encrypted' ? ShieldCheck : FileJson"
     :busy="busy"
     :error="error"
     @close="cancel"
   >
-    <div v-if="encryptedPendingView" class="summary">
-      <bdi>{{ encryptedPendingView.name }}</bdi>
+    <div v-if="bundlePendingView" class="summary">
+      <bdi>{{ bundlePendingView.name }}</bdi>
       <p>
         {{
-          t(
-            '新增 {0} 台主机 (含 {1} 项凭据)，跳过 {2} 台重复主机。',
-            encryptedPendingView.result.added,
-            encryptedPendingView.result.secrets,
-            encryptedPendingView.result.skipped,
-          )
+          bundlePendingView.result.secrets > 0
+            ? t(
+                '新增 {0} 台主机 (含 {1} 项凭据)，跳过 {2} 台重复主机。',
+                bundlePendingView.result.added,
+                bundlePendingView.result.secrets,
+                bundlePendingView.result.skipped,
+              )
+            : t(
+                '新增 {0} 台主机，跳过 {1} 台重复主机。',
+                bundlePendingView.result.added,
+                bundlePendingView.result.skipped,
+              )
         }}
       </p>
-      <p v-if="encryptedPendingView.result.keys" class="warning">
-        {{ t('{0} 台主机将改用密码认证，请重新选择私钥。', encryptedPendingView.result.keys) }}
+      <p v-if="bundlePendingView.result.keys" class="warning">
+        {{ t('{0} 台主机将改用密码认证，请重新选择私钥。', bundlePendingView.result.keys) }}
       </p>
-      <AppCheckbox v-if="encryptedPendingView.bundle.snippets.length" v-model="restoreSnippets" :disabled="busy">
-        {{ t('合并 {0} 条命令片段', encryptedPendingView.bundle.snippets.length) }}
+      <AppCheckbox v-if="bundlePendingView.bundle.snippets.length" v-model="restoreSnippets" :disabled="busy">
+        {{ t('合并 {0} 条命令片段', bundlePendingView.bundle.snippets.length) }}
       </AppCheckbox>
       <AppCheckbox v-model="restore" :disabled="busy">{{ t('覆盖本机偏好设置') }}</AppCheckbox>
     </div>
     <template #actions>
       <button class="button" data-autofocus :disabled="busy" @click="cancel">{{ t('取消') }}</button>
-      <button class="button primary" :disabled="busy" @click="acceptEncrypted">{{ t('确认导入') }}</button>
+      <button class="button primary" :disabled="busy" @click="acceptBundle">{{ t('确认导入') }}</button>
     </template>
   </AppDialog>
 
@@ -586,17 +616,20 @@ function cancel() {
 <style scoped>
 .transfer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 18px;
 }
 .summary {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 14px;
   justify-items: start;
 }
 .pref-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .pref-section h2 {
@@ -618,6 +651,17 @@ function cancel() {
   align-items: center;
   justify-content: space-between;
   padding: 12px 14px;
+}
+.row > div {
+  min-width: 0;
+}
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
 }
 .row + .row::before {
   content: '';
@@ -646,13 +690,6 @@ function cancel() {
 .note {
   padding-inline: 14px;
 }
-.compact-btn {
-  height: 32px;
-  padding-inline: 12px;
-  gap: 6px;
-  font-size: 13px;
-  flex-shrink: 0;
-}
 .danger-btn {
   color: var(--error);
   background: var(--danger-soft);
@@ -662,10 +699,12 @@ function cancel() {
 }
 .reset-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 .reset-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   border-radius: 10px;
   background: var(--group-surface);
   overflow: hidden;
@@ -705,6 +744,7 @@ function cancel() {
 }
 .reset-copy {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   min-width: 0;
   flex: 1;

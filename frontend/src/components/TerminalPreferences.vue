@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, shallowRef, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { ChevronDown, Highlighter, Minus, Plus, RotateCcw, Type } from 'lucide-vue-next'
 import { activeTheme } from '../appearance'
+import { settingsTarget } from '../settingsNav'
 import { ansiKeys } from '../terminal/palette'
 import {
   commitFontSize,
@@ -15,16 +16,49 @@ import {
   useTerminalPreferences,
 } from '../terminal/preferences'
 import { highlightRules, highlightsEnabled } from '../terminal/highlights'
+import { commandNotifyEnabled, setCommandNotify } from '../terminal/notify'
 import { defaultLocalShell, localShellError, localShells, setDefaultLocalShell } from '../terminal/shells'
 import { shellIcon } from './shellIcon'
 import AppCombobox from './ui/AppCombobox.vue'
 import AppSelect from './ui/AppSelect.vue'
+import AppSwitch from './ui/AppSwitch.vue'
 import ColorSwatch from './ui/ColorSwatch.vue'
 import HighlightRules from './HighlightRules.vue'
 
 const { family, size, setColor, resetColors, customized, error } = useTerminalPreferences()
 const highlightOpen = shallowRef(false)
 const ansiExpanded = shallowRef(false)
+const defaultShellRow = useTemplateRef<HTMLElement>('defaultShellRow')
+const flashingDefaultShell = shallowRef(false)
+let flashStartTimer: ReturnType<typeof setTimeout> | undefined
+let flashEndTimer: ReturnType<typeof setTimeout> | undefined
+
+function triggerDefaultShellFlash() {
+  clearTimeout(flashStartTimer)
+  clearTimeout(flashEndTimer)
+  flashingDefaultShell.value = false
+  flashStartTimer = setTimeout(() => {
+    defaultShellRow.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    flashingDefaultShell.value = true
+    flashEndTimer = setTimeout(() => {
+      flashingDefaultShell.value = false
+    }, 1600)
+  }, 140)
+}
+
+watch(
+  settingsTarget,
+  (target) => {
+    if (target?.page !== 'terminal' || target.focus !== 'defaultShell') return
+    void nextTick(triggerDefaultShellFlash)
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  clearTimeout(flashStartTimer)
+  clearTimeout(flashEndTimer)
+})
 const ansiPreviewKeys = ansiKeys.slice(0, 8)
 const enabledHighlightCount = computed(() => highlightRules.value.filter((rule) => rule.enabled).length)
 const shellOptions = computed(() =>
@@ -58,7 +92,7 @@ const ansiRows = computed(() => {
 })
 const font = shallowRef(family.value)
 const candidates = [
-  'Cascadia Mono', 'Cascadia Code', 'Consolas', 'JetBrains Mono', 'Fira Code', 'Source Code Pro',
+  'Consolas', 'Cascadia Mono', 'Cascadia Code', 'JetBrains Mono', 'Fira Code', 'Source Code Pro',
   'Lucida Console', 'Courier New',
 ]
 // If both generic fallbacks yield the same width, the named font resolved.
@@ -160,6 +194,7 @@ const preview = computed(() => ({
             :items="fonts"
             :maxlength="80"
             :icon="Type"
+            compact
           />
           <div class="field">
             <label :for="sizeId">{{ t('终端字号') }}</label>
@@ -215,7 +250,12 @@ const preview = computed(() => ({
     <section class="pref-section">
       <h3>{{ t('终端选项') }}</h3>
       <div class="pref-card section-rows">
-        <div v-if="shellOptions.length > 1" class="pref-row">
+        <div
+          v-if="shellOptions.length > 1"
+          ref="defaultShellRow"
+          class="pref-row"
+          :class="{ 'pref-flash': flashingDefaultShell }"
+        >
           <span class="row-label">{{ t('默认本地终端') }}</span>
           <AppSelect
             v-model="selectedShell"
@@ -224,6 +264,14 @@ const preview = computed(() => ({
             :items="shellOptions"
             hide-label
             compact
+          />
+        </div>
+        <div class="pref-row">
+          <span class="row-label">{{ t('耗时命令完成通知') }}</span>
+          <AppSwitch
+            :model-value="commandNotifyEnabled"
+            :aria-label="t('耗时命令完成通知')"
+            @update:model-value="setCommandNotify"
           />
         </div>
         <div class="pref-row">
@@ -343,6 +391,7 @@ const preview = computed(() => ({
 }
 .section-rows {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .pref-row {
   position: relative;
@@ -408,13 +457,17 @@ const preview = computed(() => ({
   justify-content: space-between;
   align-items: center;
   padding-inline: 3px;
-  height: var(--control-height);
-  font-size: 14px;
+  height: var(--control-height-sm);
+  font-size: 13px;
   background: var(--field-surface);
   color: var(--ink);
   border: 1px solid var(--input-border);
-  border-radius: var(--control-radius);
+  border-radius: var(--control-radius-sm);
   font-variant-numeric: tabular-nums;
+}
+.stepper .icon-btn {
+  width: 24px;
+  height: 24px;
 }
 .stepper:focus-within {
   border-color: var(--accent);
@@ -437,7 +490,7 @@ const preview = computed(() => ({
   padding: 0;
   text-align: center;
   color: var(--ink);
-  font: 14px/1 var(--font);
+  font: 13px/1 var(--font);
   font-variant-numeric: tabular-nums;
 }
 .stepper .size-input:focus {
@@ -585,10 +638,43 @@ const preview = computed(() => ({
     gap: 4px;
   }
 }
-.compact-btn {
-  height: 32px;
-  padding-inline: 12px;
-  gap: 6px;
-  font-size: 13px;
+.pref-row.pref-flash {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.pref-row.pref-flash:first-child {
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+}
+.pref-row.pref-flash:last-child {
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pref-row.pref-flash {
+    animation: pref-row-flash 1.5s var(--ease) both;
+  }
+  @keyframes pref-row-flash {
+    0% {
+      background: transparent;
+      box-shadow: inset 0 0 0 1.5px transparent;
+    }
+    18% {
+      background: color-mix(in srgb, var(--accent) 20%, transparent);
+      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 68%, transparent);
+    }
+    42% {
+      background: color-mix(in srgb, var(--accent) 5%, transparent);
+      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 20%, transparent);
+    }
+    66% {
+      background: color-mix(in srgb, var(--accent) 18%, transparent);
+      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent);
+    }
+    100% {
+      background: transparent;
+      box-shadow: inset 0 0 0 1.5px transparent;
+    }
+  }
 }
 </style>

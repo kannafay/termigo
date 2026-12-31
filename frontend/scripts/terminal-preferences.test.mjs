@@ -3,19 +3,26 @@ import test from 'node:test'
 import { colorKeys, terminalTheme } from '../src/terminal/palette.ts'
 import {
   commitFontSize,
+  defaultTerminalFont,
   inspectFontSize,
   maxSize,
   minSize,
   parseAppearance,
   parseFont,
+  terminalFont,
   useTerminalPreferences,
 } from '../src/terminal/preferences.ts'
+
+test('default terminal font matches VS Code Windows stack', () => {
+  assert.match(defaultTerminalFont, /^Consolas, 'Courier New'/)
+  assert.equal(terminalFont.value.fontFamily, defaultTerminalFont)
+})
 
 test('legacy font size survives first use, corrupt or out-of-range settings use defaults', () => {
   assert.equal(parseAppearance(null, '17').size, 17)
   assert.equal(parseAppearance('{', '17').size, 17)
   for (const size of [0, -3, 99, 14.5, '15px']) {
-    assert.equal(parseAppearance(JSON.stringify({ size }), null).size, 15)
+    assert.equal(parseAppearance(JSON.stringify({ size }), null).size, 14)
   }
   assert.equal(parseAppearance('{"size":20}', '16').size, 20)
   assert.equal(parseFont('  等距更纱黑体 SC  '), '等距更纱黑体 SC')

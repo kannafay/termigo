@@ -12,6 +12,7 @@ import {
   SelectValue,
   SelectViewport,
 } from 'reka-ui'
+import AppTooltip from './AppTooltip.vue'
 import ScrollArea from './ScrollArea.vue'
 import { useOverlayZIndex } from './dialogLayer'
 
@@ -64,27 +65,30 @@ const selectedSwatch = computed(() => selectedOption.value?.swatch)
         >
           <ScrollArea class="menu-scroll" padding="var(--menu-padding)">
             <SelectViewport>
-              <SelectItem
+              <AppTooltip
                 v-for="item in items"
                 :key="item.value"
-                class="menu-item select-item"
-                :value="item.value"
+                :text="item.detail ? `${item.label}\n${item.detail}` : item.label"
+                side="top"
+                when-truncated
               >
-                <span
-                  v-if="item.swatch"
-                  class="select-swatch"
-                  :style="{ backgroundColor: item.swatch }"
-                  aria-hidden="true"
-                />
-                <component :is="item.icon" v-else-if="item.icon" :size="15" aria-hidden="true" />
-                <span class="select-text">
-                  <SelectItemText>{{ item.label }}</SelectItemText>
-                  <small v-if="item.detail" class="select-detail truncate">{{ item.detail }}</small>
-                </span>
-                <SelectItemIndicator class="select-check">
-                  <Check :size="15" aria-hidden="true" />
-                </SelectItemIndicator>
-              </SelectItem>
+                <SelectItem class="menu-item select-item" :value="item.value">
+                  <span
+                    v-if="item.swatch"
+                    class="select-swatch"
+                    :style="{ backgroundColor: item.swatch }"
+                    aria-hidden="true"
+                  />
+                  <component :is="item.icon" v-else-if="item.icon" :size="15" aria-hidden="true" />
+                  <span class="select-text">
+                    <SelectItemText class="truncate">{{ item.label }}</SelectItemText>
+                    <small v-if="item.detail" class="select-detail truncate">{{ item.detail }}</small>
+                  </span>
+                  <SelectItemIndicator class="select-check">
+                    <Check :size="15" aria-hidden="true" />
+                  </SelectItemIndicator>
+                </SelectItem>
+              </AppTooltip>
             </SelectViewport>
           </ScrollArea>
         </SelectContent>
@@ -110,8 +114,16 @@ const selectedSwatch = computed(() => selectedOption.value?.swatch)
   font: 14px/1.5 var(--font);
   text-align: left;
 }
+.select-trigger:enabled:hover {
+  background: var(--field-hover);
+  border-color: var(--input-border-hover);
+}
 .select-trigger.compact {
-  height: 34px;
+  height: var(--control-height-sm);
+  padding: 0 9px 0 11px;
+  border: 1px solid var(--input-border);
+  border-radius: var(--control-radius-sm);
+  background: var(--field-surface);
   font-size: 13px;
 }
 .select-trigger:focus-visible,
@@ -162,6 +174,7 @@ const selectedSwatch = computed(() => selectedOption.value?.swatch)
   flex: 1;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .select-detail {
   font-size: 11px;
@@ -176,6 +189,7 @@ const selectedSwatch = computed(() => selectedOption.value?.swatch)
 @media (prefers-reduced-motion: no-preference) {
   .select-trigger {
     transition:
+      background-color 130ms var(--ease),
       border-color 110ms var(--focus-ease),
       box-shadow 110ms var(--focus-ease);
   }

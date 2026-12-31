@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
-import { computed, onBeforeUnmount, onMounted, reactive, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, shallowRef, useTemplateRef, watch } from 'vue'
 import {
   Activity,
   ArrowLeftRight,
@@ -8,6 +8,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Network,
   PanelBottom,
   PanelLeft,
   PanelRight,
@@ -17,30 +18,37 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-vue-next'
-import type { Host } from '../desktop'
+import { Sessions, type Host, type TabTransfer, type TerminalDrawerTransfer, type TerminalPaneTransfer } from '../desktop'
 import type { SftpConnection } from '../composables/sftpConnection'
 import type { FileOpenMode } from '../editor/preferences'
 import { formatTarget } from '../composables/useHosts'
+import { paneTargetIdentity, type PaneTarget } from '../composables/useTabs'
 import { confirmCloseTab, setConfirmCloseTab, splitActions } from '../composables/useTabActions'
 import { useBroadcastContext } from '../composables/useBroadcast'
+import { sidebarFolding } from '../composables/sidebarMotion'
 import { parseSftpDock, sftpDockStorageKey, type SftpDock } from '../terminal/dock'
 import {
   FILES_PANE_KEY,
+  type Axis,
+  type DockEdge,
   type PaneDropTarget,
   type PaneLayout,
 } from '../terminal/layout'
 import { serverMonitorEnabled, setServerMonitor, toggleServerMonitor } from '../terminal/monitor'
-import { localShellName } from '../terminal/shells'
+import { defaultLocalShell, localShellName } from '../terminal/shells'
 import { toast } from '../toast'
-import ServerMonitorBar from './ServerMonitorBar.vue'
 import TerminalPane from './TerminalPane.vue'
-import TerminalSftpDrawer from './TerminalSftpDrawer.vue'
 import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 import ResizeHandle from './ui/ResizeHandle.vue'
 
-type PaneState = { sessionId: string; connected: boolean; canMonitor: boolean; cwd: string; wslDistro: string }
+const ServerMonitorBar = defineAsyncComponent(() => import('./ServerMonitorBar.vue'))
+const SplitHostDialog = defineAsyncComponent(() => import('./SplitHostDialog.vue'))
+const PortForwardsDialog = defineAsyncComponent(() => import('./PortForwardsDialog.vue'))
+const TerminalSftpDrawer = defineAsyncComponent(() => import('./TerminalSftpDrawer.vue'))
+
+type PaneState = { sessionId: string; connected: boolean; canMonitor: boolean; canForward: boolean; cwd: string; wslDistro: string }
 
 const followStorageKey = 'terminalSftpFollow'
 
@@ -64,9 +72,14 @@ const props = defineProps<{
   tabKey: number
   title: string
   layout: PaneLayout
+  paneTargets: Record<number, PaneTarget>
   host: Host | null
+  hosts?: Host[]
   shell?: string
+  customTitle?: boolean
   initialPath?: string
+  adoptedPanes?: Record<number, TerminalPaneTransfer>
+  adoptedDrawer?: TerminalDrawerTransfer
   active: boolean
   skipForwards: boolean
   autoReconnect: boolean
@@ -83,11 +96,14 @@ const emit = defineEmits<{
 const broadcast = useBroadcastContext()
 const area = useTemplateRef('area')
 const panes = useTemplateRef('panes')
+const drawerRef = useTemplateRef('drawerRef')
 const paneStates = reactive<Record<number, PaneState>>({})
 
-const sftpMounted = shallowRef(false)
-const sftpDock = shallowRef<SftpDock>(readDock())
-const sftpFollow = shallowRef(readFollow())
+const sftpMounted = shallowRef(!!props.adoptedDrawer?.open || props.layout.hasPane(FILES_PANE_KEY))
+const sftpDock = shallowRef<SftpDock>(
+  props.adoptedDrawer?.dock ? parseSftpDock(props.adoptedDrawer.dock) : readDock(),
+)
+const sftpFollow = shallowRef(props.adoptedDrawer ? props.adoptedDrawer.follow : readFollow())
 const drawerForceSync = shallowRef<{ path: string; seq: number }>()
 let drawerForceSeq = 0
 
@@ -114,26 +130,162 @@ const paneDisplayIndex = computed(() => {
   return map
 })
 
+const hostById = computed(() => new Map((props.hosts ?? []).map((item) => [item.id, item])))
+
+function resolvePaneTarget(paneKey: number): PaneTarget {
+  const override = props.paneTargets[paneKey]
+  const rawHost = override !== undefined ? override.host : props.host
+  const liveHost = rawHost?.id && hostById.value.get(rawHost.id) ? hostById.value.get(rawHost.id)! : rawHost
+  const shell = override !== undefined ? override.shell : props.shell
+  const skipForwards = override?.skipForwards ?? (props.skipForwards || paneKey !== 0)
+  return { host: liveHost, shell, skipForwards }
+}
+
+function paneTargetTitle(paneKey: number): string {
+  const target = resolvePaneTarget(paneKey)
+  if (target.host) return target.host.name
+  if (paneKey === 0 && !props.host && props.customTitle) return props.title
+  return localShellName(target.shell)
+}
+
+const hasMixedHosts = computed(() => {
+  const ids = new Set<string>()
+  for (const pane of renderedTerminalPanes.value) {
+    const target = resolvePaneTarget(pane.key)
+    ids.add(paneTargetIdentity(target.host, target.shell))
+    if (ids.size > 1) return true
+  }
+  return false
+})
+
+const focusedTarget = computed(() => resolvePaneTarget(props.layout.current))
+const focusedIdentity = computed(() => paneTargetIdentity(focusedTarget.value.host, focusedTarget.value.shell))
 const focusedState = computed<PaneState>(
-  () => paneStates[props.layout.current] ?? { sessionId: '', connected: false, canMonitor: false, cwd: '', wslDistro: '' },
+  () => paneStates[props.layout.current] ?? { sessionId: '', connected: false, canMonitor: false, canForward: false, cwd: '', wslDistro: '' },
 )
-const monitorSession = computed(() => {
-  // Prefer a stable connected pane so switching focus between split panes of the
-  // same host never resets or re-polls the shared monitor bar.
+const forwardsOpen = shallowRef(false)
+const forwardsMounted = shallowRef(false)
+watch(forwardsOpen, (open) => {
+  if (open) forwardsMounted.value = true
+})
+const activeForwardCounts = reactive<Record<string, number>>({})
+const activeForwardCount = computed(() => activeForwardCounts[focusedState.value.sessionId] ?? 0)
+
+watch(
+  () => [focusedState.value.sessionId, focusedState.value.canForward] as const,
+  async ([sid, canForward]) => {
+    if (!sid || !canForward) return
+    try {
+      const list = (await Sessions.ListForwards(sid)) ?? []
+      activeForwardCounts[sid] = list.filter((item) => item.status === 'active').length
+    } catch {
+      // Ignore transient errors during teardown.
+    }
+  },
+  { immediate: true },
+)
+
+const monitorPaneKey = computed<number | undefined>(() => {
+  const focused = paneStates[props.layout.current]
+  if (focused?.canMonitor && focused.sessionId) return props.layout.current
+  // Prefer another connected pane on the same server so switching focus within
+  // the same host does not reset the monitor bar, while switching to another
+  // server tracks that server's own session.
   for (const pane of props.layout.geometry.panes) {
     if (pane.key < 0) continue
     const state = paneStates[pane.key]
-    if (state?.canMonitor && state.sessionId) return state
+    if (!state?.canMonitor || !state.sessionId) continue
+    const target = resolvePaneTarget(pane.key)
+    if (paneTargetIdentity(target.host, target.shell) === focusedIdentity.value) return pane.key
   }
   return undefined
 })
-const monitorSessionId = computed(() => monitorSession.value?.sessionId ?? '')
-const canShowMonitor = computed(() => !props.host || !!monitorSessionId.value)
-const showMonitorBar = computed(() => serverMonitorEnabled.value && canShowMonitor.value)
-const drawerWslDistro = computed(() => focusedState.value.wslDistro || monitorSession.value?.wslDistro || '')
-const drawerTitleLabel = computed(() =>
-  props.host ? t('远程文件') : drawerWslDistro.value ? t('WSL 文件') : t('本地文件'),
+const monitorSession = computed(() =>
+  monitorPaneKey.value !== undefined ? paneStates[monitorPaneKey.value] : undefined,
 )
+const monitorTarget = computed(() =>
+  monitorPaneKey.value !== undefined ? resolvePaneTarget(monitorPaneKey.value) : focusedTarget.value,
+)
+const monitorSessionId = computed(() => monitorSession.value?.sessionId ?? '')
+const canShowMonitor = computed(() => !!monitorSessionId.value)
+const showMonitorBar = computed(() => serverMonitorEnabled.value && canShowMonitor.value)
+const monitorMounted = shallowRef(showMonitorBar.value)
+
+const pendingAdoptedDrawer = shallowRef<TerminalDrawerTransfer | undefined>(props.adoptedDrawer)
+const drawerTarget = shallowRef<PaneTarget | null>(
+  props.adoptedDrawer
+    ? props.adoptedDrawer.host
+      ? { host: props.adoptedDrawer.host, shell: undefined }
+      : { host: null, shell: props.shell }
+    : null,
+)
+const activeDrawerTarget = computed<PaneTarget>(() => {
+  const bound = drawerTarget.value
+  if (!bound) return focusedTarget.value
+  const liveHost = bound.host?.id && hostById.value.get(bound.host.id) ? hostById.value.get(bound.host.id)! : bound.host
+  return { host: liveHost, shell: bound.shell }
+})
+const activeDrawerIdentity = computed(() =>
+  paneTargetIdentity(activeDrawerTarget.value.host, activeDrawerTarget.value.shell),
+)
+const adoptedDrawerIdentity = props.adoptedDrawer
+  ? paneTargetIdentity(props.adoptedDrawer.host ?? null, props.adoptedDrawer.host ? undefined : props.shell)
+  : ''
+const activeInitialDrawer = computed(() =>
+  pendingAdoptedDrawer.value && activeDrawerIdentity.value === adoptedDrawerIdentity
+    ? pendingAdoptedDrawer.value
+    : undefined,
+)
+watch(activeDrawerIdentity, (next) => {
+  if (pendingAdoptedDrawer.value && next !== adoptedDrawerIdentity) {
+    pendingAdoptedDrawer.value = undefined
+  }
+})
+const drawerMatchesFocused = computed(() => activeDrawerIdentity.value === focusedIdentity.value)
+const drawerWslDistro = computed(() => {
+  if (drawerMatchesFocused.value) {
+    return focusedState.value.wslDistro || monitorSession.value?.wslDistro || ''
+  }
+  for (const pane of props.layout.geometry.panes) {
+    if (pane.key < 0) continue
+    const target = resolvePaneTarget(pane.key)
+    if (paneTargetIdentity(target.host, target.shell) === activeDrawerIdentity.value) {
+      const distro = paneStates[pane.key]?.wslDistro
+      if (distro) return distro
+    }
+  }
+  return ''
+})
+const drawerTitleLabel = computed(() =>
+  activeDrawerTarget.value.host
+    ? hasMixedHosts.value
+      ? activeDrawerTarget.value.host.name
+      : t('远程文件')
+    : drawerWslDistro.value
+      ? t('WSL 文件')
+      : t('本地文件'),
+)
+
+watch(renderedTerminalPanes, (list) => {
+  if (!drawerTarget.value || !list.length) return
+  const boundId = activeDrawerIdentity.value
+  const stillPresent = list.some((pane) => {
+    const target = resolvePaneTarget(pane.key)
+    return paneTargetIdentity(target.host, target.shell) === boundId
+  })
+  if (!stillPresent) {
+    drawerTarget.value = { host: focusedTarget.value.host, shell: focusedTarget.value.shell }
+  }
+})
+
+const splitPickerOpen = shallowRef(false)
+const splitPickerMounted = shallowRef(false)
+watch(splitPickerOpen, (open) => {
+  if (open) splitPickerMounted.value = true
+})
+const splitPickerAxis = shallowRef<Axis>('x')
+const splitPickerSourceKey = shallowRef<number | null>(null)
+const externalDrop = shallowRef<{ host: Host; target: PaneDropTarget } | null>(null)
 
 const draggingPaneKey = shallowRef<number | null>(null)
 const paneDropTarget = shallowRef<PaneDropTarget | null>(null)
@@ -205,7 +357,18 @@ const paneGhostLabel = computed(() => {
   const key = draggingPaneKey.value
   if (key === null) return ''
   if (key === FILES_PANE_KEY) return drawerTitleLabel.value
+  if (hasMixedHosts.value) return paneTargetTitle(key)
   return terminalCount.value > 1 ? t('分屏 {0}', paneDisplayIndex.value.get(key) ?? key + 1) : t('终端')
+})
+
+const externalDropLabel = computed(() => {
+  const current = externalDrop.value
+  if (!current) return ''
+  const name = current.host.name
+  if (current.target.position === 'left') return t('在左侧分屏连接 {0}', name)
+  if (current.target.position === 'right') return t('在右侧分屏连接 {0}', name)
+  if (current.target.position === 'top') return t('在上方分屏连接 {0}', name)
+  return t('在下方分屏连接 {0}', name)
 })
 
 const paneGhostStyle = computed<Record<string, string>>(() => {
@@ -242,9 +405,10 @@ watch(
   },
 )
 
-const contextLabel = computed(() =>
-  props.host ? formatTarget(props.host, false) : localShellName(props.shell),
+const contextEndpoint = computed(() =>
+  focusedTarget.value.host ? formatTarget(focusedTarget.value.host, false) : '',
 )
+const contextLocalLabel = computed(() => localShellName(focusedTarget.value.shell))
 const broadcasting = computed(() => broadcast.isTabBroadcasting(props.tabKey))
 const broadcastLabel = computed(() =>
   broadcast.mode.value === 'tab'
@@ -254,10 +418,118 @@ const broadcastLabel = computed(() =>
 
 const canSplitX = computed(() => props.layout.canSplit('x', props.layout.current))
 const canSplitY = computed(() => props.layout.canSplit('y', props.layout.current))
+
+function hostAlreadyInTab(host: Host | null): boolean {
+  if (!host?.id) return false
+  return renderedTerminalPanes.value.some((pane) => resolvePaneTarget(pane.key).host?.id === host.id)
+}
+
+function splitSame(axis: Axis, sourceKey = props.layout.current): boolean {
+  const source = resolvePaneTarget(sourceKey)
+  const newKey = props.layout.split(axis, sourceKey)
+  if (newKey === undefined) return false
+  props.paneTargets[newKey] = {
+    host: source.host,
+    shell: source.host ? undefined : source.shell || defaultLocalShell.value.id,
+    skipForwards: true,
+  }
+  return true
+}
+
+function splitHost(
+  axis: Axis,
+  host: Host | null,
+  shell?: string,
+  sourceKey = props.layout.current,
+): boolean {
+  const skipForwards = hostAlreadyInTab(host)
+  const newKey = props.layout.split(axis, sourceKey)
+  if (newKey === undefined) {
+    toast.warning(t('当前区域空间不足，无法继续分屏'))
+    return false
+  }
+  props.paneTargets[newKey] = {
+    host,
+    shell: host ? undefined : shell || defaultLocalShell.value.id,
+    skipForwards,
+  }
+  return true
+}
+
+function splitHostAt(targetKey: number | null, position: DockEdge, host: Host | null, shell?: string): boolean {
+  const skipForwards = hostAlreadyInTab(host)
+  const newKey = props.layout.splitAt(targetKey, position)
+  if (newKey === undefined) {
+    toast.warning(t('当前区域空间不足，无法继续分屏'))
+    return false
+  }
+  props.paneTargets[newKey] = {
+    host,
+    shell: host ? undefined : shell || defaultLocalShell.value.id,
+    skipForwards,
+  }
+  return true
+}
+
+function openSplitPicker(axis: Axis = 'x', sourceKey = props.layout.current) {
+  if (!props.layout.canSplit('x', sourceKey) && !props.layout.canSplit('y', sourceKey)) {
+    toast.warning(t('当前区域空间不足，无法继续分屏'))
+    return
+  }
+  splitPickerAxis.value = axis
+  splitPickerSourceKey.value = sourceKey
+  splitPickerOpen.value = true
+}
+
+function onSplitPickerSelect(payload: { axis: Axis; host: Host | null; shell?: string }) {
+  const sourceKey = splitPickerSourceKey.value ?? props.layout.current
+  splitPickerOpen.value = false
+  splitPickerSourceKey.value = null
+  splitHost(payload.axis, payload.host, payload.shell, sourceKey)
+}
+
+function resolveExternalHostDrop(point: { x: number; y: number }): PaneDropTarget | null {
+  const rect = area.value?.getBoundingClientRect()
+  if (!rect) return null
+  if (point.x < rect.left || point.x > rect.right || point.y < rect.top || point.y > rect.bottom) {
+    return null
+  }
+  return props.layout.resolveExternalDrop({ x: point.x - rect.left, y: point.y - rect.top })
+}
+
+function previewExternalHostDrop(host: Host, point: { x: number; y: number }): boolean {
+  if (!props.active) {
+    externalDrop.value = null
+    return false
+  }
+  const target = resolveExternalHostDrop(point)
+  externalDrop.value = target ? { host, target } : null
+  return !!target
+}
+
+function commitExternalHostDrop(host: Host, point: { x: number; y: number }): boolean {
+  const resolved = resolveExternalHostDrop(point) ?? externalDrop.value?.target ?? null
+  externalDrop.value = null
+  if (!resolved || resolved.position === 'swap') return false
+  return splitHostAt(resolved.targetKey, resolved.position, host)
+}
+
+function clearExternalHostDrop() {
+  externalDrop.value = null
+}
+
+function paneMenuActions(paneKey: number) {
+  return splitActions(props.layout, paneKey, undefined, close, {
+    onSplit: splitSame,
+    onSplitWithHost: openSplitPicker,
+  })
+}
+
 const splitMenuItems = computed(() =>
-  splitActions(props.layout, props.layout.current, undefined, close).map((item) =>
-    item.command ? item : { ...item, separatorBefore: true },
-  ),
+  splitActions(props.layout, props.layout.current, undefined, close, {
+    onSplit: splitSame,
+    onSplitWithHost: openSplitPicker,
+  }),
 )
 
 function focusedPaneRef() {
@@ -273,11 +545,20 @@ function toggleSftpDrawer() {
     props.layout.detachPane(FILES_PANE_KEY)
     return
   }
+  drawerTarget.value = { host: focusedTarget.value.host, shell: focusedTarget.value.shell }
   sftpMounted.value = true
   props.layout.attachPane(FILES_PANE_KEY, sftpDock.value)
 }
 
+function switchDrawerToFocused() {
+  drawerTarget.value = { host: focusedTarget.value.host, shell: focusedTarget.value.shell }
+  if (focusedState.value.cwd) {
+    drawerForceSync.value = { path: focusedState.value.cwd, seq: ++drawerForceSeq }
+  }
+}
+
 function openSftpAtCwd() {
+  drawerTarget.value = { host: focusedTarget.value.host, shell: focusedTarget.value.shell }
   sftpMounted.value = true
   if (!sftpOpen.value) props.layout.attachPane(FILES_PANE_KEY, sftpDock.value)
   if (focusedState.value.cwd) {
@@ -291,6 +572,7 @@ function setSftpDock(next: SftpDock) {
 }
 
 function toggleSftpFollow() {
+  if (!drawerMatchesFocused.value) return
   sftpFollow.value = !sftpFollow.value
   try {
     localStorage.setItem(followStorageKey, String(sftpFollow.value))
@@ -299,8 +581,22 @@ function toggleSftpFollow() {
   }
 }
 
+function drawerMatchingPaneRef() {
+  if (drawerMatchesFocused.value) return focusedPaneRef()
+  for (const pane of panes.value ?? []) {
+    if (!pane) continue
+    const key = pane.$props.paneKey
+    const target = resolvePaneTarget(key)
+    if (paneTargetIdentity(target.host, target.shell) === activeDrawerIdentity.value && paneStates[key]?.connected) {
+      return pane
+    }
+  }
+  return undefined
+}
+
 function syncTerminalToPath(path: string) {
-  const result = focusedPaneRef()?.changeDirectory(path) ?? 'disconnected'
+  const targetPane = drawerMatchingPaneRef()
+  const result = targetPane?.changeDirectory(path) ?? 'disconnected'
   if (result === 'ok') return
   toast.warning(
     result === 'unsupported'
@@ -309,15 +605,53 @@ function syncTerminalToPath(path: string) {
   )
 }
 
+let deferredMeasure = false
+
 function measureArea() {
   const el = area.value
   if (!el?.clientWidth || !el.clientHeight) return
+  deferredMeasure = false
   const { width, height } = props.layout.bounds
   if (el.clientWidth !== width || el.clientHeight !== height)
     props.layout.bounds = { x: 0, y: 0, width: el.clientWidth, height: el.clientHeight }
 }
 
-const areaObserver = new ResizeObserver(measureArea)
+const areaObserver = new ResizeObserver(() => {
+  if (!props.active) return
+  if (sidebarFolding.value && totalPaneCount.value === 1) {
+    deferredMeasure = true
+    return
+  }
+  measureArea()
+})
+watch(
+  () => props.active,
+  (active) => {
+    if (active) measureArea()
+  },
+  { flush: 'post' },
+)
+watch(sidebarFolding, (folding) => {
+  if (!folding && deferredMeasure && props.active) measureArea()
+})
+watch(
+  showMonitorBar,
+  (shown) => {
+    if (shown) monitorMounted.value = true
+  },
+  { flush: 'sync' },
+)
+watch(
+  showMonitorBar,
+  async () => {
+    if (!props.active) return
+    measureArea()
+    await nextTick()
+    if (!props.active) return
+    for (const pane of panes.value ?? []) pane?.fitNow()
+  },
+  { flush: 'post' },
+)
 onMounted(() => {
   measureArea()
   if (area.value) areaObserver.observe(area.value)
@@ -326,8 +660,15 @@ onBeforeUnmount(() => {
   areaObserver.disconnect()
 })
 
-function position(box: { x: number; y: number; width: number; height: number }) {
-  return { left: box.x + 'px', top: box.y + 'px', width: box.width + 'px', height: box.height + 'px' }
+function position(box: { x: number; y: number; width: number; height: number }, singleFill = false) {
+  if (singleFill) return { inset: '0' }
+  const { width, height } = props.layout.bounds
+  const fullX = width > 0 && box.x === 0 && box.width === width
+  const fullY = height > 0 && box.y === 0 && box.height === height
+  return {
+    ...(fullX ? { left: '0', right: '0' } : { left: box.x + 'px', width: box.width + 'px' }),
+    ...(fullY ? { top: '0', bottom: '0' } : { top: box.y + 'px', height: box.height + 'px' }),
+  }
 }
 
 const pendingClosePane = shallowRef<number | null>(null)
@@ -337,14 +678,19 @@ function close(key: number, force = false) {
     props.layout.detachPane(FILES_PANE_KEY)
     return
   }
-  if (!force && confirmCloseTab.value && terminalCount.value > 1 && paneStates[key]?.connected) {
+  if (terminalCount.value === 1) {
+    pendingClosePane.value = null
+    emit('close')
+    return
+  }
+  if (!force && confirmCloseTab.value && paneStates[key]?.connected) {
     pendingClosePane.value = key
     return
   }
   pendingClosePane.value = null
   delete paneStates[key]
-  if (terminalCount.value === 1) emit('close')
-  else props.layout.close(key)
+  delete props.paneTargets[key]
+  props.layout.close(key)
 }
 
 function confirmClosePane(dontAsk = false) {
@@ -356,11 +702,59 @@ function confirmClosePane(dontAsk = false) {
   close(pendingClosePane.value, true)
 }
 
-defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.focus() })
+function getTransferPayload(): TabTransfer {
+  const paneList: TerminalPaneTransfer[] = []
+  for (const pane of panes.value ?? []) {
+    if (pane?.getTransferPayload) paneList.push(pane.getTransferPayload())
+  }
+  const drawer = sftpOpen.value
+    ? (drawerRef.value?.getTransferPayload() ?? {
+        open: true,
+        dock: sftpDock.value,
+        follow: sftpFollow.value,
+        host: activeDrawerTarget.value.host ?? undefined,
+        path: drawerMatchesFocused.value ? focusedState.value.cwd : '',
+      })
+    : undefined
+  return {
+    kind: 'terminal',
+    host: props.host ?? undefined,
+    title: props.title,
+    shell: props.shell,
+    customTitle: !!props.customTitle,
+    initialPath: props.initialPath,
+    skipForwards: props.skipForwards,
+    layout: props.layout.snapshotWithKeys(),
+    focusedPaneKey: props.layout.current,
+    panes: paneList,
+    drawer,
+  }
+}
+
+defineExpose({
+  focus: () => panes.value?.find((pane) => pane?.$props.focused)?.focus(),
+  closePane: (paneKey: number) => close(paneKey),
+  getTransferPayload,
+  splitHost,
+  openSplitPicker,
+  canSplit: (axis: Axis) => props.layout.canSplit(axis, props.layout.current),
+  previewExternalHostDrop,
+  commitExternalHostDrop,
+  clearExternalHostDrop,
+  search: () => focusedPaneRef()?.search(),
+  openSnippets: () => focusedPaneRef()?.openSnippets(),
+  pasteSnippet: (text: string, execute = false) => focusedPaneRef()?.pasteSnippet(text, execute) ?? false,
+  toggleSftp: toggleSftpDrawer,
+  openForwards: () => {
+    if (focusedState.value.canForward && focusedState.value.sessionId) forwardsOpen.value = true
+  },
+  isConnected: () => focusedState.value.connected,
+  canForward: () => focusedState.value.canForward && !!focusedState.value.sessionId,
+})
 </script>
 
 <template>
-  <div class="terminal-workspace" :inert="!active">
+  <div class="terminal-workspace" :class="{ ready: !!layout.bounds.width }" :inert="!active">
     <div class="workspace-bar" role="toolbar" :aria-label="t('终端快捷操作')">
       <div class="bar-context">
         <span
@@ -368,7 +762,11 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
           :data-connected="focusedState.connected ? '' : undefined"
           aria-hidden="true"
         />
-        <span class="bar-target truncate">{{ contextLabel }}</span>
+        <span v-if="focusedTarget.host && hasMixedHosts" class="bar-target truncate">
+          {{ focusedTarget.host.name }} · <span class="bar-endpoint">{{ contextEndpoint }}</span>
+        </span>
+        <span v-else-if="focusedTarget.host" class="bar-target bar-endpoint truncate">{{ contextEndpoint }}</span>
+        <span v-else class="bar-target truncate">{{ contextLocalLabel }}</span>
         <AppTooltip v-if="focusedState.cwd" :text="t('点击在文件栏打开 {0}', focusedState.cwd)" side="bottom">
           <button type="button" class="cwd-pill" @click="openSftpAtCwd">
             <Folder :size="12" aria-hidden="true" />
@@ -377,39 +775,53 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
         </AppTooltip>
       </div>
       <div class="bar-actions">
-        <button
-          type="button"
-          class="bar-btn"
-          :class="{ active: sftpOpen }"
-          :aria-pressed="sftpOpen"
-          :aria-label="host ? t('切换内嵌 SFTP 文件栏') : t('切换本地文件栏')"
-          @click="toggleSftpDrawer"
-        >
-          <FolderOpen :size="14" aria-hidden="true" />
-          <span class="bar-label">{{ t('文件') }}</span>
-        </button>
-        <button
-          type="button"
-          class="bar-btn"
-          :disabled="!focusedState.connected"
-          :aria-label="t('命令片段')"
-          @click="focusedPaneRef()?.openSnippets()"
-        >
-          <FileText :size="14" aria-hidden="true" />
-          <span class="bar-label">{{ t('片段') }}</span>
-        </button>
-        <button
-          v-if="canShowMonitor"
-          type="button"
-          class="bar-btn"
-          :class="{ active: serverMonitorEnabled }"
-          :aria-pressed="serverMonitorEnabled"
-          :aria-label="t('资源监控栏')"
-          @click="toggleServerMonitor()"
-        >
-          <Activity :size="14" aria-hidden="true" />
-          <span class="bar-label">{{ t('监控') }}</span>
-        </button>
+        <AppTooltip :text="focusedTarget.host ? t('远程文件') : t('本地文件')" side="bottom">
+          <button
+            type="button"
+            class="bar-icon"
+            :class="{ active: sftpOpen }"
+            :aria-pressed="sftpOpen"
+            :aria-label="focusedTarget.host ? t('切换内嵌 SFTP 文件栏') : t('切换本地文件栏')"
+            @click="toggleSftpDrawer"
+          >
+            <FolderOpen :size="14" aria-hidden="true" />
+          </button>
+        </AppTooltip>
+        <AppTooltip v-if="canShowMonitor" :text="t('资源监控栏')" side="bottom">
+          <button
+            type="button"
+            class="bar-icon"
+            :class="{ active: serverMonitorEnabled }"
+            :aria-pressed="serverMonitorEnabled"
+            :aria-label="t('资源监控栏')"
+            @click="toggleServerMonitor()"
+          >
+            <Activity :size="14" aria-hidden="true" />
+          </button>
+        </AppTooltip>
+        <AppTooltip v-if="focusedState.canForward" :text="t('端口转发')" side="bottom">
+          <button
+            type="button"
+            class="bar-icon forward-btn"
+            :class="{ active: activeForwardCount > 0 }"
+            :aria-label="t('端口转发')"
+            @click="forwardsOpen = true"
+          >
+            <Network :size="14" aria-hidden="true" />
+            <span v-if="activeForwardCount > 0" class="forward-count">{{ activeForwardCount }}</span>
+          </button>
+        </AppTooltip>
+        <AppTooltip :text="t('命令片段')" side="bottom">
+          <button
+            type="button"
+            class="bar-icon"
+            :disabled="!focusedState.connected"
+            :aria-label="t('命令片段')"
+            @click="focusedPaneRef()?.openSnippets()"
+          >
+            <FileText :size="14" aria-hidden="true" />
+          </button>
+        </AppTooltip>
         <span class="bar-sep" aria-hidden="true" />
         <ActionMenu
           :label="t('分屏')"
@@ -472,27 +884,30 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
             v-for="pane in renderedTerminalPanes"
             :key="pane.key"
             ref="panes"
-            :style="position(pane)"
+            :style="position(pane, totalPaneCount === 1)"
             :tab-key="tabKey"
             :pane-key="pane.key"
             :pane-index="paneDisplayIndex.get(pane.key)"
             :pane-count="terminalCount"
             :show-header="totalPaneCount > 1"
-            :title="title"
-            :host="host"
-            :shell="shell"
+            :mixed-hosts="hasMixedHosts"
+            :title="paneTargetTitle(pane.key)"
+            :host="resolvePaneTarget(pane.key).host"
+            :shell="resolvePaneTarget(pane.key).shell"
             :initial-path="pane.key === 0 ? initialPath : undefined"
+            :adopted="adoptedPanes?.[pane.key]"
             :active="active"
             :focused="layout.current === pane.key"
             :dragging="draggingPaneKey === pane.key"
-            :skip-forwards="skipForwards || pane.key !== 0"
-            :pane-actions="() => splitActions(layout, pane.key, undefined, close)"
+            :skip-forwards="!!resolvePaneTarget(pane.key).skipForwards"
+            :pane-actions="() => paneMenuActions(pane.key)"
             :auto-reconnect="autoReconnect"
             :class="{ selected: layout.current === pane.key && hasSplits }"
             @pointerdown.capture="layout.current = pane.key"
             @focusin="layout.current = pane.key"
             @connected="emit('connected', $event)"
             @open-sftp="(h, p) => emit('openSftp', h, p)"
+            @open-forwards="forwardsOpen = true"
             @hosts-updated="emit('hostsUpdated', $event)"
             @pane-drag-start="onPaneDragStart(pane.key, $event)"
             @pane-drag-move="onPaneDragMove(pane.key, $event)"
@@ -505,19 +920,27 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
           <TerminalSftpDrawer
             v-if="sftpMounted"
             v-show="!!filesPane"
+            :key="activeDrawerIdentity"
+            ref="drawerRef"
             :style="filesPane ? position(filesPane) : undefined"
-            :host="host"
+            :host="activeDrawerTarget.host"
+            :host-label="hasMixedHosts ? drawerTitleLabel : undefined"
+            :can-switch-to-focused="hasMixedHosts && !drawerMatchesFocused"
+            :focused-host-label="paneTargetTitle(layout.current)"
             :wsl-distro="drawerWslDistro || undefined"
             :active="active && !!filesPane"
             :dock="sftpDock"
             :dragging="draggingPaneKey === FILES_PANE_KEY"
-            :follow-cwd="sftpFollow"
-            :cwd="focusedState.cwd"
+            :follow-cwd="sftpFollow && drawerMatchesFocused"
+            :can-follow="drawerMatchesFocused"
+            :cwd="drawerMatchesFocused ? focusedState.cwd : ''"
             :force-sync="drawerForceSync"
+            :initial-drawer="activeInitialDrawer"
             @set-dock="setSftpDock"
             @toggle-follow="toggleSftpFollow"
-            @popout="(path) => host && emit('openSftp', host, path)"
-            @open-editor="(file, conn, mode) => emit('openEditor', host, file, conn, mode)"
+            @switch-to-focused="switchDrawerToFocused"
+            @popout="(path) => activeDrawerTarget.host && emit('openSftp', activeDrawerTarget.host, path)"
+            @open-editor="(file, conn, mode) => emit('openEditor', activeDrawerTarget.host, file, conn, mode)"
             @sync-to-terminal="syncTerminalToPath"
             @dock-drag-start="onPaneDragStart(FILES_PANE_KEY, $event)"
             @dock-drag-move="onPaneDragMove(FILES_PANE_KEY, $event)"
@@ -542,18 +965,27 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
           />
 
           <div
-            v-if="draggingPaneKey !== null && paneDropTarget"
+            v-if="(draggingPaneKey !== null && paneDropTarget) || externalDrop"
             class="dock-preview"
-            :style="position(paneDropTarget.preview)"
+            :style="position(externalDrop ? externalDrop.target.preview : paneDropTarget!.preview)"
             aria-hidden="true"
           >
             <span class="dock-preview-badge">
-              <ArrowLeftRight v-if="paneDropTarget.position === 'swap'" :size="14" aria-hidden="true" />
-              <PanelLeft v-else-if="paneDropTarget.position === 'left'" :size="14" aria-hidden="true" />
-              <PanelRight v-else-if="paneDropTarget.position === 'right'" :size="14" aria-hidden="true" />
-              <PanelTop v-else-if="paneDropTarget.position === 'top'" :size="14" aria-hidden="true" />
-              <PanelBottom v-else :size="14" aria-hidden="true" />
-              {{ paneDropLabel }}
+              <template v-if="externalDrop">
+                <PanelLeft v-if="externalDrop.target.position === 'left'" :size="14" aria-hidden="true" />
+                <PanelRight v-else-if="externalDrop.target.position === 'right'" :size="14" aria-hidden="true" />
+                <PanelTop v-else-if="externalDrop.target.position === 'top'" :size="14" aria-hidden="true" />
+                <PanelBottom v-else :size="14" aria-hidden="true" />
+                {{ externalDropLabel }}
+              </template>
+              <template v-else>
+                <ArrowLeftRight v-if="paneDropTarget!.position === 'swap'" :size="14" aria-hidden="true" />
+                <PanelLeft v-else-if="paneDropTarget!.position === 'left'" :size="14" aria-hidden="true" />
+                <PanelRight v-else-if="paneDropTarget!.position === 'right'" :size="14" aria-hidden="true" />
+                <PanelTop v-else-if="paneDropTarget!.position === 'top'" :size="14" aria-hidden="true" />
+                <PanelBottom v-else :size="14" aria-hidden="true" />
+                {{ paneDropLabel }}
+              </template>
             </span>
           </div>
 
@@ -572,16 +1004,38 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
         </div>
 
         <ServerMonitorBar
-          v-if="showMonitorBar"
+          v-if="monitorMounted && canShowMonitor"
+          v-show="showMonitorBar"
           class="shared-monitor"
           :session-id="monitorSessionId"
-          :active="active"
-          :local="!host"
-          :wsl="!!drawerWslDistro"
+          :active="active && showMonitorBar"
+          :local="!monitorTarget.host"
+          :wsl="!!monitorSession?.wslDistro"
           @close="setServerMonitor(false)"
         />
       </div>
     </div>
+
+    <SplitHostDialog
+      v-if="splitPickerMounted"
+      :open="splitPickerOpen"
+      :hosts="hosts ?? []"
+      :initial-axis="splitPickerAxis"
+      :can-split-x="layout.canSplit('x', splitPickerSourceKey ?? layout.current)"
+      :can-split-y="layout.canSplit('y', splitPickerSourceKey ?? layout.current)"
+      @close="splitPickerOpen = false"
+      @select="onSplitPickerSelect"
+    />
+
+    <PortForwardsDialog
+      v-if="forwardsMounted"
+      :open="forwardsOpen && focusedState.canForward && !!focusedState.sessionId"
+      :session-id="focusedState.sessionId"
+      :host="focusedTarget.host"
+      @close="forwardsOpen = false"
+      @hosts-updated="emit('hostsUpdated', $event)"
+      @active-count="(count) => focusedState.sessionId && (activeForwardCounts[focusedState.sessionId] = count)"
+    />
 
     <ConfirmDialog
       :open="pendingClosePane !== null"
@@ -605,6 +1059,9 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
 }
 .terminal-workspace[inert] {
   visibility: hidden;
+}
+.terminal-workspace[inert].ready {
+  content-visibility: hidden;
 }
 .workspace-bar {
   flex: none;
@@ -637,8 +1094,11 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
 }
 .bar-target {
   color: var(--muted);
-  font: 12px/1.2 var(--mono);
+  font: 12.5px/1.2 var(--font);
   min-width: 0;
+}
+.bar-endpoint {
+  font: 12px/1.2 var(--mono);
 }
 .cwd-pill {
   display: inline-flex;
@@ -667,58 +1127,45 @@ defineExpose({ focus: () => panes.value?.find((pane) => pane?.$props.focused)?.f
   align-items: center;
   gap: 2px;
 }
-.bar-btn,
 .bar-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 26px;
   height: 26px;
   border-radius: 6px;
-  color: var(--label);
-  font-size: 12px;
+  color: var(--muted);
   white-space: nowrap;
 }
-.bar-btn {
-  gap: 5px;
-  padding: 0 8px;
-}
-.bar-icon {
-  width: 26px;
-  color: var(--muted);
-}
-.bar-btn:enabled:hover,
-.bar-icon:enabled:hover,
-.bar-icon[data-state='open'] {
+.bar-icon:not(.active, .warn):enabled:hover,
+.bar-icon:not(.active, .warn)[data-state='open'] {
   background: var(--hover);
   color: var(--ink);
 }
-.bar-btn.active,
 .bar-icon.active {
   background: var(--accent-soft);
   color: var(--accent);
 }
-.bar-btn.active:enabled:hover,
-.bar-icon.active:enabled:hover {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-}
 .bar-icon.warn {
   background: var(--broadcast-soft);
   color: var(--broadcast);
+}
+.forward-btn {
+  width: auto;
+  min-width: 26px;
+  padding: 0 5px;
+  gap: 3px;
+}
+.forward-count {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .bar-sep {
   width: 0;
   height: 14px;
   margin-inline: 4px;
   border-left: 1px solid var(--group-divider);
-}
-@container (width < 660px) {
-  .bar-label {
-    display: none;
-  }
-  .bar-btn {
-    width: 26px;
-    padding: 0;
-  }
 }
 @container (width < 460px) {
   .cwd-pill {

@@ -399,7 +399,7 @@ async function testSingle(node: ProxyNode) {
     if (res.latencyMs > 0) {
       toast.success(t('「{0}」延迟 {1} ms', node.name, res.latencyMs))
     } else {
-      toast.error(res.error || t('节点测速失败'))
+      toast.error(res.error ? message(res.error) : t('节点测速失败'))
     }
   } catch (e) {
     toast.error(message(e))
@@ -412,7 +412,8 @@ async function testSingle(node: ProxyNode) {
 
 async function testVisible() {
   if (batchTesting.value || !filteredNodes.value.length) return
-  const ids = filteredNodes.value.map((item) => item.id)
+  const ids = filteredNodes.value.map((item) => item.id).filter((id) => !testingIds.value.has(id))
+  if (!ids.length) return
   const batchSet = new Set(ids)
   batchTesting.value = true
   testingIds.value = new Set([...testingIds.value, ...ids])
@@ -556,7 +557,7 @@ defineExpose({ openImport, openAddSubscription })
             <div v-if="!filteredNodes.length" class="empty-match">
               {{ t('没有匹配的代理节点') }}
             </div>
-            <ScrollArea v-else class="nodes-scroll" padding="0">
+            <ScrollArea v-else class="nodes-scroll" fade padding="0">
               <div class="nodes-list" role="list">
                 <div
                   v-for="node in filteredNodes"
@@ -592,7 +593,7 @@ defineExpose({ openImport, openAddSubscription })
                     </span>
                   </button>
                   <div class="row-actions">
-                    <AppTooltip :text="node.lastError || t('点击测速')">
+                    <AppTooltip :text="node.lastError ? message(node.lastError) : ''" :disabled="!node.lastError">
                       <button
                         type="button"
                         class="latency-pill"
@@ -636,7 +637,7 @@ defineExpose({ openImport, openAddSubscription })
               </button>
             </div>
           </div>
-          <ScrollArea v-else class="nodes-scroll" padding="0">
+          <ScrollArea v-else class="nodes-scroll" fade padding="0">
             <div class="subs-list" role="list">
               <div v-for="sub in proxySubscriptions" :key="sub.id" class="sub-row" role="listitem">
                 <button
@@ -651,7 +652,7 @@ defineExpose({ openImport, openAddSubscription })
                     <span v-else-if="sub.useProxy" class="subtle-tag">{{ t('代理拉取') }}</span>
                   </span>
                   <span class="sub-meta truncate" :class="{ failed: !!sub.lastError }">
-                    <template v-if="sub.lastError">{{ sub.lastError }}</template>
+                    <template v-if="sub.lastError">{{ message(sub.lastError) }}</template>
                     <template v-else>
                       {{ t('{0} 个节点', sub.nodeCount) }}
                       <template v-if="sub.kind === 'file' && sub.fileName && sub.fileName !== sub.name">
@@ -789,7 +790,10 @@ defineExpose({ openImport, openAddSubscription })
               class="file-drop"
               :class="{ dragging: subDragging, selected: !!subFile }"
               @dragover.prevent="subDragging = true"
-              @dragleave.prevent="subDragging = false"
+              @dragleave.prevent="
+                !($event.currentTarget as HTMLElement).contains($event.relatedTarget as Node | null) &&
+                (subDragging = false)
+              "
               @drop.prevent="onSubFileDrop"
             >
               <template v-if="subFile">
@@ -937,15 +941,9 @@ defineExpose({ openImport, openAddSubscription })
   gap: 8px;
   flex-shrink: 0;
 }
-.compact-btn {
-  height: 30px;
-  padding-inline: 11px;
-  gap: 6px;
-  font-size: 12.5px;
-  flex-shrink: 0;
-}
 .subs-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .sub-row {
   position: relative;
@@ -974,6 +972,7 @@ defineExpose({ openImport, openAddSubscription })
   min-width: 0;
   flex: 1;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   padding: 9px 6px 9px 14px;
   text-align: left;
@@ -1062,11 +1061,6 @@ defineExpose({ openImport, openAddSubscription })
   width: 170px;
   flex: none;
 }
-.source-select :deep(.select-trigger.compact) {
-  height: 32px;
-  border-radius: 7px;
-  font-size: 12.5px;
-}
 .empty-match {
   padding: 18px 14px;
   text-align: center;
@@ -1074,10 +1068,11 @@ defineExpose({ openImport, openAddSubscription })
   font-size: 12.5px;
 }
 .nodes-scroll {
-  max-height: 292px;
+  max-height: none;
 }
 .nodes-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .node-row {
   position: relative;
@@ -1120,6 +1115,7 @@ defineExpose({ openImport, openAddSubscription })
   flex: 1;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 .node-title-line {
@@ -1225,8 +1221,8 @@ defineExpose({ openImport, openAddSubscription })
   font: 12.5px/1.55 var(--mono);
   padding: 10px 12px;
   min-height: 152px;
-  max-height: 280px;
-  resize: none;
+  max-height: 55vh;
+  resize: vertical;
   overflow-wrap: anywhere;
 }
 .import-textarea::placeholder {

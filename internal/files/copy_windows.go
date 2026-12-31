@@ -17,7 +17,7 @@ var (
 )
 
 func (t *transfer) source(local, remote string) (fs.FileInfo, error) {
-	t.activity()
+	t.touch()
 	var info fs.FileInfo
 	var err error
 	if t.upload {
@@ -98,7 +98,7 @@ func (t *transfer) copyFile(ctx context.Context, local, remote string, size int6
 			if err := ctx.Err(); err != nil {
 				return 0, err
 			}
-			t.activity()
+			t.touch()
 			count, e := src.Read(p)
 			t.meter.bytes.Add(int64(count))
 			return count, e
@@ -119,7 +119,7 @@ func (t *transfer) copyFile(ctx context.Context, local, remote string, size int6
 			if err := ctx.Err(); err != nil {
 				return 0, err
 			}
-			t.activity()
+			t.touch()
 			count, e := dst.Write(p)
 			t.meter.bytes.Add(int64(count))
 			return count, e
@@ -240,7 +240,7 @@ func (t *transfer) copyResumableFile(ctx context.Context, local, remote string, 
 			if err := ctx.Err(); err != nil {
 				return 0, err
 			}
-			t.activity()
+			t.touch()
 			count, e := src.Read(p)
 			t.meter.bytes.Add(int64(count))
 			return count, e
@@ -267,7 +267,7 @@ func (t *transfer) copyResumableFile(ctx context.Context, local, remote string, 
 			if err := ctx.Err(); err != nil {
 				return 0, err
 			}
-			t.activity()
+			t.touch()
 			count, e := dst.Write(p)
 			t.meter.bytes.Add(int64(count))
 			return count, e

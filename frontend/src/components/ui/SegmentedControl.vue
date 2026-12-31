@@ -5,7 +5,7 @@ import { RadioGroupItem, RadioGroupRoot } from 'reka-ui'
 const props = withDefaults(
   defineProps<{
     label: string
-    items: readonly { value: string; label: string; icon?: Component }[]
+    items: readonly { value: string; label: string; icon?: Component; disabled?: boolean }[]
     fit?: boolean
   }>(),
   { fit: true },
@@ -180,7 +180,7 @@ function release(event: PointerEvent) {
   drag = undefined
   preview.value = undefined
   const item = props.items[index]
-  if (event.type !== 'pointerup' || !item || index === selected.value) return
+  if (event.type !== 'pointerup' || !item || item.disabled || index === selected.value) return
   value.value = item.value
   const track = event.currentTarget as HTMLElement
   track.querySelectorAll<HTMLElement>('[role="radio"]')[index]?.focus({ preventScroll: true })
@@ -209,6 +209,7 @@ function release(event: PointerEvent) {
       class="segment"
       :class="{ active: index === active }"
       :value="item.value"
+      :disabled="item.disabled"
     >
       <component :is="item.icon" v-if="item.icon" :size="14" aria-hidden="true" />
       <span>{{ item.label }}</span>
@@ -223,11 +224,11 @@ function release(event: PointerEvent) {
   position: relative;
   grid-template-columns: repeat(var(--count), minmax(0, 1fr));
   grid-template-rows: minmax(0, 1fr);
-  height: 34px;
+  height: var(--control-height-sm);
   gap: var(--segment-gap);
   padding: 3px;
   background: var(--segment-track);
-  border-radius: 9px;
+  border-radius: var(--control-radius-sm);
   touch-action: pan-y;
 }
 .segments.fit {
@@ -241,7 +242,7 @@ function release(event: PointerEvent) {
   position: absolute;
   grid-area: 1 / 1 / 2 / 2;
   inset: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   background: var(--slider);
   box-shadow: var(--slider-shadow);
   transform: translateX(calc(var(--index) * (100% + var(--segment-gap))));
@@ -263,7 +264,7 @@ function release(event: PointerEvent) {
   gap: 5px;
   min-width: 0;
   padding-inline: 11px;
-  border-radius: 6px;
+  border-radius: 5px;
   color: var(--muted);
   font: 500 13px/1.2 var(--font);
   white-space: nowrap;
@@ -271,7 +272,7 @@ function release(event: PointerEvent) {
 .segments.fit .segment {
   flex: none;
 }
-.segments:not(.dragging) .segment:enabled:hover {
+.segments:not(.dragging) .segment:enabled:not(.active):hover {
   color: var(--label);
 }
 .segment.active {

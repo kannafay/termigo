@@ -764,3 +764,98 @@ func serveTestSOCKS5(t *testing.T, l net.Listener, wantUser, wantPass string, fo
 		}(conn)
 	}
 }
+
+func TestProxySanitizerAndVMessSecurity(t *testing.T) {
+	sanitized := sanitizeProxyMap(map[string]any{
+		"name":           "wg-node",
+		"type":           "wireguard",
+		"server":         "1.2.3.4",
+		"port":           51820,
+		"private-key":    "wg-priv-key",
+		"interface_name": "eth0",
+		"routing_mark":   100,
+		"state_dir":      "/tmp/state",
+		"planet":         "/etc/planet",
+	})
+	if sanitized["private-key"] != "wg-priv-key" {
+		t.Fatalf("expected wireguard top-level private-key preserved, got %+v", sanitized)
+	}
+	for _, blocked := range []string{"interface_name", "routing_mark", "state_dir", "planet"} {
+		if _, exists := sanitized[blocked]; exists {
+			t.Fatalf("expected blocked underscore key %q stripped, got %+v", blocked, sanitized)
+		}
+	}
+
+	nonWG := sanitizeProxyMap(map[string]any{
+		"type":        "trojan",
+		"server":      "tr.example.com",
+		"port":        443,
+		"private-key": "/etc/secret.key",
+	})
+	if _, exists := nonWG["private-key"]; exists {
+		t.Fatalf("expected non-wireguard private-key stripped, got %+v", nonWG)
+	}
+
+	for _, kind := range []string{"zerotier", "easytier", "tailscale", "openvpn"} {
+		if _, ok := validateMihomoCandidate(map[string]any{
+			"name":   "bad",
+			"type":   kind,
+			"server": "example.com",
+			"port":   443,
+		}); ok {
+			t.Fatalf("expected blocked proxy type %q to be rejected", kind)
+		}
+	}
+
+	legacyVMessJSON := `{"v":"2","ps":"Legacy","add":"vmess.example.com","port":"443","id":"11111111-2222-3333-4444-555555555555","aid":"64","net":"tcp","tls":"tls"}`
+	legacyBody := base64.StdEncoding.EncodeToString([]byte(legacyVMessJSON))
+	if _, ok := parseXrayVMess("vmess://"+legacyBody, legacyBody); ok {
+		t.Fatal("expected legacy VMess aid > 0 to be rejected")
+	}
+}
+
+func TestSubscriptionHTTPClientPlaintextGlobalProxyAuth(t *testing.T) {
+	dir := t.TempDir()
+	svc := New(Profile{Directory: dir}, nil)
+	svc.SetProxyPasswordEncryption(false)
+
+	var seenAuth atomic.Value
+	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuth.Store(r.Header.Get("Proxy-Authorization"))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer proxySrv.Close()
+	addr := proxySrv.Listener.Addr().(*net.TCPAddr)
+
+	if _, err := svc.SaveProxy(ProxyUpdate{
+		ProxyConfig: ProxyConfig{
+			Type:        ProxyHTTP,
+			Address:     addr.IP.String(),
+			Port:        addr.Port,
+			User:        "alice",
+			ApplyApp:    true,
+			ApplySSH:    true,
+			BypassLocal: false,
+		},
+		PasswordAction: "store",
+		Password:       "plain-pass",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	client, err := svc.subscriptionHTTPClient(true, "http")
+	if err != nil {
+		t.Fatalf("subscriptionHTTPClient: %v", err)
+	}
+	resp, err := client.Get("http://sub.example.invalid/nodes")
+	if err != nil {
+		t.Fatalf("subscription client GET via plaintext global proxy: %v", err)
+	}
+	resp.Body.Close()
+
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("alice:plain-pass"))
+	if got, _ := seenAuth.Load().(string); got != want {
+		t.Fatalf("expected Proxy-Authorization %q, got %q", want, got)
+	}
+}

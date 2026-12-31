@@ -1,18 +1,23 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { Search, SquareTerminal } from 'lucide-vue-next'
+import { Dialogs } from '@wailsio/runtime'
+import { ArrowLeftRight, FolderOpen, Search, SquareTerminal } from 'lucide-vue-next'
 import { t } from '../i18n.ts'
-import { Sessions, type Entry, type Host, type RemoteSearchHit } from '../desktop'
+import { message, Opener, Sessions, type Entry, type Host, type RemoteSearchHit } from '../desktop'
+import { toast } from '../toast'
 import { childPath, useDirectory } from '../composables/useDirectory'
 import { useDirectoryActions } from '../composables/useDirectoryActions'
+import { isBinaryPreviewFile } from '../composables/filePreview'
 import type { TextTarget } from '../composables/useRemoteText'
 import type { FileOpenMode } from '../editor/preferences'
-import { transferKey } from '../composables/useTransfers'
+import { droppedSource, transferKey } from '../composables/useTransfers'
 import AppTooltip from './ui/AppTooltip.vue'
 import DirectoryList from './DirectoryList.vue'
 import DirectoryNavigation from './DirectoryNavigation.vue'
 import FileChangeDialog from './FileChangeDialog.vue'
 import FileDiffDialog, { type CompareRequest } from './FileDiffDialog.vue'
+import FilePreviewDialog from './FilePreviewDialog.vue'
+import FolderSyncDialog from './FolderSyncDialog.vue'
 import OpenWithDialog from './OpenWithDialog.vue'
 import RemoteArchiveDialog from './RemoteArchiveDialog.vue'
 import RemoteFileSearch from './RemoteFileSearch.vue'
@@ -74,7 +79,9 @@ const { edit, external, beginEdit, openWith, changed } = useDirectoryActions(
 
 const archiveTarget = shallowRef<{ session: string; dir: string; names: string[] }>()
 const remoteSearchOpen = shallowRef(false)
+const syncOpen = shallowRef(false)
 const compareRequest = shallowRef<CompareRequest>()
+const previewEntry = shallowRef<Entry>()
 const extracting = shallowRef(false)
 
 function openCompress(names: string[]) {
@@ -139,14 +146,104 @@ function browse(path: string) {
 
 function open(entry: Entry) {
   if (current.value && entry.kind === 'file') {
+    if (isBinaryPreviewFile(entry.name)) {
+      previewEntry.value = entry
+      return
+    }
     return editText(current.value.path, entry.name)
   }
   if (current.value) browse(childPath(current.value.path, entry, !!remote))
 }
 
+function openPreview(entry: Entry) {
+  if (!current.value || entry.kind !== 'file' || loading.value || error.value || edit.value) return
+  if (remote && !remote.id) return
+  previewEntry.value = entry
+}
+
+function editFromPreview(entry: Entry) {
+  previewEntry.value = undefined
+  if (current.value) editText(current.value.path, entry.name)
+}
+
 function openIn(entry: Entry, mode: FileOpenMode) {
   if (current.value && entry.kind === 'file') {
     editText(current.value.path, entry.name, mode)
+  }
+}
+
+async function openLocalFolder(entry?: Entry) {
+  if (remote || !current.value) return
+  try {
+    if (entry?.kind === 'drive') {
+      await Opener.OpenFolder(childPath(current.value.path, entry, false), '')
+      return
+    }
+    if (current.value.path === '此电脑') return
+    await Opener.OpenFolder(current.value.path, entry?.name ?? '')
+  } catch (e) {
+    toast.error(message(e))
+  }
+}
+
+let pickingTransfer = false
+async function pickAndUpload(mode: 'files' | 'folders', folder = '') {
+  if (!remote || !transfers.remoteReady.value || !transfers.remote.value || pickingTransfer) return
+  const origin = { sessionId: transfers.remote.value.id, basePath: transfers.remote.value.path }
+  pickingTransfer = true
+  try {
+    const initialDir =
+      transfers.local.value && transfers.local.value.path !== '此电脑'
+        ? transfers.local.value.path
+        : ''
+    const picked = await Dialogs.OpenFile({
+      Title: mode === 'folders' ? t('选择要上传的文件夹') : t('选择要上传的文件'),
+      CanChooseFiles: mode === 'files',
+      CanChooseDirectories: mode === 'folders',
+      AllowsMultipleSelection: true,
+      ShowHiddenFiles: true,
+      Directory: initialDir || undefined,
+    })
+    const paths = Array.isArray(picked) ? picked.filter(Boolean) : picked ? [picked] : []
+    if (!paths.length) return
+    const valid = paths.filter((p) => {
+      const src = droppedSource(p)
+      return !!(src.local && src.name)
+    })
+    if (!valid.length) {
+      toast.warning(t('无法直接上传整个磁盘根目录'))
+      return
+    }
+    void transfers.uploadPaths(valid, folder, origin)
+  } catch (e) {
+    toast.error(message(e))
+  } finally {
+    pickingTransfer = false
+  }
+}
+
+async function pickAndDownload(names: string[]) {
+  if (!remote || !names.length || !transfers.remoteReady.value || !transfers.remote.value || pickingTransfer) return
+  if (transfers.ready.value) {
+    void transfers.run(false, names)
+    return
+  }
+  const origin = { sessionId: transfers.remote.value.id, basePath: transfers.remote.value.path }
+  pickingTransfer = true
+  try {
+    const folder = await Dialogs.OpenFile({
+      Title: t('选择下载目录'),
+      CanChooseDirectories: true,
+      CanChooseFiles: false,
+      CanCreateDirectories: true,
+      AllowsMultipleSelection: false,
+    })
+    if (!folder) return
+    void transfers.downloadTo(folder, names, origin)
+  } catch (e) {
+    toast.error(message(e))
+  } finally {
+    pickingTransfer = false
   }
 }
 
@@ -184,6 +281,7 @@ onMounted(() => {
     ref="pane"
     tabindex="-1"
     class="directory"
+    :class="{ embedded }"
     :aria-label="t('{0}目录', label)"
     :aria-busy="loading"
     @keydown="navigation?.navigateByKey($event)"
@@ -199,6 +297,26 @@ onMounted(() => {
       @browse="browse"
       @retry="focus(); directory.retry()"
     >
+      <AppTooltip v-if="!remote && current && current.path !== '此电脑'" :text="t('打开文件夹')">
+        <button
+          class="icon-btn"
+          :aria-label="t('打开文件夹')"
+          :disabled="loading"
+          @click="openLocalFolder()"
+        >
+          <FolderOpen />
+        </button>
+      </AppTooltip>
+      <AppTooltip v-if="remote && !embedded" :text="t('目录对比与同步')">
+        <button
+          class="icon-btn"
+          :aria-label="t('目录对比与同步')"
+          :disabled="!current || loading || !transfers.ready.value"
+          @click="syncOpen = true"
+        >
+          <ArrowLeftRight />
+        </button>
+      </AppTooltip>
       <AppTooltip v-if="remote" :text="t('搜索远程文件')">
         <button
           class="icon-btn"
@@ -228,16 +346,22 @@ onMounted(() => {
           :label="label"
           :loading="loading"
           :remote="!!remote"
+          :embedded="embedded"
           :blocked="!!error || !!edit || extracting"
           :terminal-action="effectiveTerminalAction"
           @open-with="openWith(current?.path, $event)"
+          @open-folder="openLocalFolder"
           @terminal="emit('openTerminal', $event)"
           @open="open"
           @open-in="openIn"
+          @preview="openPreview"
           @edit="beginEdit"
           @compress="openCompress"
           @extract="runExtract"
           @compare="openCompare"
+          @upload="pickAndUpload"
+          @download="pickAndDownload"
+          @refresh="refresh()"
         />
       </div>
     </div>
@@ -254,11 +378,30 @@ onMounted(() => {
       @select="onSearchSelect"
     />
     <FileDiffDialog :request="compareRequest" @close="compareRequest = undefined" />
+    <FolderSyncDialog
+      v-if="remote && !embedded"
+      :open="syncOpen"
+      :session-id="remote.id"
+      :local-dir="transfers.local.value?.path ?? ''"
+      :remote-dir="current?.path ?? ''"
+      @close="syncOpen = false"
+    />
+    <FilePreviewDialog
+      :open="!!previewEntry"
+      :remote="remote"
+      :dir="current?.path ?? ''"
+      :entry="previewEntry"
+      :entries="current?.entries ?? []"
+      @close="previewEntry = undefined"
+      @edit-text="editFromPreview"
+    />
   </section>
 </template>
 
 <style scoped>
 .directory {
+  --dir-inset: 14px;
+  --dir-row-pad: 8px;
   container-type: size;
   min-width: 0;
   min-height: 0;
@@ -266,6 +409,21 @@ onMounted(() => {
   flex-direction: column;
   padding-top: 14px;
   position: relative;
+}
+.directory.embedded {
+  --dir-inset: 10px;
+}
+@container (width < 280px) {
+  .directory > :deep(*) {
+    --dir-inset: 8px;
+    --dir-row-pad: 6px;
+  }
+}
+@container (width < 214px) {
+  .directory > :deep(*) {
+    --dir-inset: 6px;
+    --dir-row-pad: 4px;
+  }
 }
 .directory-main {
   min-width: 0;

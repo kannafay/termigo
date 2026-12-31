@@ -2,12 +2,13 @@
 import { windowsPath } from '../filePaths.ts'
 import { computed, inject } from 'vue'
 import { Dialogs } from '@wailsio/runtime'
-import { AppWindow, Check, ExternalLink, File, Folder, FolderOpen, Monitor, NotebookPen, Plus } from 'lucide-vue-next'
+import { AppWindow, Check, ExternalLink, FolderOpen, Monitor, NotebookPen, Plus } from 'lucide-vue-next'
 import { t } from '../i18n.ts'
 import { Opener } from '../desktop'
 import type { OpenTarget } from '../composables/fileActions'
 import { transferKey } from '../composables/useTransfers'
 import { useOpenWith } from '../composables/useOpenWith'
+import { projectFileIcon, projectFolderIcon } from './projectFileIcon'
 import AppDialog from './ui/AppDialog.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
@@ -58,7 +59,7 @@ const progress = computed(() => {
   <AppDialog :open="!!target" :title="t('打开方式')" :icon="ExternalLink" :busy="busy" :error="error" @close="emit('close')">
     <div v-if="item" class="form">
       <div class="subject">
-        <component :is="directory ? Folder : File" :size="18" />
+        <component :is="directory ? projectFolderIcon(item.name) : projectFileIcon(item.name)" :size="17" aria-hidden="true" />
         <AppTooltip :text="[item.name, item.path].join('\n')">
           <bdi class="truncate">{{ item.name }}</bdi>
         </AppTooltip>
@@ -82,7 +83,7 @@ const progress = computed(() => {
       </div>
       <div v-if="item.session" class="field">
         <span>{{ saved ? t('本地副本') : t('下载到') }}</span>
-        <AppTooltip :text="folder" :disabled="!folder || !!saved">
+        <AppTooltip :text="folder" :disabled="!folder || !!saved" when-truncated>
           <button v-if="!saved" class="destination" :disabled="busy" @click="browse(false)">
             <bdi class="truncate">{{ folder || t('选择下载目录') }}</bdi><FolderOpen :size="16" />
           </button>
@@ -127,31 +128,51 @@ svg {
 .browse svg {
   color: var(--accent);
 }
-.programs,
+.programs {
+  border-radius: 10px;
+  background: var(--group-surface);
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
 .destination {
   border: 1px solid var(--input-border);
   background: var(--field-surface);
   border-radius: var(--control-radius);
 }
-.programs {
-  padding: 4px;
-}
 .choice,
 .destination {
   width: 100%;
-  height: var(--control-height);
-  padding: 0 10px;
+  padding: 0 14px;
   text-align: left;
 }
 .choice {
-  border-radius: 5px;
+  position: relative;
+  height: 40px;
+  font-size: 13.5px;
+  color: var(--ink);
 }
-.choice:enabled:hover,
+.choice + .choice::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 0;
+  border-top: 1px solid var(--group-divider);
+  pointer-events: none;
+}
+.destination {
+  height: var(--control-height);
+  padding: 0 10px;
+}
+.choice:not([aria-pressed='true']):enabled:hover,
 .destination:enabled:hover {
   background: var(--hover);
 }
 .choice[aria-pressed='true'] {
   background: var(--accent-soft);
+  color: var(--accent);
 }
 .check,
 .destination svg {

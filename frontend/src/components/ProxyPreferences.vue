@@ -24,17 +24,18 @@ import {
 import { toast } from '../toast'
 import CustomProxiesPanel from './CustomProxiesPanel.vue'
 import ProxyNodesPanel from './ProxyNodesPanel.vue'
+import AppSelect from './ui/AppSelect.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
-type ViewMode = '' | 'system' | 'custom' | 'node'
+type ViewMode = 'off' | 'system' | 'custom' | 'node'
 
 function deriveViewMode(proxyType: string): ViewMode {
   if (proxyType === 'system') return 'system'
   if (proxyType === 'http' || proxyType === 'socks5') return 'custom'
   if (proxyType === 'node') return 'node'
-  return ''
+  return 'off'
 }
 
 const viewMode = shallowRef<ViewMode>(deriveViewMode(globalProxy.value.type || ''))
@@ -46,12 +47,12 @@ const saving = shallowRef(false)
 const testing = shallowRef(false)
 const refreshingSystem = shallowRef(false)
 
-const modes = [
-  { value: '', get label() { return t('关闭') }, icon: Ban },
-  { value: 'system', get label() { return t('系统代理') }, icon: Monitor },
-  { value: 'custom', get label() { return t('自定义') }, icon: Globe },
-  { value: 'node', get label() { return t('代理节点') }, icon: Radio },
-] as const
+const modes = computed(() => [
+  { value: 'off', label: t('关闭'), icon: Ban },
+  { value: 'system', label: t('系统代理'), icon: Monitor },
+  { value: 'custom', label: t('自定义'), icon: Globe },
+  { value: 'node', label: t('代理节点'), icon: Radio },
+])
 
 const coreModes = [
   { value: '', get label() { return t('自动') } },
@@ -100,7 +101,7 @@ watch(globalProxy, (cfg, prev) => {
     (viewMode.value === 'custom' && customProxies.value.length > 0) ||
     (viewMode.value === 'node' && proxyNodes.value.length > 0)
   ) {
-    viewMode.value = ''
+    viewMode.value = 'off'
   }
 })
 
@@ -145,11 +146,11 @@ function selectMode(next: string) {
   if (saving.value) return
   userPickedMode = true
   const target: ViewMode =
-    next === 'system' || next === 'custom' || next === 'node' ? next : ''
+    next === 'system' || next === 'custom' || next === 'node' ? next : 'off'
   viewMode.value = target
   const currentType = globalProxy.value.type || ''
 
-  if (target === '') {
+  if (target === 'off') {
     if (currentType !== '') {
       void persistUpdate({ type: '' }, t('已关闭全局代理'))
     }
@@ -169,6 +170,8 @@ function selectMode(next: string) {
       const chosen = findCustomProxy(globalProxy.value.customId) ?? customProxies.value[0]
       if (chosen) {
         void activateCustomProxy(chosen, true)
+      } else if (currentType !== '') {
+        void persistUpdate({ type: '' })
       }
     }
     return
@@ -179,6 +182,8 @@ function selectMode(next: string) {
       const chosen = findProxyNode(globalProxy.value.nodeId) ?? proxyNodes.value[0]
       if (chosen) {
         void activateNode(chosen, true)
+      } else if (currentType !== '') {
+        void persistUpdate({ type: '' })
       }
     }
   }
@@ -191,6 +196,7 @@ async function activateCustomProxy(item: CustomProxy, enabling = false) {
     await selectCustomProxy(item.id)
     toast.success(enabling ? t('已启用自定义代理：{0}', item.name) : t('已切换自定义代理：{0}', item.name))
   } catch (e) {
+    viewMode.value = deriveViewMode(globalProxy.value.type || '')
     toast.error(message(e))
   } finally {
     saving.value = false
@@ -293,12 +299,14 @@ function formatHostPort(host: string, portNum: number): string {
       <div class="pref-card">
         <div class="pref">
           <span class="pref-label">{{ t('代理类型') }}</span>
-          <SegmentedControl
+          <AppSelect
             :model-value="viewMode"
-            class="mode-control"
+            class="pref-select"
             :label="t('代理类型')"
             :items="modes"
-            fit
+            :disabled="saving"
+            hide-label
+            compact
             @update:model-value="selectMode"
           />
         </div>
@@ -325,7 +333,7 @@ function formatHostPort(host: string, portNum: number): string {
               <AppTooltip :text="t('重新检测系统代理')">
                 <button
                   type="button"
-                  class="icon-btn"
+                  class="surface-icon-btn"
                   :aria-label="t('重新检测系统代理')"
                   :disabled="refreshingSystem || testing || saving"
                   @click="refreshSystemProxy"
@@ -464,11 +472,13 @@ function formatHostPort(host: string, portNum: number): string {
 <style scoped>
 .proxy-prefs {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 18px;
 }
 .pref-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .pref-section h3 {
@@ -509,10 +519,14 @@ function formatHostPort(host: string, portNum: number): string {
   font-size: 13.5px;
   line-height: 1.3;
 }
-.mode-control {
+.mode-control,
+.pref-select {
   width: auto;
   max-width: 100%;
   flex: none;
+}
+.pref-select {
+  min-width: 150px;
 }
 .active-node-row {
   position: relative;
@@ -551,24 +565,6 @@ function formatHostPort(host: string, portNum: number): string {
   align-items: center;
   gap: 6px;
 }
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
-  border: 1px solid var(--input-border);
-  background: var(--field-surface);
-  color: var(--label);
-}
-.icon-btn:enabled:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-.icon-btn:disabled {
-  opacity: 0.45;
-}
 .spin {
   animation: spin 0.9s linear infinite;
 }
@@ -580,6 +576,7 @@ function formatHostPort(host: string, portNum: number): string {
 .active-node-copy {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 .active-node-title {
@@ -624,18 +621,12 @@ function formatHostPort(host: string, portNum: number): string {
   font-size: 11.5px;
   line-height: 1.35;
 }
-.compact-btn {
-  height: 32px;
-  padding-inline: 12px;
-  gap: 6px;
-  font-size: 13px;
-  flex-shrink: 0;
-}
 .scope-row {
   padding-block: 10px;
 }
 .scope-copy {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   flex: 1 1 200px;
   min-width: 0;

@@ -207,6 +207,11 @@ func validateCustomProxyUpdate(update CustomProxyUpdate, existing *storedCustomP
 		if existing != nil {
 			plainPass = existing.Password
 			sealed = append([]byte(nil), existing.SealedPassword...)
+			if kind == ProxySOCKS5 && user != "" && existing.Type != ProxySOCKS5 && (plainPass != "" || len(sealed) > 0) {
+				if raw, err := readProxySecret(plainPass, sealed); err == nil && len(raw) > 255 {
+					return storedCustomProxy{}, errors.New("SOCKS5 代理密码最多 255 字节")
+				}
+			}
 		}
 	case "clear":
 		plainPass = ""

@@ -17,7 +17,15 @@ var (
 )
 
 type fileService struct {
-	sessions *connections
+	sessions           *connections
+	localWatcher       *files.LocalFileWatcher
+	onLocalFileChanged func(watchID, dir, name string)
+}
+
+func (s *fileService) closeWatcher() {
+	if s.localWatcher != nil {
+		s.localWatcher.Close()
+	}
 }
 
 func (s *fileService) OpenSFTP(ctx context.Context, target host.Host, login Login) (OpenResult, error) {
@@ -106,13 +114,40 @@ func (s *fileService) ReadLocalText(ctx context.Context, dir, name string) (file
 	return files.ReadLocalText(ctx, dir, name)
 }
 
+func (s *fileService) ReadLocalPreview(ctx context.Context, dir, name string) (files.PreviewDocument, error) {
+	return files.ReadLocalPreview(ctx, dir, name)
+}
+
 func (s *fileService) SaveLocalText(ctx context.Context, edit files.TextEdit) (string, error) {
 	return files.SaveLocalText(ctx, edit)
+}
+
+func (s *fileService) WatchLocalFile(dir, name string) (string, error) {
+	if s.localWatcher == nil {
+		return "", nil
+	}
+	return s.localWatcher.Watch(dir, name, func(id string) {
+		if fn := s.onLocalFileChanged; fn != nil {
+			fn(id, dir, name)
+		}
+	})
+}
+
+func (s *fileService) UnwatchLocalFile(id string) {
+	if s.localWatcher != nil {
+		s.localWatcher.Unwatch(id)
+	}
 }
 
 func (s *fileService) ReadRemoteText(ctx context.Context, id, dir, name string) (files.TextDocument, error) {
 	return readRemote(ctx, s.sessions.file(id), 60*time.Second, func(ctx context.Context, client *sftp.Client) (files.TextDocument, error) {
 		return files.ReadText(ctx, client, dir, name, func() {})
+	})
+}
+
+func (s *fileService) ReadRemotePreview(ctx context.Context, id, dir, name string) (files.PreviewDocument, error) {
+	return readRemote(ctx, s.sessions.file(id), 60*time.Second, func(ctx context.Context, client *sftp.Client) (files.PreviewDocument, error) {
+		return files.ReadPreview(ctx, client, dir, name, func() {})
 	})
 }
 

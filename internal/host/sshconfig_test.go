@@ -148,3 +148,50 @@ func TestSSHConfigMissingFile(t *testing.T) {
 		t.Fatalf("expected missing preview, got %+v %v", preview, err)
 	}
 }
+
+func TestSSHConfigConditionalIncludePreservesEnclosingScope(t *testing.T) {
+	home := t.TempDir()
+	sshDir := filepath.Join(home, ".ssh")
+	confD := filepath.Join(sshDir, "conf.d")
+	if err := os.MkdirAll(confD, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	mainConfig := `
+Host prod-web
+    HostName 10.0.1.10
+
+Host dev-box
+    HostName 10.0.2.20
+
+Host prod-*
+    Include conf.d/prod_only.conf
+`
+	condConfig := `
+User prod-ops
+Port 2222
+`
+	cfgPath := filepath.Join(sshDir, "config")
+	if err := os.WriteFile(cfgPath, []byte(mainConfig), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(confD, "prod_only.conf"), []byte(condConfig), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	book := New(t.TempDir())
+	preview, err := book.previewSSHConfigFrom(cfgPath, home, "localuser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byAlias := map[string]SSHConfigEntry{}
+	for _, e := range preview.Entries {
+		byAlias[e.Alias] = e
+	}
+	if got := byAlias["prod-web"].Host; got.User != "prod-ops" || got.Port != 2222 {
+		t.Fatalf("expected conditional Include to apply to prod-web, got %+v", got)
+	}
+	if got := byAlias["dev-box"].Host; got.User != "localuser" || got.Port != 22 {
+		t.Fatalf("conditional Include leaked into unrelated dev-box: %+v", got)
+	}
+}

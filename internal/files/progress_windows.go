@@ -52,7 +52,7 @@ func (t *transfer) scan(ctx context.Context, local, remote string, info fs.FileI
 		node.size = info.Size()
 		return node, nil
 	}
-	t.activity()
+	t.touch()
 	var entries []fs.FileInfo
 	if t.upload {
 		items, err := fs.ReadDir(t.local.FS(), filepath.ToSlash(local))

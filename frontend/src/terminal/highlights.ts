@@ -79,8 +79,156 @@ function escapeRegExp(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+function parseQuantifier(pattern: string, index: number): { min: number; max: number | null; end: number } | null {
+  const ch = pattern[index]
+  if (ch === '*') return { min: 0, max: null, end: index + 1 }
+  if (ch === '+') return { min: 1, max: null, end: index + 1 }
+  if (ch === '?') return { min: 0, max: 1, end: index + 1 }
+  if (ch === '{') {
+    const match = /^\{(\d+)(?:,(\d*))?\}/.exec(pattern.slice(index))
+    if (!match) return null
+    const min = Number(match[1])
+    const max = match[2] === undefined ? min : match[2] === '' ? null : Number(match[2])
+    return { min, max, end: index + match[0].length }
+  }
+  return null
+}
+
+// Reject regular expressions with catastrophic backtracking shapes (nested
+// quantifiers, overlapping repeated alternations, or repeated backreferences)
+// while allowing bounded patterns such as the built-in IPv4 rule.
+export function isUnsafeHighlightRegex(pattern: string): boolean {
+  type Frame = {
+    hasUnbounded: boolean
+    hasVariable: boolean
+    hasBackref: boolean
+    hasAlternation: boolean
+    overlappingAlt: boolean
+    branchStarted: boolean
+    seenStarts: Set<string>
+  }
+  const newFrame = (): Frame => ({
+    hasUnbounded: false,
+    hasVariable: false,
+    hasBackref: false,
+    hasAlternation: false,
+    overlappingAlt: false,
+    branchStarted: false,
+    seenStarts: new Set<string>(),
+  })
+  const stack: Frame[] = [newFrame()]
+  let inClass = false
+  let i = 0
+
+  const recordBranchStart = (frame: Frame, token: string) => {
+    if (frame.branchStarted) return
+    frame.branchStarted = true
+    if (token === '*' || frame.seenStarts.has('*') || frame.seenStarts.has(token)) {
+      frame.overlappingAlt = true
+    }
+    frame.seenStarts.add(token)
+  }
+
+  while (i < pattern.length) {
+    const ch = pattern[i]!
+    const frame = stack[stack.length - 1]!
+
+    let isBackref = false
+    if (inClass) {
+      if (ch === '\\') {
+        i += 2
+        continue
+      }
+      i++
+      if (ch !== ']') continue
+      inClass = false
+    } else if (ch === '\\') {
+      const next = pattern[i + 1]
+      if (next && /[1-9]/.test(next)) {
+        frame.hasBackref = true
+        isBackref = true
+      }
+      const token = next && /[dDsSwWbB]/.test(next) ? '*' : `lit:${next ?? ''}`
+      recordBranchStart(frame, token)
+      i += next ? 2 : 1
+    } else if (ch === '[') {
+      recordBranchStart(frame, '*')
+      inClass = true
+      i++
+      if (pattern[i] === '^') i++
+      if (pattern[i] === ']') i++
+      continue
+    } else if (ch === '(') {
+      recordBranchStart(frame, '*')
+      stack.push(newFrame())
+      i++
+      if (pattern[i] === '?') {
+        i++
+        if (pattern[i] === ':' || pattern[i] === '=' || pattern[i] === '!') i++
+        else if (pattern[i] === '<') {
+          i++
+          if (pattern[i] === '=' || pattern[i] === '!') i++
+          else {
+            while (i < pattern.length && pattern[i] !== '>') i++
+            if (pattern[i] === '>') i++
+          }
+        }
+      }
+      continue
+    } else if (ch === ')') {
+      i++
+      if (stack.length <= 1) continue
+      const closed = stack.pop()!
+      if (!closed.branchStarted && closed.hasAlternation) closed.overlappingAlt = true
+      const parent = stack[stack.length - 1]!
+      const q = parseQuantifier(pattern, i)
+      if (q) {
+        i = q.end
+        if (pattern[i] === '?' || pattern[i] === '+') i++
+        const repeats = q.max === null || q.max > 1
+        const largeOrUnbounded = q.max === null || q.max > 10
+        if (repeats) {
+          if (closed.hasUnbounded && (q.max === null || q.max > 5)) return true
+          if (closed.hasVariable && largeOrUnbounded) return true
+          if (closed.hasBackref && largeOrUnbounded) return true
+          if (closed.hasAlternation && closed.overlappingAlt && largeOrUnbounded) return true
+        }
+        if (q.max === null) parent.hasUnbounded = true
+        if (q.max === null || q.max !== q.min) parent.hasVariable = true
+      }
+      if (closed.hasUnbounded) parent.hasUnbounded = true
+      if (closed.hasVariable) parent.hasVariable = true
+      if (closed.hasBackref) parent.hasBackref = true
+      continue
+    } else if (ch === '|') {
+      if (!frame.branchStarted) frame.overlappingAlt = true
+      frame.hasAlternation = true
+      frame.branchStarted = false
+      i++
+      continue
+    } else if (ch === '^' || ch === '$') {
+      i++
+      continue
+    } else {
+      recordBranchStart(frame, ch === '.' ? '*' : `lit:${ch}`)
+      i++
+    }
+
+    const q = parseQuantifier(pattern, i)
+    if (q) {
+      i = q.end
+      if (pattern[i] === '?' || pattern[i] === '+') i++
+      if (isBackref && (q.max === null || q.max > 5)) return true
+      if (q.max === null) frame.hasUnbounded = true
+      if (q.max === null || q.max !== q.min) frame.hasVariable = true
+    }
+  }
+  return false
+}
+
 export function compileHighlightRule(rule: Pick<HighlightRule, 'pattern' | 'regex' | 'caseSensitive'>): RegExp | null {
   if (!rule.pattern || rule.pattern.length > maxPatternLength) return null
+  if (rule.regex && isUnsafeHighlightRegex(rule.pattern)) return null
   const flags = rule.caseSensitive ? 'g' : 'gi'
   try {
     return new RegExp(rule.regex ? rule.pattern : escapeRegExp(rule.pattern), flags)
@@ -212,14 +360,18 @@ export function compileActiveRules(rules: readonly HighlightRule[]): CompiledRul
 export function findLineHighlights(line: string, compiled: readonly CompiledRule[]): HighlightMatch[] {
   if (!line || !compiled.length) return []
   const candidates: (HighlightMatch & { order: number })[] = []
+  const maxZeroWidth = maxMatchesPerLine * 4
   for (let order = 0; order < compiled.length; order++) {
     const { regex, color } = compiled[order]!
     regex.lastIndex = 0
     let count = 0
+    let zeroWidth = 0
     let match: RegExpExecArray | null
     while ((match = regex.exec(line)) !== null) {
       if (match[0].length === 0) {
-        regex.lastIndex++
+        if (++zeroWidth > maxZeroWidth || regex.lastIndex >= line.length) break
+        const cp = line.codePointAt(regex.lastIndex)
+        regex.lastIndex += cp !== undefined && cp > 0xffff ? 2 : 1
         continue
       }
       candidates.push({ start: match.index, end: match.index + match[0].length, color, order })
@@ -273,6 +425,8 @@ export function attachTerminalHighlights(
 ) {
   let disposed = false
   let frame: number | undefined
+  let cachedRules: readonly HighlightRule[] | undefined
+  let cachedCompiled: CompiledRule[] = []
   const active: (IDecoration | IMarker)[] = []
 
   function clear() {
@@ -287,7 +441,12 @@ export function attachTerminalHighlights(
     clear()
     const buffer = terminal.buffer.active
     if (buffer.type !== 'normal') return
-    const compiled = compileActiveRules(getRules())
+    const rules = getRules()
+    if (rules !== cachedRules) {
+      cachedRules = rules
+      cachedCompiled = compileActiveRules(rules)
+    }
+    const compiled = cachedCompiled
     if (!compiled.length) return
     const theme = getTheme()
     const cursorAbs = buffer.baseY + buffer.cursorY

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n.ts'
-import { computed, shallowRef, useId, type Component } from 'vue'
+import { computed, shallowRef, useId, useTemplateRef, watch, type Component } from 'vue'
 import { Check, ChevronDown, Layers, Plus } from 'lucide-vue-next'
 import {
   ComboboxAnchor,
@@ -23,16 +23,54 @@ const props = defineProps<{
   items: readonly string[]
   maxlength: number
   icon: Component
+  compact?: boolean
+  autofocus?: boolean
+  disabled?: boolean
+  invalid?: boolean
+  describedBy?: string
 }>()
+const emit = defineEmits<{ input: [] }>()
 const value = defineModel<string>({ required: true })
 const id = useId()
 const open = shallowRef(false)
+const filtering = shallowRef(false)
+const inputRef = useTemplateRef<{ $el?: HTMLElement }>('inputRef')
 const overlayZ = useOverlayZIndex(5)
 const draft = computed(() => value.value.trim())
+const query = computed(() => (filtering.value ? draft.value.toLowerCase() : ''))
+const filteredItems = computed(() =>
+  query.value ? props.items.filter((item) => item.toLowerCase().includes(query.value)) : props.items,
+)
+const showEmpty = computed(
+  () => !query.value || props.emptyLabel.toLowerCase().includes(query.value),
+)
 const custom = computed(() => draft.value !== '' && !props.items.includes(draft.value))
 // Keep free text separate from the selected option. Enter should accept an
 // existing match before suggesting a new name.
 const selected = computed(() => (custom.value ? '' : draft.value || null))
+
+watch(open, (isOpen) => {
+  if (!isOpen) filtering.value = false
+})
+
+function onInput() {
+  filtering.value = true
+  if (!open.value) open.value = true
+  emit('input')
+}
+
+function onSelect(next: unknown) {
+  filtering.value = false
+  value.value = typeof next === 'string' ? next : ''
+  emit('input')
+}
+
+function focus() {
+  const el = inputRef.value?.$el
+  if (el instanceof HTMLElement) el.focus()
+}
+
+defineExpose({ focus })
 </script>
 
 <template>
@@ -41,21 +79,34 @@ const selected = computed(() => (custom.value ? '' : draft.value || null))
     <ComboboxRoot
       v-model:open="open"
       :model-value="selected"
+      :disabled="disabled"
+      ignore-filter
       open-on-click
       :reset-search-term-on-blur="false"
       :reset-search-term-on-select="false"
-      @update:model-value="value = $event ?? ''"
+      @update:model-value="onSelect"
     >
-      <ComboboxAnchor class="anchor">
+      <ComboboxAnchor class="anchor" :class="{ compact }">
         <ComboboxInput
           :id="id"
+          ref="inputRef"
           v-model="value"
+          :data-autofocus="autofocus ? '' : undefined"
+          :disabled="disabled"
           :placeholder="placeholder"
           :maxlength="maxlength"
+          :aria-invalid="invalid || undefined"
+          :aria-describedby="describedBy"
           spellcheck="false"
+          @input="onInput"
         />
-        <ComboboxTrigger class="arrow icon-btn" type="button" :aria-label="t('选择{0}', label)">
-          <ChevronDown aria-hidden="true" />
+        <ComboboxTrigger
+          class="arrow icon-btn"
+          type="button"
+          :disabled="disabled"
+          :aria-label="t('选择{0}', label)"
+        >
+          <ChevronDown :size="compact ? 15 : 16" aria-hidden="true" />
         </ComboboxTrigger>
       </ComboboxAnchor>
       <ComboboxPortal>
@@ -75,13 +126,13 @@ const selected = computed(() => (custom.value ? '' : draft.value || null))
           :inert="!open"
         >
           <ScrollArea class="menu-scroll" padding="var(--menu-padding)">
-            <ComboboxItem class="menu-item" :value="null" :text-value="emptyLabel">
+            <ComboboxItem v-if="showEmpty" class="menu-item" :value="null" :text-value="emptyLabel">
               <Layers :size="15" aria-hidden="true" />
               <span class="name">{{ emptyLabel }}</span>
               <ComboboxItemIndicator><Check :size="15" aria-hidden="true" /></ComboboxItemIndicator>
             </ComboboxItem>
             <ComboboxItem
-              v-for="item in items"
+              v-for="item in filteredItems"
               :key="item"
               class="menu-item"
               :value="item"
@@ -99,7 +150,7 @@ const selected = computed(() => (custom.value ? '' : draft.value || null))
               :text-value="value"
             >
               <Plus :size="15" aria-hidden="true" />
-              <span class="name">{{ customLabel ?? t('新建') }}「{{ draft }}」</span>
+              <span class="name">{{ t('{0}「{1}」', customLabel ?? t('新建'), draft) }}</span>
             </ComboboxItem>
           </ScrollArea>
         </ComboboxContent>
@@ -115,10 +166,20 @@ const selected = computed(() => (custom.value ? '' : draft.value || null))
 .anchor input {
   padding-inline-end: 36px;
 }
+.anchor.compact input {
+  height: var(--control-height-sm);
+  padding: 0 32px 0 11px;
+  border-radius: var(--control-radius-sm);
+  font-size: 13px;
+}
 .arrow {
   position: absolute;
   right: 4px;
   top: 4px;
+}
+.anchor.compact .arrow {
+  width: 24px;
+  height: 24px;
 }
 .arrow[aria-expanded='true'] svg {
   transform: rotate(180deg);

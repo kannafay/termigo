@@ -109,3 +109,20 @@ func TestWindowStatePersistenceAndReset(t *testing.T) {
 		t.Fatalf("expected window.json removed, got %v", err)
 	}
 }
+
+func TestResolveWindowBoundsSkipsInvalidWorkAreas(t *testing.T) {
+	// Leading 0x0 monitor must be filtered so the valid monitor is used cleanly.
+	r := ResolveWindowBounds(WindowState{}, []WorkArea{
+		{X: 0, Y: 0, Width: 0, Height: 0},
+		{X: 100, Y: 0, Width: 1536, Height: 816},
+	}, 0)
+	if !r.HasPos || r.Width != 1280 || r.Height != 780 || r.X != 228 || r.Y != 18 {
+		t.Fatalf("expected valid secondary work area, got %+v", r)
+	}
+
+	// All invalid work areas fall back cleanly without setting position.
+	fallback := ResolveWindowBounds(WindowState{}, []WorkArea{{Width: 0, Height: 0}}, 0)
+	if fallback.HasPos || fallback.Width != DefaultWindowWidth || fallback.Height != DefaultWindowHeight {
+		t.Fatalf("expected default fallback on all-zero areas, got %+v", fallback)
+	}
+}

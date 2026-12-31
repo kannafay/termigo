@@ -1,12 +1,30 @@
 import { shallowRef } from 'vue'
 import type { Host } from '../desktop'
-import type { Tab } from '../composables/useTabs'
+import { resolveTabPaneTarget, type Tab } from '../composables/useTabs.ts'
 import { countSplitPanes, sanitizeSplitSnapshot, type SplitSnapshot } from '../terminal/layout.ts'
-import { parseLocalShell } from '../terminal/shells.ts'
+import { localShellName, parseLocalShell } from '../terminal/shells.ts'
+
+export type PresetPaneTarget = { hostId?: string; shell?: string }
 
 export type PresetTab =
-  | { kind: 'terminal'; hostId?: string; shell?: string; title?: string; layout?: SplitSnapshot }
+  | {
+      kind: 'terminal'
+      hostId?: string
+      shell?: string
+      title?: string
+      layout?: SplitSnapshot
+      paneTargets?: Record<number, PresetPaneTarget>
+    }
   | { kind: 'sftp'; hostId: string; initialPath?: string }
+
+export type PresetTabEntry = {
+  kind: 'local' | 'host' | 'sftp'
+  label: string
+  panes: number
+  shell?: string
+  hostIcon?: string
+  hostColor?: string
+}
 
 export type SessionPreset = {
   id: string
@@ -36,14 +54,37 @@ function validRemoteDir(value: unknown): value is string {
   return typeof value === 'string' && value.startsWith('/') && value.length <= 1024 && !/[\x00-\x1f\x7f]/.test(value)
 }
 
+function sanitizePresetPaneTargets(raw: unknown): Record<number, PresetPaneTarget> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const out: Record<number, PresetPaneTarget> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const idx = Number(k)
+    if (!Number.isInteger(idx) || idx < 0 || idx >= 16 || !v || typeof v !== 'object') continue
+    const spec = v as Record<string, unknown>
+    if (typeof spec.hostId === 'string' && spec.hostId) {
+      if (validId(spec.hostId)) out[idx] = { hostId: spec.hostId }
+    } else {
+      const shell = typeof spec.shell === 'string' && spec.shell ? parseLocalShell(spec.shell) : undefined
+      out[idx] = shell ? { shell } : {}
+    }
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
 function sanitizePresetTab(raw: unknown): PresetTab | null {
   if (!raw || typeof raw !== 'object') return null
   const item = raw as Record<string, unknown>
   if (item.kind === 'terminal') {
     const layout = item.layout !== undefined ? sanitizeSplitSnapshot(item.layout) : undefined
+    const paneTargets = sanitizePresetPaneTargets(item.paneTargets)
     if (typeof item.hostId === 'string' && item.hostId) {
       if (!validId(item.hostId)) return null
-      return { kind: 'terminal', hostId: item.hostId, ...(layout ? { layout } : {}) }
+      return {
+        kind: 'terminal',
+        hostId: item.hostId,
+        ...(layout ? { layout } : {}),
+        ...(paneTargets ? { paneTargets } : {}),
+      }
     }
     const shell = typeof item.shell === 'string' && item.shell ? parseLocalShell(item.shell) : undefined
     const title = validName(item.title) ? item.title.trim() : undefined
@@ -52,6 +93,7 @@ function sanitizePresetTab(raw: unknown): PresetTab | null {
       ...(shell ? { shell } : {}),
       ...(title ? { title } : {}),
       ...(layout ? { layout } : {}),
+      ...(paneTargets ? { paneTargets } : {}),
     }
   }
   if (item.kind === 'sftp') {
@@ -97,15 +139,48 @@ export function capturePresetTabs(tabs: readonly Tab[]): PresetTab[] {
     if (tab.kind === 'terminal') {
       const snap = tab.layout.snapshot()
       const layout = snap !== 0 ? snap : undefined
-      if (tab.host) {
-        if (!tab.host.id) continue // Skip unsaved quick-connect hosts.
-        captured.push({ kind: 'terminal', hostId: tab.host.id, ...(layout ? { layout } : {}) })
+      const keys = tab.layout.leafKeys()
+      const targets = keys.map((paneKey) => resolveTabPaneTarget(tab, paneKey))
+      const firstTarget = targets[0] ?? { host: tab.host, shell: tab.shell }
+      // Pick the first live leaf (or first saved host if pane 0 is an unsaved quick-connect).
+      let primaryHost = firstTarget.host?.id ? firstTarget.host : null
+      let primaryShell = firstTarget.host ? '' : firstTarget.shell || tab.shell || ''
+      if (firstTarget.host && !firstTarget.host.id) {
+        const saved = targets.find((item) => item.host?.id)
+        if (saved?.host) {
+          primaryHost = saved.host
+        } else {
+          const local = targets.find((item) => !item.host)
+          if (!local) continue // All panes are unsaved quick-connect hosts.
+          primaryShell = local.shell || ''
+        }
+      }
+
+      const primaryHostId = primaryHost?.id || ''
+      const paneTargets: Record<number, PresetPaneTarget> = {}
+      targets.forEach((target, leafIndex) => {
+        if (target.host) {
+          if (!target.host.id) return
+          if (target.host.id !== primaryHostId) paneTargets[leafIndex] = { hostId: target.host.id }
+        } else if (primaryHostId || (target.shell || '') !== primaryShell) {
+          paneTargets[leafIndex] = target.shell ? { shell: target.shell } : {}
+        }
+      })
+      const hasMixedTargets = Object.keys(paneTargets).length > 0
+      if (primaryHost) {
+        captured.push({
+          kind: 'terminal',
+          hostId: primaryHost.id,
+          ...(layout ? { layout } : {}),
+          ...(hasMixedTargets ? { paneTargets } : {}),
+        })
       } else {
         captured.push({
           kind: 'terminal',
-          ...(tab.shell ? { shell: tab.shell } : {}),
-          ...(tab.customTitle && tab.title ? { title: tab.title } : {}),
+          ...(primaryShell ? { shell: primaryShell } : {}),
+          ...(!tab.host && tab.customTitle && tab.title ? { title: tab.title } : {}),
           ...(layout ? { layout } : {}),
+          ...(hasMixedTargets ? { paneTargets } : {}),
         })
       }
     } else if (tab.kind === 'sftp') {
@@ -123,8 +198,10 @@ export function capturePresetTabs(tabs: readonly Tab[]): PresetTab[] {
 export function describePreset(preset: SessionPreset, hosts: readonly Host[]) {
   const byId = new Map(hosts.map((h) => [h.id, h]))
   let paneCount = 0
-  let missingHosts = 0
+  let missingTabs = 0
+  const missingHostIds = new Set<string>()
   const labels: string[] = []
+  const entries: PresetTabEntry[] = []
   for (const tab of preset.tabs) {
     if (tab.kind === 'terminal') {
       const panes = countSplitPanes(tab.layout)
@@ -132,30 +209,99 @@ export function describePreset(preset: SessionPreset, hosts: readonly Host[]) {
       if (tab.hostId) {
         const h = byId.get(tab.hostId)
         if (!h) {
-          missingHosts++
+          missingTabs++
+          missingHostIds.add(tab.hostId)
+          for (const spec of Object.values(tab.paneTargets ?? {})) {
+            if (spec.hostId && !byId.has(spec.hostId)) missingHostIds.add(spec.hostId)
+          }
           continue
         }
-        labels.push(panes > 1 ? `${h.name} ×${panes}` : h.name)
+        const extraNames: string[] = []
+        for (const spec of Object.values(tab.paneTargets ?? {})) {
+          if (spec.hostId && spec.hostId !== h.id) {
+            const extra = byId.get(spec.hostId)
+            if (!extra) {
+              missingHostIds.add(spec.hostId)
+            } else if (!extraNames.includes(extra.name)) {
+              extraNames.push(extra.name)
+            }
+          } else if (!spec.hostId) {
+            const localName = localShellName(spec.shell)
+            if (!extraNames.includes(localName)) extraNames.push(localName)
+          }
+        }
+        const label = extraNames.length
+          ? extraNames.length === 1
+            ? `${h.name} + ${extraNames[0]}`
+            : `${h.name} + ${extraNames.length}`
+          : panes > 1
+            ? `${h.name} ×${panes}`
+            : h.name
+        labels.push(label)
+        entries.push({
+          kind: 'host',
+          label,
+          panes,
+          hostIcon: h.icon,
+          hostColor: h.color,
+        })
       } else {
-        const name = tab.title || tab.shell || 'Shell'
-        labels.push(panes > 1 ? `${name} ×${panes}` : name)
+        const name = tab.title || localShellName(tab.shell)
+        const extraNames: string[] = []
+        for (const spec of Object.values(tab.paneTargets ?? {})) {
+          if (spec.hostId) {
+            const extra = byId.get(spec.hostId)
+            if (!extra) {
+              missingHostIds.add(spec.hostId)
+            } else if (!extraNames.includes(extra.name)) {
+              extraNames.push(extra.name)
+            }
+          } else if (spec.shell && spec.shell !== tab.shell) {
+            const localName = localShellName(spec.shell)
+            if (localName !== name && !extraNames.includes(localName)) extraNames.push(localName)
+          }
+        }
+        const label = extraNames.length
+          ? extraNames.length === 1
+            ? `${name} + ${extraNames[0]}`
+            : `${name} + ${extraNames.length}`
+          : panes > 1
+            ? `${name} ×${panes}`
+            : name
+        labels.push(label)
+        entries.push({
+          kind: 'local',
+          label,
+          panes,
+          shell: tab.shell,
+        })
       }
     } else {
       paneCount += 1
       const h = byId.get(tab.hostId)
       if (!h) {
-        missingHosts++
+        missingTabs++
+        missingHostIds.add(tab.hostId)
         continue
       }
-      labels.push(`SFTP · ${h.name}`)
+      const label = `SFTP · ${h.name}`
+      labels.push(label)
+      entries.push({
+        kind: 'sftp',
+        label,
+        panes: 1,
+        hostIcon: h.icon,
+        hostColor: h.color,
+      })
     }
   }
   return {
     tabCount: preset.tabs.length,
     paneCount,
-    missingHosts,
-    availableTabs: preset.tabs.length - missingHosts,
+    missingHosts: missingHostIds.size,
+    availableTabs: preset.tabs.length - missingTabs,
     labels,
+    entries,
   }
 }
 

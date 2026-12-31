@@ -70,6 +70,24 @@ func TestDetectAndResolveLocalShells(t *testing.T) {
 	if err != nil || prog != `C:\Windows\System32\wsl.exe` || !slices.Equal(args, []string{"-d", "Ubuntu", "--cd", "~"}) {
 		t.Fatalf("single distro fallback = %q %v %v", prog, args, err)
 	}
+
+	// Built-in shells resolve directly without scanning PATH or unrelated registries.
+	fastEnv := shellEnv{
+		getenv:   env.getenv,
+		isFile:   env.isFile,
+		lookPath: func(name string) (string, error) { t.Fatalf("unexpected LookPath(%q)", name); return "", nil },
+		gitPaths: func() []string { t.Fatal("unexpected gitPaths scan"); return nil },
+		wslDistros: func() (string, []string) {
+			t.Fatal("unexpected wslDistros scan")
+			return "", nil
+		},
+	}
+	if p, a, err := resolveLocalShell(fastEnv, "powershell"); err != nil || p != `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` || !slices.Equal(a, []string{"-NoLogo", "-NoProfile"}) {
+		t.Fatalf("powershell fast path = %q %v %v", p, a, err)
+	}
+	if p, a, err := resolveLocalShell(fastEnv, "cmd"); err != nil || p != `C:\Windows\System32\cmd.exe` || len(a) != 0 {
+		t.Fatalf("cmd fast path = %q %v %v", p, a, err)
+	}
 }
 
 func TestLocalCmdTerminal(t *testing.T) {

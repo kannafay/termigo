@@ -129,12 +129,12 @@ async function clear() {
 <style scoped>
 .crash-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 .crash-card {
   border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  background: var(--group-surface);
   overflow: hidden;
 }
 .row,
@@ -187,7 +187,7 @@ small {
 }
 pre {
   background: var(--segment-track);
-  border-top: 1px solid var(--separator);
+  border-top: 1px solid var(--group-divider);
   margin: 0;
   padding: 12px 14px;
   font: 12px/1.6 var(--mono);

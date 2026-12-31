@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { ariaShortcuts, matchShortcut, shortcutHint, shortcutLabel } from '../shortcuts'
-import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, shallowRef, useTemplateRef, watch } from 'vue'
 import { Events, System, Window } from '@wailsio/runtime'
 import {
   ChevronDown,
   Copy,
-  FolderOpen,
   House,
   LayoutGrid,
   Minus,
@@ -14,23 +13,19 @@ import {
   Plus,
   Radio,
   Square,
-  SquareTerminal,
   X,
 } from 'lucide-vue-next'
 import type { Host } from '../desktop'
 import type { Tab } from '../composables/useTabs'
-import { defaultLocalShell, localShellName, localShells } from '../terminal/shells'
-import { remotePath, windowsPath } from '../filePaths'
-import { hostIconColorStyle } from '../hosts/appearance'
-import { hostIconComponent } from './hostAppearance'
-import { projectFileIcon } from './projectFileIcon'
-import { shellIcon } from './shellIcon'
+import { localShells } from '../terminal/shells'
+import { buildLocalShellMenuActions } from './shellIcon'
+import { buildTabLabels } from './tabLabels'
 import { useTabActions } from '../composables/useTabActions'
 import { toast } from '../toast'
 import { useTabDrag } from '../composables/useTabDrag'
+import { tabTransferBlockReason } from '../composables/tabTransfer'
 import { useTabScroll } from '../composables/useTabScroll'
 import { useBroadcastContext } from '../composables/useBroadcast'
-import { formatTarget } from '../composables/useHosts'
 import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import { useCoveredByDialog } from './ui/dialogLayer'
@@ -40,9 +35,11 @@ const props = defineProps<{ tabs: Tab[]; active: number; sidebar: boolean; hosts
 const emit = defineEmits<{
   select: [key: number]
   close: [keys: number | number[]]
+  closePane: [tabKey: number, paneKey: number]
   move: [key: number, index: number]
   duplicate: [key: number]
   popout: [key: number]
+  liveDetach: [key: number, tabGrabX: number, tabGrabY: number]
   rename: [key: number, title: string]
   files: [host: Host]
   local: [shell?: string]
@@ -53,14 +50,7 @@ const homeTooltip = computed(() => {
   const key = shortcutLabel('quick')
   return key ? `${t('工作台')} (${key})` : t('工作台')
 })
-const shellActions = computed(() =>
-  localShells.value.map((shell) => ({
-    label: shell.name,
-    icon: shellIcon(shell.id, shell.name),
-    checked: shell.id === defaultLocalShell.value.id,
-    run: () => emit('local', shell.id),
-  })),
-)
+const shellActions = computed(() => buildLocalShellMenuActions((shellId) => emit('local', shellId)))
 const editingKey = shallowRef<number | null>(null)
 const editingName = shallowRef('')
 let pendingRename: number | null = null
@@ -75,6 +65,9 @@ const { actions, confirming, request, impact, description, closeOne, confirmClos
   queueRename,
   undefined,
   System.IsDesktop() ? (key) => emit('popout', key) : undefined,
+  {
+    closePane: (tabKey, paneKey) => emit('closePane', tabKey, paneKey),
+  },
 )
 function onConfirmTabClose(dontAsk: boolean) {
   const suppress = dontAsk && request.value.canSuppress && !impact.value.needsConfirmation
@@ -93,11 +86,28 @@ const windowHover = shallowRef(false)
 const maximised = shallowRef(false)
 const maximiseLabel = computed(() => (maximised.value ? t('还原') : t('最大化')))
 const { onWheel, updateEdges, stop, edge } = useTabScroll(list, track, () => props.active)
-const { dragging, start, update, release, afterDrag } = useTabDrag(
+const { dragging, start, update, release, afterDrag, startDockedDrag, resolveInsertIndex } = useTabDrag(
   list,
   track,
   () => props.tabs,
   (key, index) => emit('move', key, index),
+  {
+    windowId: 'main',
+    allowWindowDrag: false,
+    onSelect(key) {
+      if (props.active !== key) emit('select', key)
+    },
+    blockReason(key) {
+      const tab = props.tabs.find((item) => item.key === key)
+      return tab ? tabTransferBlockReason(tab) : undefined
+    },
+    onBlocked(reason) {
+      toast.warning(reason)
+    },
+    onLiveDetach(key, tabGrabX, tabGrabY) {
+      emit('liveDetach', key, tabGrabX, tabGrabY)
+    },
+  },
 )
 function moveByKey(event: KeyboardEvent, key: number, index: number) {
   const command = matchShortcut(event, 'tabLeft', 'tabRight')
@@ -112,96 +122,9 @@ function moveByKey(event: KeyboardEvent, key: number, index: number) {
     button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   })
 }
-const labels = computed(() => {
-  const names = new Set<string>()
-  const duplicates = new Set<string>()
-  const hostById = new Map((props.hosts ?? []).map((item) => [item.id, item]))
-  for (const { title } of props.tabs) {
-    if (names.has(title)) duplicates.add(title)
-    names.add(title)
-  }
-  return props.tabs.map((tab) => {
-    const { key, host, title, kind } = tab
-    const liveHost = host ? (host.id && hostById.get(host.id)) || host : null
-    const liveTitle =
-      liveHost && kind === 'terminal'
-        ? liveHost.name
-        : liveHost && kind === 'sftp'
-          ? `SFTP · ${liveHost.name}`
-          : title
-    const defaultTitle = !host && kind === 'terminal' ? localShellName(tab.shell) : liveTitle
-    const icon =
-      kind === 'sftp'
-        ? FolderOpen
-        : liveHost
-          ? liveHost.icon
-            ? hostIconComponent(liveHost.icon)
-            : SquareTerminal
-          : shellIcon(kind === 'terminal' ? tab.shell : undefined, defaultTitle)
-    const iconStyle = liveHost ? hostIconColorStyle(liveHost.color, liveHost.icon) : undefined
-    const duplicate = duplicates.has(title)
-    const broadcasting = broadcast.isTabBroadcasting(key)
-    if (tab.kind === 'editor') {
-      const fullPath = host
-        ? remotePath(tab.file.path, tab.file.name)
-        : windowsPath(tab.file.path, tab.file.name)
-      const dirty = !!tab.activity.edits?.dirty
-      const scope = host ? (liveHost?.name ?? host.name) : t('本地')
-      const base = duplicate ? `${tab.file.name} · ${scope}` : tab.file.name
-      const label = dirty ? `• ${base}` : base
-      const detailTarget = host ? formatTarget(host) : t('本地')
-      return {
-        key,
-        kind,
-        host,
-        icon: projectFileIcon(tab.file.name),
-        iconStyle,
-        label,
-        defaultTitle: tab.file.name,
-        canRename: false,
-        duplicate,
-        broadcasting,
-        detail: `${fullPath} · ${detailTarget}`,
-        tooltip: `${fullPath}\n${detailTarget}`,
-      }
-    }
-    if (!host) {
-      const canRename = kind === 'terminal'
-      const custom = canRename && !!tab.customTitle && title !== defaultTitle
-      const detail = duplicate ? `${title} ${key}` : title
-      return {
-        key,
-        kind,
-        host,
-        icon,
-        iconStyle: undefined,
-        label: title,
-        defaultTitle,
-        canRename,
-        duplicate,
-        broadcasting,
-        detail,
-        tooltip: custom ? `${detail}\n${defaultTitle}` : detail,
-      }
-    }
-    const target = formatTarget(host)
-    const label = duplicate ? `${key} · ${target}` : liveTitle
-    return {
-      key,
-      kind,
-      host,
-      icon,
-      iconStyle,
-      label,
-      defaultTitle: liveTitle,
-      canRename: false,
-      duplicate,
-      broadcasting,
-      detail: `${liveTitle} · ${target}`,
-      tooltip: `${liveTitle}\n${target}`,
-    }
-  })
-})
+const labels = computed(() =>
+  buildTabLabels(props.tabs, props.hosts ?? [], (key) => broadcast.isTabBroadcasting(key)),
+)
 function startRename(key: number) {
   const tab = props.tabs.find((item) => item.key === key)
   if (!tab || tab.kind !== 'terminal' || tab.host) return
@@ -249,7 +172,11 @@ function closeTab(key: number) {
   if (editingKey.value === key) editingKey.value = null
   closeOne(key, (key) => emit('close', key))
 }
-defineExpose({ closeTab })
+defineExpose({
+  closeTab,
+  startDockedDrag,
+  resolveInsertIndex: (localX: number) => resolveInsertIndex(localX, props.tabs.length),
+})
 async function closeFromMenu(keys: number | number[]) {
   emit('close', keys)
   await nextTick()
@@ -266,7 +193,7 @@ function measureSessions() {
   // Read intrinsic widths before writing any animated widths. Duplicate names can change other tabs too.
   const tabs = Array.from(track.value.querySelectorAll<HTMLElement>('.session:not([inert])'), (tab) => ({
     tab,
-    width: tab.querySelector('.tab-body')!.getBoundingClientRect().width,
+    width: Math.ceil(tab.querySelector('.tab-body')!.getBoundingClientRect().width),
   }))
   for (const { tab, width } of tabs) {
     tab.style.setProperty('--session-width', `${width}px`)
@@ -295,9 +222,11 @@ const stopMaximise = Events.On(Events.Types.Common.WindowMaximise, () => (maximi
 const stopRestore = Events.On(Events.Types.Common.WindowRestore, () => (maximised.value = false))
 onMounted(async () => {
   measureSessions()
+  void document.fonts?.ready.then(measureSessions)
   window.addEventListener('blur', clearWindowHover)
   if (System.IsDesktop()) maximised.value = await Window.IsMaximised()
 })
+onUpdated(measureSessions)
 onBeforeUnmount(() => {
   stopMaximise()
   stopRestore()
@@ -311,7 +240,7 @@ watch(
     }
   },
 )
-watch([labels, editingKey], measureSessions, { flush: 'post' })
+watch([labels, editingKey, editingName], measureSessions, { flush: 'post' })
 </script>
 
 <template>
@@ -332,7 +261,7 @@ watch([labels, editingKey], measureSessions, { flush: 'post' })
           <source media="(min-resolution: 1.75dppx)" :srcset="iconURL(256)" />
           <source media="(min-resolution: 1.5dppx)" :srcset="iconURL(128)" />
           <source media="(min-resolution: 1.25dppx)" :srcset="iconURL(56)" />
-          <img :src="iconURL(84)" width="28" height="28" alt="" draggable="false" />
+          <img :src="iconURL(84)" width="24" height="24" alt="" draggable="false" />
         </picture>
         <strong :aria-hidden="!sidebar">Termigo</strong>
       </div>
@@ -382,6 +311,7 @@ watch([labels, editingKey], measureSessions, { flush: 'post' })
           <div
             v-for="(tab, index) in labels"
             :key="tab.key"
+            :data-tab-key="tab.key"
             class="tab session"
             :aria-current="active === tab.key ? 'page' : undefined"
             @pointerdown="start($event, tab.key)"
@@ -394,6 +324,7 @@ watch([labels, editingKey], measureSessions, { flush: 'post' })
             <ActionMenu
               v-slot="{ open }"
               context
+              :context-disabled="editingKey === tab.key"
               :label="t('{0} 会话操作', tab.detail)"
               :items="() => actions(tab.key, tab.detail, index)"
               @closed="flushPendingRename"
@@ -401,22 +332,30 @@ watch([labels, editingKey], measureSessions, { flush: 'post' })
               <div class="tab-clip">
                 <div class="tab-body">
                   <div v-if="editingKey === tab.key" class="tab-name editing">
-                    <component :is="tab.icon" />
-                    <input
-                      ref="renameInput"
-                      v-model="editingName"
-                      type="text"
-                      class="tab-rename"
-                      maxlength="60"
-                      :placeholder="tab.defaultTitle"
-                      :aria-label="t('重命名页签')"
-                      @keydown.stop="onRenameKeydown"
-                      @blur="commitRename"
-                      @mousedown.stop
-                      @click.stop
-                    />
+                    <component :is="tab.icon" :style="tab.iconStyle" />
+                    <span class="tab-rename-wrap" :data-value="editingName || tab.defaultTitle">
+                      <input
+                        ref="renameInput"
+                        v-model="editingName"
+                        type="text"
+                        size="1"
+                        class="tab-rename"
+                        maxlength="60"
+                        :placeholder="tab.defaultTitle"
+                        :aria-label="t('重命名页签')"
+                        @keydown.stop="onRenameKeydown"
+                        @blur="commitRename"
+                        @mousedown.stop
+                        @click.stop
+                      />
+                    </span>
                   </div>
-                  <AppTooltip v-else :text="tab.tooltip ?? tab.detail" :disabled="open || dragging">
+                  <AppTooltip
+                    v-else
+                    :text="tab.tooltip ?? tab.detail"
+                    :when-truncated="(tab.tooltip ?? tab.detail) === tab.visibleTitle"
+                    :disabled="open || dragging"
+                  >
                     <button
                       class="tab-name"
                       :aria-label="tab.detail"
@@ -426,11 +365,9 @@ watch([labels, editingKey], measureSessions, { flush: 'post' })
                       @keydown="moveByKey($event, tab.key, index)"
                     >
                       <component :is="tab.icon" :style="tab.iconStyle" />
-                      <span class="truncate">
-                        {{ tab.label }}
-                        <span v-if="!tab.host && tab.kind === 'terminal'" class="tab-number" :aria-hidden="!tab.duplicate">
-                          {{ tab.key }}
-                        </span>
+                      <span class="tab-label-wrap">
+                        <span class="truncate">{{ tab.label }}</span>
+                        <span v-if="tab.badge" class="tab-number">{{ tab.badge }}</span>
                       </span>
                       <Radio
                         v-if="tab.broadcasting"
@@ -441,12 +378,14 @@ watch([labels, editingKey], measureSessions, { flush: 'post' })
                     </button>
                   </AppTooltip>
                   <button
-                    class="icon-btn"
+                    class="icon-btn tab-close"
+                    :class="{ dirty: tab.dirty }"
                     :aria-label="t('关闭 {0}', tab.detail)"
                     @mousedown.left.prevent
                     @click="closeTab(tab.key)"
                   >
-                    <X :size="14" />
+                    <span v-if="tab.dirty" class="dirty-dot" aria-hidden="true" />
+                    <X class="close-icon" :size="14" />
                   </button>
                 </div>
               </div>
@@ -530,7 +469,7 @@ nav,
 .titlebar {
   position: relative;
   --available: calc(100vw - var(--rail));
-  --tab-height: 41px;
+  --tab-height: 37px;
   --tab-radius: 9px;
   --tab-content-bottom: 2px;
   height: var(--titlebar-height);
@@ -562,10 +501,10 @@ nav,
 }
 .brand {
   width: var(--rail);
-  margin-inline-start: calc((56px - var(--rail)) * var(--rail-fold));
+  margin-inline-start: calc((52px - var(--rail)) * var(--rail-fold));
   flex: none;
   align-self: stretch;
-  padding-inline-end: 14px;
+  padding-inline-end: 12px;
 }
 /* At 125% the Windows frame covers the first physical row of the title bar.
    Use layout margin instead of transform so background transitions never snap by 1px. */
@@ -578,20 +517,20 @@ nav,
 .brand-caption {
   flex: 1;
   align-self: stretch;
-  gap: 9px;
-  padding-inline: 19px 10px;
+  gap: 8px;
+  padding-inline: 14px 8px;
 }
 /* Catch repeat clicks at the old button position while the tabs slide underneath. */
 .toggle-guard {
   position: absolute;
   z-index: 1;
-  inset-inline-start: 14px;
+  inset-inline-start: 12px;
   width: var(--icon-button-size);
   height: var(--icon-button-size);
   --wails-draggable: no-drag;
 }
 .brand.compact .toggle-guard {
-  inset-inline-start: calc(var(--rail) - 14px - var(--icon-button-size));
+  inset-inline-start: calc(var(--rail) - 12px - var(--icon-button-size));
 }
 .brand.compact {
   --rail-fold: 1;
@@ -600,7 +539,7 @@ nav,
   opacity: 0;
 }
 .brand strong {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 560;
   letter-spacing: -0.25px;
   line-height: 1;
@@ -610,7 +549,7 @@ nav,
   flex: none;
 }
 .tab.home {
-  width: 44px;
+  width: 42px;
   height: var(--tab-height);
   align-self: flex-end;
   justify-content: center;
@@ -704,13 +643,11 @@ nav {
   width: var(--session-width, 0px);
   touch-action: none;
 }
-.session[data-dragging] {
+.session[aria-current] {
   z-index: 2;
-  background: var(--bar);
-  box-shadow: var(--menu-shadow);
 }
-.session[data-dragging] :is(.tab-name, .tab-clip) {
-  cursor: grabbing;
+.session[data-dragging] {
+  z-index: 3;
 }
 /* Clip the label as the tab grows, leaving the lower corners outside the clip. */
 .tab-clip {
@@ -721,11 +658,11 @@ nav {
 }
 .tab-body {
   width: max-content;
-  min-width: 152px;
+  min-width: 0;
   max-width: 206px;
   height: 100%;
-  gap: 12px;
-  padding: 0 7px var(--tab-content-bottom) 15px;
+  gap: 6px;
+  padding: 0 7px var(--tab-content-bottom) 12px;
 }
 .home::before,
 .tab-clip::before {
@@ -785,7 +722,7 @@ nav {
 .tab-name {
   height: 100%;
   min-width: 0;
-  gap: 8px;
+  gap: 7px;
   border-radius: 6px;
   flex: 1;
   line-height: 1.2;
@@ -793,36 +730,105 @@ nav {
 .tab-name.editing {
   cursor: default;
 }
+.tab-rename-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 18px;
+  max-width: 144px;
+}
+.tab-rename-wrap::after {
+  content: attr(data-value) '\200b';
+  visibility: hidden;
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  padding-inline-end: 10px;
+}
 .tab-rename {
-  width: 118px;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   min-width: 0;
-  flex: 1;
-  height: 24px;
-  padding: 0 6px;
-  border-radius: 5px;
-  border: 1px solid var(--accent);
-  background: var(--input);
-  color: var(--ink);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
   font: inherit;
   font-size: 13px;
   line-height: 1.2;
   outline: none;
-  box-shadow: 0 0 0 1px var(--accent-soft);
+  box-shadow: none;
+  caret-color: var(--accent);
+}
+.tab-rename:focus {
+  border: 0;
+  box-shadow: none;
+  outline: none;
+}
+.tab-label-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.tab-label-wrap .truncate {
+  min-width: 0;
 }
 .tab-broadcast {
   flex: none;
   color: var(--broadcast);
 }
-/* Reserve the session number from the start so toggling it never moves the close button. */
 .tab-number {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.tab-number[aria-hidden='true'] {
-  opacity: 0;
-}
 .tab .icon-btn {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
+}
+.tab-close {
+  position: relative;
+}
+.tab-close > * {
+  grid-area: 1 / 1;
+}
+.tab-close .dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: currentColor;
+  transition:
+    opacity 120ms var(--ease),
+    scale 120ms var(--ease);
+}
+.tab-close.dirty {
+  color: var(--label);
+}
+.tab[aria-current] .tab-close.dirty {
+  color: var(--tab-ink);
+}
+.tab-close.dirty .close-icon {
+  opacity: 0;
+  scale: 0.72;
+  transition:
+    opacity 120ms var(--ease),
+    scale 120ms var(--ease);
+}
+.tab-close.dirty:is(:hover, :focus-visible) .dirty-dot {
+  opacity: 0;
+  scale: 0.6;
+}
+.tab-close.dirty:is(:hover, :focus-visible) .close-icon {
+  opacity: 1;
+  scale: 1;
 }
 .window-buttons {
   margin-left: clamp(4px, var(--available) - 380px, 14px);
@@ -879,8 +885,13 @@ nav {
   .session[inert] {
     --tab-duration: 180ms;
   }
-  .sorting .session:not([data-dragging]) {
-    transition: translate 135ms var(--focus-ease);
+  .sorting .session {
+    transition: translate 160ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .sorting .session[data-dragging],
+  .sorting .session[data-dragging] > .tab-surface,
+  .sorting .session[data-dragging] .tab-body {
+    transition: none;
   }
   .session[inert] > .tab-surface {
     transition: opacity var(--tab-motion);
@@ -909,11 +920,9 @@ nav {
   .tab-name > svg {
     transition: color var(--tab-fade);
   }
-  @starting-style {
-    .session[aria-current] > .tab-surface,
-    .tab-body {
-      opacity: 0;
-    }
+  .session-enter-from[aria-current] > .tab-surface,
+  .session-enter-from .tab-body {
+    opacity: 0;
   }
 }
 </style>

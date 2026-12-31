@@ -16,13 +16,14 @@ import {
   ServerOff,
   WrapText,
 } from 'lucide-vue-next'
-import { System } from '@wailsio/runtime'
+import { Events, System } from '@wailsio/runtime'
 import { remotePath, windowsPath } from '../filePaths.ts'
 import { matchShortcut } from '../shortcuts'
 import { toast } from '../toast'
 import { Hosts, Sessions, type EditorDraft, type Host, type Login } from '../desktop'
 import { useErrorMessage } from '../errors'
 import { createSftpConnection, type SftpConnection } from '../composables/sftpConnection'
+import { useWindowSession } from '../composables/windowSession'
 import { useEditorActions, useEditorFocus } from '../composables/useEditorActions'
 import { useRemoteText, type TextTarget } from '../composables/useRemoteText'
 import { watchEdits, type EditStatus } from '../composables/useExitProtection'
@@ -60,22 +61,33 @@ const props = defineProps<{
   leasedSessionId?: string
   ownsLease?: boolean
   initialDraft?: EditorDraft
+  initialLanguage?: string
   standalone?: boolean
+  hidePopout?: boolean
   active: boolean
 }>()
 const emit = defineEmits<{
   edits: [status: EditStatus]
   transfers: [count: number]
   openSftp: [host: Host, path: string]
-  popout: [payload: { sessionId: string; draft?: EditorDraft }]
+  popout: [payload: { sessionId: string; draft?: EditorDraft; languageOverride?: string }]
   releaseLease: []
 }>()
 
+const windowSession = useWindowSession()
 const isLocal = props.host === null
 const activeLeasedId = shallowRef(!isLocal ? (props.leasedSessionId ?? '') : '')
 const leasedFailure = useErrorMessage()
 const ownedConnection = shallowRef<SftpConnection | undefined>(
-  isLocal ? undefined : (props.connection ?? (!activeLeasedId.value ? createSftpConnection(Sessions, props.host!) : undefined)),
+  isLocal
+    ? undefined
+    : (props.connection ??
+      (!activeLeasedId.value
+        ? createSftpConnection(Sessions, props.host!, {
+            registerSession: windowSession?.register,
+            releaseSession: windowSession?.release,
+          })
+        : undefined)),
 )
 const id = computed(() => {
   if (isLocal) return 'local'
@@ -93,7 +105,8 @@ function releaseLeasedSession(reason?: unknown) {
   if (!sid) return
   activeLeasedId.value = ''
   if (reason !== undefined) leasedFailure.value = reason
-  if (props.ownsLease) void Sessions.Close(sid)
+  if (windowSession) windowSession.release(sid)
+  else if (props.ownsLease) void Sessions.Close(sid)
   else emit('releaseLease')
 }
 
@@ -105,7 +118,10 @@ async function connect(reply?: Login) {
   if (isLocal || activeLeasedId.value || !props.host) return
   if (!ownedConnection.value) {
     leasedFailure.value = ''
-    const next = createSftpConnection(Sessions, props.host)
+    const next = createSftpConnection(Sessions, props.host, {
+      registerSession: windowSession?.register,
+      releaseSession: windowSession?.release,
+    })
     ownedConnection.value = next
     next.attach()
     return
@@ -161,13 +177,13 @@ const remoteFile = useRemoteText(
   },
   true,
 )
-const { source, draft, loading, saving, dirty, connected, canSave, save, format } = remoteFile
+const { source, draft, loading, saving, dirty, externalChanged, connected, canSave, save, format } = remoteFile
 const { confirm, request, discard } = useEditorActions(() => {})
 
 const wordWrap = shallowRef(readBool(wordWrapKey, false))
 const minimap = shallowRef(readBool(minimapKey, false))
-const languageId = shallowRef('plaintext')
-const languageOverride = shallowRef('')
+const languageId = shallowRef(props.initialLanguage || 'plaintext')
+const languageOverride = shallowRef(props.initialLanguage ?? '')
 const cursor = shallowRef<EditorCursor>({ line: 1, column: 1, selected: 0 })
 const external = shallowRef<OpenTarget>()
 
@@ -224,16 +240,17 @@ function saveByKey(event: KeyboardEvent) {
   if (!event.repeat) void save()
 }
 
-const showPopout = computed(() => !props.standalone && System.IsDesktop())
+const showPopout = computed(() => !props.standalone && !props.hidePopout && System.IsDesktop())
 let pendingInitialDraft = props.initialDraft
 
-function getTransferPayload(): { sessionId: string; draft?: EditorDraft } {
+function getTransferPayload(): { sessionId: string; draft?: EditorDraft; languageOverride?: string } {
   return {
     sessionId: isLocal ? '' : id.value,
     draft:
       dirty.value && source.value
         ? { text: draft.value, revision: source.value.revision }
         : undefined,
+    languageOverride: languageOverride.value || undefined,
   }
 }
 
@@ -249,10 +266,19 @@ watch(
   },
 )
 watchEdits(remoteFile, (edits) => emit('edits', edits))
+function syncLocalFromDisk() {
+  void remoteFile.syncExternal((nextText) => {
+    editorRef.value?.syncText(nextText)
+  })
+}
+
 watch(
   () => props.active,
   (isActive) => {
-    if (isActive) focus()
+    if (isActive) {
+      focus()
+      if (isLocal) void syncLocalFromDisk()
+    }
   },
   { flush: 'post' },
 )
@@ -264,6 +290,10 @@ watch(
     pendingInitialDraft = undefined
     if (!incoming.revision || doc.revision === incoming.revision) {
       draft.value = incoming.text
+    } else if (incoming.text !== doc.text) {
+      source.value = { ...doc, revision: incoming.revision }
+      draft.value = incoming.text
+      externalChanged.value = true
     }
   },
   { flush: 'sync' },
@@ -271,6 +301,14 @@ watch(
 watch(source, (doc) => {
   if (doc && props.active) focus()
 })
+
+let localWatchId = ''
+let stopLocalWatch: (() => void) | undefined
+
+function onWindowSync() {
+  if (!isLocal || document.hidden) return
+  void syncLocalFromDisk()
+}
 
 onMounted(() => {
   const leaseSid = activeLeasedId.value
@@ -287,13 +325,52 @@ onMounted(() => {
   } else {
     ownedConnection.value?.attach()
   }
+  if (isLocal) {
+    window.addEventListener('focus', onWindowSync)
+    document.addEventListener('visibilitychange', onWindowSync)
+    if (System.IsDesktop()) {
+      const targetPath = props.file.path.toLowerCase()
+      const targetName = props.file.name.toLowerCase()
+      stopLocalWatch = Events.On('local-file:changed', ({ data }) => {
+        const payload = data as { watchId?: string; path?: string; name?: string } | undefined
+        if (!payload) return
+        const matched =
+          (localWatchId && payload.watchId === localWatchId) ||
+          (payload.path?.toLowerCase() === targetPath && payload.name?.toLowerCase() === targetName)
+        if (matched) void syncLocalFromDisk()
+      })
+      void Sessions.WatchLocalFile(props.file.path, props.file.name)
+        .then((wid) => {
+          if (!wid) return
+          if (unmounted) {
+            void Sessions.UnwatchLocalFile(wid).catch(() => {})
+            return
+          }
+          localWatchId = wid
+        })
+        .catch(() => {})
+    }
+  }
   if (props.active) focus()
 })
 onBeforeUnmount(() => {
   unmounted = true
-  if (activeLeasedId.value && props.ownsLease) {
-    void Sessions.Close(activeLeasedId.value)
+  if (isLocal) {
+    window.removeEventListener('focus', onWindowSync)
+    document.removeEventListener('visibilitychange', onWindowSync)
+    stopLocalWatch?.()
+    stopLocalWatch = undefined
+    if (localWatchId) {
+      const wid = localWatchId
+      localWatchId = ''
+      void Sessions.UnwatchLocalFile(wid).catch(() => {})
+    }
+  }
+  if (activeLeasedId.value) {
+    const sid = activeLeasedId.value
     activeLeasedId.value = ''
+    if (windowSession) windowSession.release(sid)
+    else if (props.ownsLease) void Sessions.Close(sid)
   }
   ownedConnection.value?.detach()
 })
@@ -311,7 +388,7 @@ defineExpose({ focus, getTransferPayload })
   >
     <div class="editor-bar" role="toolbar" :aria-label="t('编辑器工具栏')">
       <div class="bar-left">
-        <component :is="fileIcon" v-if="!standalone" :size="15" class="file-icon" aria-hidden="true" />
+        <component :is="fileIcon" v-if="!standalone" :size="16" class="file-icon" aria-hidden="true" />
         <bdi class="file-path truncate">{{ fullPath }}</bdi>
         <span v-if="dirty && !standalone" class="dirty-badge">{{ t('未保存') }}</span>
         <span v-else-if="source?.readOnly" class="readonly-badge">{{ t('只读') }}</span>
@@ -407,6 +484,12 @@ defineExpose({ focus, getTransferPayload })
 
     <div v-if="source && notice" class="editor-banner" role="alert">
       <span class="truncate">{{ notice }}</span>
+    </div>
+    <div v-else-if="source && externalChanged" class="editor-banner info" role="status">
+      <span class="truncate">{{ t('文件已在外部修改') }}</span>
+      <button type="button" class="banner-action" @click="focus(); request(remoteFile, 'reload')">
+        {{ t('重新加载') }}
+      </button>
     </div>
 
     <div class="editor-stage">
@@ -516,6 +599,7 @@ defineExpose({ focus, getTransferPayload })
 }
 .remote-file-workspace[inert] {
   visibility: hidden;
+  content-visibility: hidden;
 }
 .editor-bar {
   flex: none;
@@ -582,7 +666,7 @@ defineExpose({ focus, getTransferPayload })
   border-radius: 6px;
   color: var(--muted);
 }
-.bar-icon:enabled:hover {
+.bar-icon:not(.active):enabled:hover {
   background: var(--hover);
   color: var(--ink);
 }
@@ -608,10 +692,28 @@ defineExpose({ focus, getTransferPayload })
   flex: none;
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   padding: 5px 14px;
   background: var(--danger-soft);
   color: var(--error);
   font-size: 12px;
+}
+.editor-banner.info {
+  background: var(--broadcast-soft);
+  color: var(--broadcast);
+}
+.banner-action {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.banner-action:hover {
+  background: color-mix(in srgb, currentColor 22%, transparent);
 }
 .editor-stage {
   position: relative;
@@ -666,12 +768,6 @@ defineExpose({ focus, getTransferPayload })
   gap: 8px;
   margin-top: 6px;
 }
-.compact-btn {
-  height: 32px;
-  padding-inline: 12px;
-  gap: 6px;
-  font-size: 13px;
-}
 .editor-status {
   flex: none;
   display: flex;
@@ -702,7 +798,7 @@ defineExpose({ focus, getTransferPayload })
   width: auto;
   min-width: 92px;
 }
-.lang-select :deep(.select-trigger) {
+.lang-select :deep(.select-trigger.compact) {
   height: 22px;
   padding: 0 6px 0 8px;
   border: 0;
@@ -712,7 +808,7 @@ defineExpose({ focus, getTransferPayload })
   font-size: 11.5px;
   gap: 4px;
 }
-.lang-select :deep(.select-trigger:hover) {
+.lang-select :deep(.select-trigger.compact:enabled:hover) {
   background: var(--hover);
   color: var(--ink);
 }

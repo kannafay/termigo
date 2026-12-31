@@ -17,7 +17,7 @@ export function useAppLifecycle(tabs: Ref<Tab[]>, busy: Ref<boolean>, hasDialog:
     if (profile.value.version === 'dev') return t('开发版')
     return profile.value.portable ? t('便携版') : t('标准版')
   })
-  const editorSummary = shallowRef<EditorWindowSummary>({ open: 0, dirty: 0, saving: 0 })
+  const editorSummary = shallowRef<EditorWindowSummary>({ open: 0, tabs: 0, dirty: 0, saving: 0, transfers: 0 })
   const exit = useExitProtection(
     () => tabs.value,
     () => busy.value,
@@ -40,13 +40,21 @@ export function useAppLifecycle(tabs: Ref<Tab[]>, busy: Ref<boolean>, hasDialog:
   }
 
   async function finish(action: ExitAction) {
-    discardOpenDrafts()
-    if (System.IsDesktop()) {
-      await EditorWindows.CloseAll().catch(() => {})
+    if (action === 'quit') {
+      discardOpenDrafts()
+      if (System.IsDesktop()) {
+        await EditorWindows.CloseAll().catch(() => {})
+      }
+      void Application.Quit()
+      return
     }
-    if (action === 'update') void updates.install()
-    else if (action === 'restart') void Events.Emit('app:restart')
-    else void Application.Quit()
+    if (action === 'update') {
+      discardOpenDrafts()
+      void updates.install()
+      return
+    }
+    discardOpenDrafts()
+    void Events.Emit('app:restart')
   }
 
   function requestExit(action: 'quit' | 'restart', sender?: string) {

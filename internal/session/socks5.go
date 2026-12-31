@@ -27,6 +27,10 @@ const (
 
 // serveSOCKS5 handles a single local RFC 1928 SOCKS5 CONNECT request over SSH.
 func serveSOCKS5(ctx context.Context, incoming net.Conn, dial forwardDial) {
+	serveSOCKS5WithCounters(ctx, incoming, dial, nil)
+}
+
+func serveSOCKS5WithCounters(ctx context.Context, incoming net.Conn, dial forwardDial, counters *forwardCounters) {
 	defer incoming.Close()
 	stop := context.AfterFunc(ctx, func() { _ = incoming.Close() })
 	defer stop()
@@ -56,7 +60,7 @@ func serveSOCKS5(ctx context.Context, incoming net.Conn, dial forwardDial) {
 		return
 	}
 	_ = incoming.SetDeadline(time.Time{})
-	pipeStreams(ctx, incoming, outgoing)
+	pipeStreams(ctx, incoming, outgoing, counters)
 }
 
 func readSOCKS5Target(conn net.Conn) (string, byte, error) {

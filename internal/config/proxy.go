@@ -218,8 +218,8 @@ func (s *Service) SetProxyPasswordEncryption(encrypted bool) {
 func (s *Service) ConvertProxyPasswordEncryption(encrypted bool) error {
 	s.proxyMu.Lock()
 	defer s.proxyMu.Unlock()
-	s.proxyEncrypt = encrypted
 	if _, err := os.Stat(s.proxyPath()); errors.Is(err, os.ErrNotExist) {
+		s.proxyEncrypt = encrypted
 		return nil
 	}
 	existing, err := s.loadProxyLocked()
@@ -270,8 +270,11 @@ func (s *Service) ConvertProxyPasswordEncryption(encrypted bool) error {
 		}
 	}
 	if changed {
-		return s.persistProxyLocked(next)
+		if err := s.persistProxyLocked(next); err != nil {
+			return err
+		}
 	}
+	s.proxyEncrypt = encrypted
 	return nil
 }
 
@@ -462,6 +465,11 @@ func validateProxyUpdate(update ProxyUpdate, existing storedProxy, encrypt bool)
 	case "":
 		plainPass = existing.Password
 		sealed = append([]byte(nil), existing.SealedPassword...)
+		if kind == ProxySOCKS5 && user != "" && existing.Type != ProxySOCKS5 && (plainPass != "" || len(sealed) > 0) {
+			if raw, err := readProxySecret(plainPass, sealed); err == nil && len(raw) > 255 {
+				return storedProxy{}, errors.New("SOCKS5 代理密码最多 255 字节")
+			}
+		}
 	case "clear":
 		plainPass = ""
 		sealed = nil
@@ -710,6 +718,12 @@ func verifySOCKS5Greeting(conn net.Conn, user, password string) error {
 	case 0x02:
 		if user == "" {
 			return errors.New("SOCKS5 代理需要用户名和密码认证")
+		}
+		if len(user) > 255 {
+			return errors.New("代理用户名无效")
+		}
+		if len(password) > 255 {
+			return errors.New("SOCKS5 代理密码最多 255 字节")
 		}
 		req := make([]byte, 0, 3+len(user)+len(password))
 		req = append(req, 0x01, byte(len(user)))

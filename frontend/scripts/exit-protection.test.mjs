@@ -126,9 +126,11 @@ test('batch close uses the original targets and rechecks writes, including backg
   editor.activity.edits = { dirty: 2, saving: false }
   editor.activity.transfers = 1
   duplicate(editor.key)
-  assert.equal(closeImpact(tabs()).dirty, 2)
-  assert.equal(closeImpact(tabs()).transfers, 1)
+  assert.equal(tabs().length, 2)
   source.activity.transfers = 3
+  duplicate(source.key)
+  assert.equal(closeImpact(tabs()).dirty, 2)
+  assert.equal(closeImpact(tabs()).transfers, 4)
   open(null)
   actions.actions(source.key, source.title, 0).find((a) => a.label === '关闭右边').run()
   assert.match(actions.description.value, /2 个文件/)
@@ -323,23 +325,31 @@ test('exit protection accounts for standalone editor windows and editor tab popo
   exit.request('quit')
   assert.deepEqual(finished, ['quit'])
 
-  // Dirty editor window blocks silent quit and blocks confirmation while saving.
-  external.value = { open: 1, dirty: 1, saving: 1 }
+  // Dirty/transferring standalone windows block silent quit and block confirmation while saving.
+  external.value = { open: 1, dirty: 1, saving: 1, transfers: 2 }
   exit.request('quit')
   assert.equal(exit.pending.value, 'quit')
   assert.match(exit.description.value, /1 个文件/)
+  assert.match(exit.description.value, /2 项未完成的传输/)
   assert.equal(exit.impact.value.blocked, true)
   exit.confirm()
   assert.deepEqual(finished, ['quit'])
-  external.value = { open: 1, dirty: 1, saving: 0 }
+  external.value = { open: 1, dirty: 1, saving: 0, transfers: 0 }
   exit.confirm()
   assert.deepEqual(finished, ['quit', 'quit'])
 
-  // Editor tab context menu exposes "在新窗口中打开" and invokes popout callback.
+  // All tab types expose "移到新窗口" and invoke popout callback.
   state.openRemoteFile(null, { path: 'D:\\WWW', name: 'wp-cron.php' })
-  const editorTab = state.tabs.value[0]
-  const popoutItem = actions.actions(editorTab.key, editorTab.title, 0).find((a) => a.label === '在新窗口中打开')
-  assert.ok(popoutItem)
-  popoutItem.run()
-  assert.deepEqual(popped, [editorTab.key])
+  state.open(null)
+  state.files(null)
+  for (let i = 0; i < state.tabs.value.length; i++) {
+    const tab = state.tabs.value[i]
+    const popoutItem = actions.actions(tab.key, tab.title, i).find((a) => a.label === '移到新窗口')
+    assert.ok(popoutItem, `expected popout action for ${tab.kind}`)
+    popoutItem.run()
+  }
+  assert.deepEqual(
+    popped,
+    state.tabs.value.map((t) => t.key),
+  )
 })

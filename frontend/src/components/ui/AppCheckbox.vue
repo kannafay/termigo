@@ -37,7 +37,7 @@ const checked = defineModel<boolean>({ required: true })
   width: 16px;
   height: 16px;
   border-radius: 5px;
-  border: 1px solid var(--button-hover);
+  border: 1px solid var(--input-border);
   background: var(--field-surface);
   color: var(--accent-ink);
 }

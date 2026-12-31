@@ -258,7 +258,7 @@ func (s *Service) buildCoreState(coreName string) ProxyCoreState {
 		item := rel.ProxyCoreRelease
 		_, item.Installed = installedSet[item.Version]
 		releases = append(releases, item)
-		if latest == "" {
+		if latest == "" || compareCoreVersions(item.Version, latest) > 0 {
 			latest = item.Version
 		}
 	}
@@ -441,6 +441,9 @@ func (s *Service) DeleteProxyCoreVersion(coreName, version string) (ProxyCoresSn
 	if !ok {
 		return ProxyCoresSnapshot{}, errors.New("无效的内核版本号")
 	}
+
+	s.proxyCoreInstallMu.Lock()
+	defer s.proxyCoreInstallMu.Unlock()
 
 	if activeVer, _ := s.selectedCoreVersion(coreName); activeVer == version {
 		if _, err := s.SelectProxyCoreVersion(coreName, ""); err != nil {
@@ -647,33 +650,60 @@ func pickWindowsCoreAsset(coreName, arch string, assets []githubAssetDTO) (best 
 		}
 		return best, dgst
 	case ProxyCoreMihomo:
-		var fallback *githubAssetDTO
+		var compatV1, fallback, legacy *githubAssetDTO
 		for i := range assets {
 			lower := strings.ToLower(assets[i].Name)
 			if !strings.HasSuffix(lower, ".zip") || !strings.HasPrefix(lower, "mihomo-windows-") {
 				continue
 			}
+			isLegacyGo := strings.Contains(lower, "-go1")
 			if arch == "arm64" {
 				if strings.HasPrefix(lower, "mihomo-windows-arm64-") {
-					best = &assets[i]
-					break
+					if !isLegacyGo {
+						best = &assets[i]
+						break
+					}
+					if legacy == nil {
+						legacy = &assets[i]
+					}
 				}
 				continue
 			}
-			// Prefer universal amd64-compatible build so older/virtualized x64 CPUs without AVX2 work reliably.
+			// Prefer universal amd64-compatible / amd64-v1 builds (without legacy -go1xx-) so older/virtualized x64 CPUs work reliably.
 			if strings.HasPrefix(lower, "mihomo-windows-amd64-compatible-") {
-				best = &assets[i]
-				break
+				if !isLegacyGo {
+					best = &assets[i]
+					break
+				}
+				if legacy == nil {
+					legacy = &assets[i]
+				}
+				continue
 			}
-			if strings.HasPrefix(lower, "mihomo-windows-amd64-v") &&
-				!strings.HasPrefix(lower, "mihomo-windows-amd64-v1-") &&
+			if strings.HasPrefix(lower, "mihomo-windows-amd64-v1-") {
+				if !isLegacyGo && compatV1 == nil {
+					compatV1 = &assets[i]
+				} else if isLegacyGo && legacy == nil {
+					legacy = &assets[i]
+				}
+				continue
+			}
+			if !isLegacyGo &&
+				strings.HasPrefix(lower, "mihomo-windows-amd64-v") &&
 				!strings.HasPrefix(lower, "mihomo-windows-amd64-v2-") &&
-				!strings.HasPrefix(lower, "mihomo-windows-amd64-v3-") {
+				!strings.HasPrefix(lower, "mihomo-windows-amd64-v3-") &&
+				fallback == nil {
 				fallback = &assets[i]
 			}
 		}
 		if best == nil {
+			best = compatV1
+		}
+		if best == nil {
 			best = fallback
+		}
+		if best == nil {
+			best = legacy
 		}
 		return best, nil
 	default:

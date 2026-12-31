@@ -50,6 +50,8 @@ var blockedProxyConfigKeys = map[string]struct{}{
 	"dialer-proxy":   {},
 	"interface-name": {},
 	"routing-mark":   {},
+	"state-dir":      {},
+	"planet":         {},
 }
 
 var ignoredProxyTypes = map[string]struct{}{
@@ -60,6 +62,10 @@ var ignoredProxyTypes = map[string]struct{}{
 	"pass":        {},
 	"compatible":  {},
 	"dns":         {},
+	"zerotier":    {},
+	"easytier":    {},
+	"tailscale":   {},
+	"openvpn":     {},
 }
 
 func parseProxyContent(raw []byte) ([]parsedProxyNode, int, error) {
@@ -284,15 +290,40 @@ func validateMihomoCandidate(raw map[string]any) (parsedProxyNode, bool) {
 }
 
 func validateCandidateProxy(raw map[string]any) (parsedProxyNode, bool) {
-	node, ok := validateMihomoCandidate(raw)
-	if !ok {
+	if len(raw) == 0 {
 		return parsedProxyNode{}, false
 	}
 	cfg := sanitizeProxyMap(raw)
-	if xrayJSON, xrayOK := clashMapToXrayOutbound(cfg); xrayOK {
-		node.XrayConfigJSON = xrayJSON
+	if len(cfg) == 0 {
+		return parsedProxyNode{}, false
 	}
-	return node, true
+	node, ok := validateMihomoCandidate(raw)
+	if ok {
+		if xrayJSON, xrayOK := clashMapToXrayOutbound(cfg); xrayOK {
+			node.XrayConfigJSON = xrayJSON
+		}
+		return node, true
+	}
+	rawType := strings.ToLower(strings.TrimSpace(extractString(cfg["type"])))
+	if _, ignored := ignoredProxyTypes[rawType]; ignored {
+		return parsedProxyNode{}, false
+	}
+	server := cleanProxyAddress(extractString(cfg["server"]))
+	if server == "" {
+		return parsedProxyNode{}, false
+	}
+	port := extractPort(cfg["port"])
+	xrayJSON, xrayOK := clashMapToXrayOutbound(cfg)
+	if !xrayOK {
+		return parsedProxyNode{}, false
+	}
+	return parsedProxyNode{
+		Name:           sanitizeNodeName(extractString(cfg["name"]), server, port),
+		Protocol:       normalizeProtocol(rawType, rawType),
+		Server:         server,
+		Port:           port,
+		XrayConfigJSON: xrayJSON,
+	}, true
 }
 
 func safeParseProxy(cfg map[string]any) (p constant.Proxy, err error) {
@@ -305,12 +336,23 @@ func safeParseProxy(cfg map[string]any) (p constant.Proxy, err error) {
 	return adapter.ParseProxy(cfg)
 }
 
+func normalizeProxyConfigKey(k string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(k)), "_", "-")
+}
+
 func sanitizeProxyMap(in map[string]any) map[string]any {
+	allowWireGuardKey := strings.EqualFold(strings.TrimSpace(extractString(in["type"])), "wireguard")
+	return sanitizeProxyMapInner(in, allowWireGuardKey)
+}
+
+func sanitizeProxyMapInner(in map[string]any, allowWireGuardKey bool) map[string]any {
 	out := make(map[string]any, len(in))
 	for k, v := range in {
-		lower := strings.ToLower(strings.TrimSpace(k))
-		if _, blocked := blockedProxyConfigKeys[lower]; blocked {
-			continue
+		norm := normalizeProxyConfigKey(k)
+		if _, blocked := blockedProxyConfigKeys[norm]; blocked {
+			if !(allowWireGuardKey && norm == "private-key") {
+				continue
+			}
 		}
 		out[k] = sanitizeProxyValue(v)
 	}
@@ -320,12 +362,12 @@ func sanitizeProxyMap(in map[string]any) map[string]any {
 func sanitizeProxyValue(v any) any {
 	switch val := v.(type) {
 	case map[string]any:
-		return sanitizeProxyMap(val)
+		return sanitizeProxyMapInner(val, false)
 	case map[any]any:
 		out := make(map[string]any, len(val))
 		for k, item := range val {
 			ks := fmt.Sprint(k)
-			if _, blocked := blockedProxyConfigKeys[strings.ToLower(strings.TrimSpace(ks))]; blocked {
+			if _, blocked := blockedProxyConfigKeys[normalizeProxyConfigKey(ks)]; blocked {
 				continue
 			}
 			out[ks] = sanitizeProxyValue(item)
@@ -625,6 +667,7 @@ func (r *proxyNodeRuntime) evict(ids ...string) {
 	}
 	var toClose []constant.Proxy
 	r.mu.Lock()
+	r.gen++
 	for _, id := range ids {
 		if entry, ok := r.entries[id]; ok {
 			toClose = append(toClose, entry.proxy)

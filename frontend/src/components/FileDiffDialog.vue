@@ -58,10 +58,10 @@ watch(
   >
     <div class="diff-view">
       <div v-if="diff" class="diff-meta">
-        <AppTooltip :text="diff.localPath" side="top">
+        <AppTooltip :text="diff.localPath" side="top" when-truncated>
           <span class="path truncate">{{ t('本地') }}: {{ diff.localPath }}</span>
         </AppTooltip>
-        <AppTooltip :text="diff.remotePath" side="top">
+        <AppTooltip :text="diff.remotePath" side="top" when-truncated>
           <span class="path truncate">{{ t('远程') }}: {{ diff.remotePath }}</span>
         </AppTooltip>
         <span v-if="!diff.identical" class="counts">
@@ -84,6 +84,7 @@ watch(
 <style scoped>
 .diff-view {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 .diff-meta {
@@ -91,10 +92,9 @@ watch(
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 16px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: var(--group-surface);
   font: 12px/1.4 var(--mono);
   color: var(--muted);
 }

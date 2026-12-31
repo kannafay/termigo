@@ -27,7 +27,7 @@ onBeforeUnmount(() => {
 const tabs = [
   { get label() { return t('基本信息') }, value: 'basic', icon: Server },
   { get label() { return t('身份验证') }, value: 'auth', icon: KeyRound },
-  { get label() { return t('代理设置') }, value: 'proxy', icon: Network, scroll: false },
+  { get label() { return t('代理设置') }, value: 'proxy', icon: Network },
   { get label() { return t('端口转发') }, value: 'forwards', icon: ArrowLeftRight },
 ] as const
 type Tab = (typeof tabs)[number]['value']
@@ -121,7 +121,7 @@ async function submit() {
   if (!route) return showIssue('proxy')
   const rules = forwards.value?.prepare()
   if (!rules) return showIssue('forwards')
-  const { edit, auth, identityFile, agentForward } = credentials
+  const { edit, auth, identityFile, keyId, agentForward } = credentials
   const targetChanged =
     !!props.initial.hasSecret &&
     edit.action === '' &&
@@ -166,6 +166,7 @@ async function submit() {
       color: form.value.color || undefined,
       auth,
       identityFile,
+      keyId: keyId || undefined,
       agentForward: agentForward || undefined,
     },
     edit,
@@ -246,7 +247,7 @@ async function submit() {
                   <textarea
                     v-model="form.startupCommand"
                     class="startup-command"
-                    rows="2"
+                    rows="4"
                     spellcheck="false"
                     :placeholder="t('可选，连接成功后自动发送，例如：cd /srv/app')"
                     :aria-invalid="!!startupIssue"
@@ -305,10 +306,11 @@ async function submit() {
   flex-direction: column;
 }
 .host-tabs {
-  height: clamp(300px, calc(84vh - var(--titlebar-height) - 130px), 468px);
+  height: clamp(360px, calc(84vh - var(--titlebar-height) - 130px), 560px);
 }
 .section-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 .section-card {
@@ -328,8 +330,7 @@ async function submit() {
 .startup-command {
   width: 100%;
   min-width: 0;
-  min-height: 64px;
-  max-height: 124px;
+  min-height: 112px;
   padding: 8px 12px;
   border: 1px solid var(--input-border);
   border-radius: var(--control-radius);

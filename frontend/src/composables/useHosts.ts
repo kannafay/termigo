@@ -2,7 +2,8 @@ import { language } from '../i18n.ts'
 import { computed, shallowRef } from 'vue'
 import type { Hosts, Host, HostOrder, CredentialEdit } from '../desktop'
 import { fail, useErrorMessage } from '../errors.ts'
-import { parseGroupOrder, sortGroups } from '../hosts/order.ts'
+import { parseGroupOrder, sortGroups, validGroupName } from '../hosts/order.ts'
+import { orderHostsForDeletion } from '../hosts/multiSelect.ts'
 import { clearPasswordPromptDismissal } from '../hosts/passwordPrompt.ts'
 
 type HostAPI = Pick<typeof Hosts, 'List' | 'Save' | 'SaveCredential' | 'Delete' | 'Reorder'>
@@ -66,8 +67,9 @@ export function useHosts(api: HostAPI) {
   }
 
   function createGroup(name: string) {
-    if (!name || groups.value.includes(name)) return false
-    if (!setEmptyFolders([...emptyFolders.value, name])) return false
+    const trimmed = name.trim()
+    if (!validGroupName(trimmed) || groups.value.includes(trimmed)) return false
+    if (!setEmptyFolders([...emptyFolders.value, trimmed])) return false
     if (groupOrder.value.length) setGroupOrder([...groups.value])
     return true
   }
@@ -84,7 +86,7 @@ export function useHosts(api: HostAPI) {
   async function renameGroup(from: string, to: string) {
     const oldName = from.trim()
     const nextName = to.trim()
-    if (busy.value || !hosts.value || !oldName || !nextName || oldName === nextName) return false
+    if (busy.value || !hosts.value || !oldName || !validGroupName(nextName) || oldName === nextName) return false
     if (groups.value.includes(nextName)) return false
     const hasHosts = hosts.value.some((host) => host.group === oldName)
     if (!hasHosts) {
@@ -166,6 +168,7 @@ export function useHosts(api: HostAPI) {
     if (busy.value || !hosts.value || !order.length) return false
     const previous = hosts.value
     const previousGroups = groups.value
+    const previousEmpty = emptyFolders.value
     const byId = new Map(previous.map((item) => [item.id, item]))
     const optimistic: Host[] = []
     const seen = new Set<string>()
@@ -178,10 +181,84 @@ export function useHosts(api: HostAPI) {
     for (const existing of previous) {
       if (!seen.has(existing.id)) optimistic.push(existing)
     }
+    const occupied = new Set(optimistic.map((host) => host.group))
+    const optimisticEmpty = previousGroups.filter((group) => !occupied.has(group))
+    emptyFolders.value = optimisticEmpty
     hosts.value = optimistic
     const ok = await change(() => api.Reorder(order), loadError, undefined, previousGroups)
-    if (!ok) hosts.value = previous
+    if (!ok) {
+      emptyFolders.value = previousEmpty
+      hosts.value = previous
+    }
     return ok
+  }
+
+  async function moveHosts(ids: readonly string[], targetGroup: string) {
+    if (busy.value || !hosts.value || !ids.length) return false
+    const group = targetGroup.trim()
+    if (group && !validGroupName(group)) return false
+    const idSet = new Set(ids)
+    const order: HostOrder[] = hosts.value.map((host) => ({
+      id: host.id,
+      group: idSet.has(host.id) ? group : host.group,
+    }))
+    return change(() => api.Reorder(order), error)
+  }
+
+  async function setFavorites(ids: readonly string[], favorite: boolean) {
+    if (busy.value || !hosts.value || !ids.length) return false
+    const idSet = new Set(ids)
+    const targets = hosts.value.filter((h) => idSet.has(h.id) && h.favorite !== favorite)
+    if (!targets.length) return true
+    busy.value = true
+    error.value = ''
+    try {
+      let latest = hosts.value
+      for (const item of targets) {
+        latest = (await api.Save({ ...item, favorite })) ?? []
+      }
+      hosts.value = latest
+      loadError.value = ''
+      return true
+    } catch (e) {
+      error.value = e
+      return false
+    } finally {
+      busy.value = false
+    }
+  }
+
+  async function removeHosts(ids: readonly string[]) {
+    if (busy.value || !hosts.value || !ids.length) return false
+    const idSet = new Set(ids)
+    const ordered = orderHostsForDeletion(hosts.value.filter((h) => idSet.has(h.id)))
+    if (!ordered.length) return true
+    busy.value = true
+    error.value = ''
+    const currentGroups = groups.value
+    try {
+      let latest = hosts.value
+      for (const item of ordered) {
+        latest = (await api.Delete(item.id)) ?? []
+        clearPasswordPromptDismissal(item.id)
+      }
+      const occupied = new Set(latest.map((host) => host.group))
+      const empty = currentGroups.filter((group) => !occupied.has(group))
+      hosts.value = latest
+      loadError.value = ''
+      if (
+        empty.length !== emptyFolders.value.length ||
+        empty.some((name, i) => name !== emptyFolders.value[i])
+      ) {
+        setEmptyFolders(empty, loadError)
+      }
+      return true
+    } catch (e) {
+      error.value = e
+      return false
+    } finally {
+      busy.value = false
+    }
   }
 
   return {
@@ -196,6 +273,9 @@ export function useHosts(api: HostAPI) {
     removeEmptyGroup,
     reorderGroups,
     reorderHosts,
+    moveHosts,
+    setFavorites,
+    removeHosts,
     restore(items: Host[]) {
       hosts.value = items
       emptyFolders.value = readEmptyFolders()

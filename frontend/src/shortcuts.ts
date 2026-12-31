@@ -8,6 +8,7 @@ function action(scope: Scope, label: Message, key = '') {
 }
 
 export const commands = {
+  palette: action('工作台', '命令面板', 'Ctrl+Shift+K'),
   quick: action('工作台', '快速连接', 'Ctrl+K'),
   newHost: action('工作台', '新建主机', 'Ctrl+N'),
   local: action('工作台', '打开本地终端', 'Ctrl+T'),
@@ -137,17 +138,30 @@ export function refreshBindings() {
   overrides.value = load()
 }
 
+export function startBindingsSync() {
+  if (typeof window === 'undefined') return () => {}
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === storageKey) refreshBindings()
+  }
+  window.addEventListener('storage', onStorage)
+  return () => window.removeEventListener('storage', onStorage)
+}
+
 export function binding(id: ShortcutId) {
   return overrides.value[id] ?? commands[id].key
 }
 
-export function shortcutLabel(id: ShortcutId, separator = '+') {
-  return binding(id)
+export function formatChord(chord: string, separator = '+') {
+  return chord
     .replace('ArrowLeft', '←')
     .replace('ArrowRight', '→')
     .replace('ArrowUp', '↑')
     .replace('ArrowDown', '↓')
     .replaceAll('+', separator)
+}
+
+export function shortcutLabel(id: ShortcutId, separator = '+') {
+  return formatChord(binding(id), separator)
 }
 
 export function shortcutHint(id: ShortcutId, label = commands[id].label) {

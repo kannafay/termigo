@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -19,9 +21,9 @@ var (
 	procGetSystemTimes       = kernel32DLL.NewProc("GetSystemTimes")
 	procGlobalMemoryStatusEx = kernel32DLL.NewProc("GlobalMemoryStatusEx")
 	procGetTickCount64       = kernel32DLL.NewProc("GetTickCount64")
-
-	iphlpapiDLL     = windows.NewLazySystemDLL("iphlpapi.dll")
-	procGetIfTable  = iphlpapiDLL.NewProc("GetIfTable")
+	procGetLogicalDrives     = kernel32DLL.NewProc("GetLogicalDrives")
+	procGetDriveTypeW        = kernel32DLL.NewProc("GetDriveTypeW")
+	procGetPerformanceInfo   = kernel32DLL.NewProc("K32GetPerformanceInfo")
 )
 
 type memoryStatusEx struct {
@@ -36,32 +38,24 @@ type memoryStatusEx struct {
 	AvailExtendedVirtual uint64
 }
 
-// MIB_IFROW matches the fixed Windows IP Helper ABI (860 bytes).
-type mibIfRow struct {
-	Name            [256]uint16
-	Index           uint32
-	Type            uint32
-	Mtu             uint32
-	Speed           uint32
-	PhysAddrLen     uint32
-	PhysAddr        [8]byte
-	AdminStatus     uint32
-	OperStatus      uint32
-	LastChange      uint32
-	InOctets        uint32
-	InUcastPkts     uint32
-	InNUcastPkts    uint32
-	InDiscards      uint32
-	InErrors        uint32
-	InUnknownProtos uint32
-	OutOctets       uint32
-	OutUcastPkts    uint32
-	OutNUcastPkts   uint32
-	OutDiscards     uint32
-	OutErrors       uint32
-	OutQLen         uint32
-	DescrLen        uint32
-	Descr           [256]byte
+// PERFORMANCE_INFORMATION matches Windows x64 ABI (104 bytes).
+type performanceInformation struct {
+	Cb                uint32
+	_                 uint32
+	CommitTotal       uintptr
+	CommitLimit       uintptr
+	CommitPeak        uintptr
+	PhysicalTotal     uintptr
+	PhysicalAvailable uintptr
+	SystemCache       uintptr
+	KernelTotal       uintptr
+	KernelPaged       uintptr
+	KernelNonpaged    uintptr
+	PageSize          uintptr
+	HandleCount       uint32
+	ProcessCount      uint32
+	ThreadCount       uint32
+	_                 uint32
 }
 
 func runWSLMonitorScript(ctx context.Context, wslPath, distro string) (string, error) {
@@ -75,7 +69,7 @@ func runWSLMonitorScript(ctx context.Context, wslPath, distro string) (string, e
 		HideWindow:    true,
 		CreationFlags: windows.CREATE_NO_WINDOW,
 	}
-	out := &boundedOutput{limit: 32 << 10}
+	out := &boundedOutput{limit: 64 << 10}
 	cmd.Stdout = out
 	err := cmd.Run()
 	if cmdCtx.Err() != nil {
@@ -88,61 +82,81 @@ func runWSLMonitorScript(ctx context.Context, wslPath, distro string) (string, e
 }
 
 func collectLocalMetrics(prev monitorState, now time.Time) (ServerMetrics, monitorState, error) {
-	result := ServerMetrics{
-		CPUPercent:  -1,
-		NetRxPerSec: -1,
-		NetTxPerSec: -1,
-		Load1:       -1,
-	}
+	result := newBaseMetrics()
 	next := monitorState{at: now}
 	valid := false
 
-	if total, idle, ok := sampleWindowsCPU(); ok {
+	result.CPUCores = runtime.NumCPU()
+
+	if total, idle, user, sys, ok := sampleWindowsCPU(); ok {
 		valid = true
 		next.hasCPU = true
 		next.cpuTotal = total
 		next.cpuIdle = idle
+		next.cpuUser = user
+		next.cpuSys = sys
 		if prev.hasCPU && total > prev.cpuTotal && idle >= prev.cpuIdle {
 			dTotal := float64(total - prev.cpuTotal)
 			dIdle := float64(idle - prev.cpuIdle)
 			result.CPUPercent = clampPercent((1 - dIdle/dTotal) * 100)
+			if user >= prev.cpuUser {
+				result.CPUUserPercent = clampPercent(float64(user-prev.cpuUser) / dTotal * 100)
+			}
+			if sys >= prev.cpuSys {
+				result.CPUSysPercent = clampPercent(float64(sys-prev.cpuSys) / dTotal * 100)
+			}
 		}
 	}
 
-	if used, total, ok := sampleWindowsMemory(); ok {
+	if mem, ok := sampleWindowsMemory(); ok {
 		valid = true
-		result.MemUsed = used
-		result.MemTotal = total
-		result.MemPercent = clampPercent(float64(used) / float64(total) * 100)
+		result.MemUsed = mem.used
+		result.MemTotal = mem.total
+		result.MemAvail = mem.avail
+		result.MemPercent = clampPercent(float64(mem.used) / float64(mem.total) * 100)
+		if mem.commitTotal > 0 {
+			result.SwapUsed = mem.commitUsed
+			result.SwapTotal = mem.commitTotal
+			result.SwapPercent = clampPercent(float64(mem.commitUsed) / float64(mem.commitTotal) * 100)
+			result.SwapKind = "commit"
+		}
 	}
 
-	if label, used, total, ok := sampleWindowsSystemDisk(); ok {
-		valid = true
-		result.DiskLabel = label
-		result.DiskUsed = used
-		result.DiskTotal = total
-		result.DiskPercent = clampPercent(float64(used) / float64(total) * 100)
+	if perf, ok := sampleWindowsPerformanceInfo(); ok {
+		if perf.systemCache > 0 && perf.systemCache <= result.MemTotal {
+			result.MemCached = perf.systemCache
+		}
+		if perf.commitTotal > 0 {
+			result.SwapUsed = perf.commitUsed
+			result.SwapTotal = perf.commitTotal
+			result.SwapPercent = clampPercent(float64(perf.commitUsed) / float64(perf.commitTotal) * 100)
+			result.SwapKind = "commit"
+		}
+		result.ProcsTotal = perf.procsTotal
 	}
 
-	if rx, tx, ok := sampleWindowsNetwork(); ok {
+	if disks := sampleWindowsDisks(); len(disks) > 0 {
+		valid = true
+		result.Disks = disks
+		primary := disks[0]
+		result.DiskLabel = primary.Mount
+		result.DiskUsed = primary.Used
+		result.DiskTotal = primary.Total
+		result.DiskPercent = primary.Percent
+	}
+
+	if rx, tx, ifaces, ok := sampleWindowsNetwork(); ok {
 		next.hasNet = true
 		next.netRx = rx
 		next.netTx = tx
-		if prev.hasNet {
-			dt := now.Sub(prev.at).Seconds()
-			if dt > 0 {
-				if rx >= prev.netRx {
-					result.NetRxPerSec = float64(rx-prev.netRx) / dt
-				} else {
-					result.NetRxPerSec = 0
-				}
-				if tx >= prev.netTx {
-					result.NetTxPerSec = float64(tx-prev.netTx) / dt
-				} else {
-					result.NetTxPerSec = 0
-				}
-			}
+		next.netIfaces = ifaces
+		result.NetRxTotal = rx
+		result.NetTxTotal = tx
+		dt := now.Sub(prev.at).Seconds()
+		if prev.hasNet && dt > 0 {
+			result.NetRxPerSec, result.NetTxPerSec = sumNetRate(ifaces, prev.netIfaces, rx, tx, prev.netRx, prev.netTx, dt)
 		}
+		result.NetInterfaces = buildNetMetrics(ifaces, prev.netIfaces, prev.hasNet, dt, true)
 	}
 
 	if up := sampleWindowsUptime(); up > 0 {
@@ -159,7 +173,7 @@ func filetimeToUint64(ft windows.Filetime) uint64 {
 	return uint64(ft.HighDateTime)<<32 | uint64(ft.LowDateTime)
 }
 
-func sampleWindowsCPU() (total, idle uint64, ok bool) {
+func sampleWindowsCPU() (total, idle, user, sys uint64, ok bool) {
 	var idleFT, kernelFT, userFT windows.Filetime
 	r1, _, _ := procGetSystemTimes.Call(
 		uintptr(unsafe.Pointer(&idleFT)),
@@ -167,76 +181,185 @@ func sampleWindowsCPU() (total, idle uint64, ok bool) {
 		uintptr(unsafe.Pointer(&userFT)),
 	)
 	if r1 == 0 {
-		return 0, 0, false
+		return 0, 0, 0, 0, false
 	}
 	// On Windows, kernel time includes idle time.
 	idle = filetimeToUint64(idleFT)
-	total = filetimeToUint64(kernelFT) + filetimeToUint64(userFT)
-	return total, idle, total > 0
+	kernel := filetimeToUint64(kernelFT)
+	user = filetimeToUint64(userFT)
+	if kernel > idle {
+		sys = kernel - idle
+	}
+	total = kernel + user
+	return total, idle, user, sys, total > 0
 }
 
-func sampleWindowsMemory() (used, total uint64, ok bool) {
+type windowsMemSample struct {
+	used        uint64
+	total       uint64
+	avail       uint64
+	commitUsed  uint64
+	commitTotal uint64
+}
+
+func sampleWindowsMemory() (windowsMemSample, bool) {
 	var st memoryStatusEx
 	st.Length = uint32(unsafe.Sizeof(st))
 	r1, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&st)))
 	if r1 == 0 || st.TotalPhys == 0 {
-		return 0, 0, false
+		return windowsMemSample{}, false
 	}
 	avail := min(st.AvailPhys, st.TotalPhys)
-	return st.TotalPhys - avail, st.TotalPhys, true
+	commitAvail := min(st.AvailPageFile, st.TotalPageFile)
+	return windowsMemSample{
+		used:        st.TotalPhys - avail,
+		total:       st.TotalPhys,
+		avail:       avail,
+		commitUsed:  st.TotalPageFile - commitAvail,
+		commitTotal: st.TotalPageFile,
+	}, true
 }
 
-func sampleWindowsSystemDisk() (label string, used, total uint64, ok bool) {
+type windowsPerfSample struct {
+	systemCache uint64
+	commitUsed  uint64
+	commitTotal uint64
+	procsTotal  int
+}
+
+func sampleWindowsPerformanceInfo() (windowsPerfSample, bool) {
+	var info performanceInformation
+	size := uint32(unsafe.Sizeof(info))
+	info.Cb = size
+	r1, _, _ := procGetPerformanceInfo.Call(uintptr(unsafe.Pointer(&info)), uintptr(size))
+	if r1 == 0 || info.PageSize == 0 {
+		return windowsPerfSample{}, false
+	}
+	page := uint64(info.PageSize)
+	return windowsPerfSample{
+		systemCache: uint64(info.SystemCache) * page,
+		commitUsed:  uint64(info.CommitTotal) * page,
+		commitTotal: uint64(info.CommitLimit) * page,
+		procsTotal:  int(info.ProcessCount),
+	}, true
+}
+
+func windowsSystemDriveRoot() string {
 	drive := strings.TrimSpace(os.Getenv("SystemDrive"))
 	if len(drive) != 2 || drive[1] != ':' {
 		drive = "C:"
 	}
-	root := filepath.Clean(drive + `\`)
+	return strings.ToUpper(filepath.Clean(drive + `\`))
+}
+
+func sampleWindowsDisk(root string) (DiskMetric, bool) {
 	ptr, err := windows.UTF16PtrFromString(root)
 	if err != nil {
-		return "", 0, 0, false
+		return DiskMetric{}, false
 	}
 	var freeCaller, totalBytes, freeTotal uint64
 	if err := windows.GetDiskFreeSpaceEx(ptr, &freeCaller, &totalBytes, &freeTotal); err != nil || totalBytes == 0 {
-		return "", 0, 0, false
+		return DiskMetric{}, false
 	}
 	free := min(freeTotal, totalBytes)
-	return root, totalBytes - free, totalBytes, true
+	used := totalBytes - free
+	var label, fsType string
+	var volName [261]uint16
+	var fsName [261]uint16
+	if err := windows.GetVolumeInformation(ptr, &volName[0], uint32(len(volName)), nil, nil, nil, &fsName[0], uint32(len(fsName))); err == nil {
+		label = strings.TrimSpace(windows.UTF16ToString(volName[:]))
+		fsType = strings.TrimSpace(windows.UTF16ToString(fsName[:]))
+	}
+	return DiskMetric{
+		Mount:      root,
+		Label:      label,
+		Filesystem: fsType,
+		Used:       used,
+		Total:      totalBytes,
+		Percent:    clampPercent(float64(used) / float64(totalBytes) * 100),
+	}, true
 }
 
-func sampleWindowsNetwork() (rx, tx uint64, ok bool) {
+func sampleWindowsDisks() []DiskMetric {
+	const driveFixed = 3
+
+	sysRoot := windowsSystemDriveRoot()
+	mask, _, _ := procGetLogicalDrives.Call()
+	var disks []DiskMetric
+	if mask != 0 {
+		for i := range 26 {
+			if mask&(1<<uint(i)) == 0 {
+				continue
+			}
+			root := string(rune('A'+i)) + `:\`
+			ptr, err := windows.UTF16PtrFromString(root)
+			if err != nil {
+				continue
+			}
+			driveType, _, _ := procGetDriveTypeW.Call(uintptr(unsafe.Pointer(ptr)))
+			if driveType != driveFixed {
+				continue
+			}
+			if metric, ok := sampleWindowsDisk(root); ok {
+				disks = append(disks, metric)
+			}
+		}
+	}
+	if len(disks) == 0 {
+		if metric, ok := sampleWindowsDisk(sysRoot); ok {
+			disks = append(disks, metric)
+		}
+	}
+	slices.SortFunc(disks, func(a, b DiskMetric) int {
+		if a.Mount == sysRoot && b.Mount != sysRoot {
+			return -1
+		}
+		if b.Mount == sysRoot && a.Mount != sysRoot {
+			return 1
+		}
+		return strings.Compare(a.Mount, b.Mount)
+	})
+	return disks
+}
+
+func sampleWindowsNetwork() (rx, tx uint64, ifaces map[string]netCounters, ok bool) {
 	const (
 		ifTypeLoopback   = 24
 		ifTypeTunnel     = 131
-		operStatusUp     = 4 // IF_OPER_STATUS_CONNECTED / OPERATIONAL
-		errorInsuffBuf   = 122
+		flagFilterIface  = 1 << 1
+		operStatusUp     = 1 // IfOperStatusUp
 	)
-	var size uint32
-	ret, _, _ := procGetIfTable.Call(0, uintptr(unsafe.Pointer(&size)), 0)
-	if ret != errorInsuffBuf || size < 4 {
-		return 0, 0, false
+	var table *windows.MibIfTable2
+	if err := windows.GetIfTable2Ex(windows.MibIfTableNormal, &table); err != nil || table == nil {
+		return 0, 0, nil, false
 	}
-	buf := make([]byte, size)
-	ret, _, _ = procGetIfTable.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0)
-	if ret != 0 {
-		return 0, 0, false
-	}
-	count := *(*uint32)(unsafe.Pointer(&buf[0]))
-	rowSize := unsafe.Sizeof(mibIfRow{})
-	if uintptr(len(buf)) < 4+uintptr(count)*rowSize {
-		return 0, 0, false
-	}
-	rows := unsafe.Slice((*mibIfRow)(unsafe.Pointer(&buf[4])), count)
+	defer windows.FreeMibTable(unsafe.Pointer(table))
+
+	rows := unsafe.Slice(&table.Table[0], table.NumEntries)
+	ifaces = make(map[string]netCounters)
 	for i := range rows {
 		r := &rows[i]
-		if r.Type == ifTypeLoopback || r.Type == ifTypeTunnel || r.PhysAddrLen == 0 || r.OperStatus < operStatusUp {
+		if r.Type == ifTypeLoopback || r.Type == ifTypeTunnel || r.PhysicalAddressLength == 0 || r.OperStatus != operStatusUp {
 			continue
 		}
-		rx += uint64(r.InOctets)
-		tx += uint64(r.OutOctets)
+		if r.InterfaceAndOperStatusFlags&flagFilterIface != 0 {
+			continue
+		}
+		name := strings.TrimSpace(windows.UTF16ToString(r.Alias[:]))
+		if name == "" {
+			name = strings.TrimSpace(windows.UTF16ToString(r.Description[:]))
+		}
+		rx += r.InOctets
+		tx += r.OutOctets
 		ok = true
+		if name != "" {
+			prev := ifaces[name]
+			prev.rx += r.InOctets
+			prev.tx += r.OutOctets
+			ifaces[name] = prev
+		}
 	}
-	return rx, tx, ok
+	return rx, tx, ifaces, ok
 }
 
 func sampleWindowsUptime() uint64 {

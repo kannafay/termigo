@@ -30,6 +30,15 @@ func TestCollectLocalWindowsMetrics(t *testing.T) {
 	if m1.MemTotal == 0 || m1.DiskTotal == 0 || m1.DiskLabel == "" || m1.UptimeSeconds == 0 {
 		t.Fatalf("missing Windows host metrics: %+v", m1)
 	}
+	if m1.CPUCores <= 0 {
+		t.Fatalf("expected positive CPUCores, got %d", m1.CPUCores)
+	}
+	if len(m1.Disks) == 0 || m1.Disks[0].Mount != m1.DiskLabel {
+		t.Fatalf("expected populated Disks starting with %q, got %+v", m1.DiskLabel, m1.Disks)
+	}
+	if m1.ProcsTotal <= 0 {
+		t.Fatalf("expected positive ProcsTotal, got %d", m1.ProcsTotal)
+	}
 
 	time.Sleep(60 * time.Millisecond)
 	m2, _, err := collectLocalMetrics(st1, time.Now())
@@ -38,5 +47,8 @@ func TestCollectLocalWindowsMetrics(t *testing.T) {
 	}
 	if m2.CPUPercent < 0 || m2.CPUPercent > 100 {
 		t.Fatalf("invalid CPU percent on second sample: %v", m2.CPUPercent)
+	}
+	if m2.CPUUserPercent < 0 || m2.CPUSysPercent < 0 {
+		t.Fatalf("expected non-negative CPU user/sys split, got user=%v sys=%v", m2.CPUUserPercent, m2.CPUSysPercent)
 	}
 }

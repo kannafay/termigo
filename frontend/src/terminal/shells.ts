@@ -45,6 +45,14 @@ export function refreshLocalShell() {
   localShellError.value = ''
 }
 
+export function startLocalShellSync() {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === storageKey) refreshLocalShell()
+  }
+  window.addEventListener('storage', onStorage)
+  return () => window.removeEventListener('storage', onStorage)
+}
+
 export function setDefaultLocalShell(id: string) {
   const next = parseLocalShell(id)
   defaultLocalShellId.value = next

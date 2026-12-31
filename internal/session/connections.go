@@ -99,7 +99,7 @@ func (s *connections) file(id string) *fileSession {
 }
 
 // RetainSFTP increments the reference count for an active SFTP session so
-// detached editor windows can share the authenticated channel safely.
+// detached windows can share or adopt the authenticated channel safely.
 //
 //wails:ignore
 func (s *connections) RetainSFTP(id string) bool {
@@ -127,6 +127,67 @@ func (s *connections) RetainSFTP(id string) bool {
 		s.refs[id] = 1
 	}
 	s.refs[id]++
+	return true
+}
+
+// RetainTerminalOnly increments the reference count for a live terminal session
+// without interrupting the active reader until the transfer is committed.
+//
+//wails:ignore
+func (s *connections) RetainTerminalOnly(id string) bool {
+	if id == "" {
+		return false
+	}
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return false
+	}
+	t, ok := s.tabs[id].(*terminal)
+	if !ok || t == nil {
+		s.mu.Unlock()
+		return false
+	}
+	select {
+	case <-t.done:
+		s.mu.Unlock()
+		return false
+	case <-t.cancel:
+		s.mu.Unlock()
+		return false
+	default:
+	}
+	if s.refs == nil {
+		s.refs = make(map[string]int)
+	}
+	if s.refs[id] <= 0 {
+		s.refs[id] = 1
+	}
+	s.refs[id]++
+	s.mu.Unlock()
+	return true
+}
+
+// HandoffTerminalRead interrupts any in-flight Read call on the source window so
+// PTY output is delivered cleanly to the target window.
+//
+//wails:ignore
+func (s *connections) HandoffTerminalRead(id string) {
+	if t := s.terminal(id); t != nil {
+		t.handoffRead()
+	}
+}
+
+// RetainTerminal increments the reference count for a live terminal session and
+// interrupts any in-flight Read call on the source window so PTY output is
+// preserved intact during cross-window handoff.
+//
+//wails:ignore
+func (s *connections) RetainTerminal(id string) bool {
+	if !s.RetainTerminalOnly(id) {
+		return false
+	}
+	s.HandoffTerminalRead(id)
 	return true
 }
 

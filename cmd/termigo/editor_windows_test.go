@@ -24,3 +24,16 @@ func TestResolveEditorBoundsClampsAndCascades(t *testing.T) {
 		t.Fatalf("editor window escaped work area: %+v in %+v", clamped, small)
 	}
 }
+
+func TestResolveDropBoundsPositionsAtCursorAndClamps(t *testing.T) {
+	area := config.WorkArea{X: 1920, Y: 0, Width: 1920, Height: 1040}
+	placed := resolveDropBounds(area, 2300, 200)
+	if placed.X != 2300-110 || placed.Y != 200-24 {
+		t.Fatalf("expected drop placement near cursor, got %+v", placed)
+	}
+
+	edge := resolveDropBounds(area, 3800, 1020)
+	if edge.X < area.X || edge.Y < area.Y || edge.X+edge.Width > area.X+area.Width || edge.Y+edge.Height > area.Y+area.Height {
+		t.Fatalf("drop bounds escaped work area: %+v in %+v", edge, area)
+	}
+}

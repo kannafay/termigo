@@ -22,6 +22,7 @@ type Host struct {
 	Color          string    `json:"color,omitempty"`
 	Auth           string    `json:"auth,omitempty"`
 	IdentityFile   string    `json:"identityFile,omitempty"`
+	KeyID          string    `json:"keyId,omitempty"`
 	HasSecret      bool      `json:"hasSecret,omitempty"`
 	KeyFingerprint string    `json:"keyFingerprint,omitempty"`
 	AgentForward   bool      `json:"agentForward,omitempty"`
@@ -36,6 +37,12 @@ const (
 	MaxJumpHops            = 8
 	MaxStartupCommandBytes = 4096
 )
+
+// UsesStoredCredential reports whether this host authenticates using either an
+// inline stored credential or a managed key in the SSH key vault.
+func (h Host) UsesStoredCredential() bool {
+	return h.HasSecret || h.KeyID != ""
+}
 
 // JumpChain returns the host's configured jump IDs in dial order.
 func (h Host) JumpChain() []string {
@@ -193,7 +200,18 @@ func Normalize(h Host) (Host, error) {
 	switch h.Auth {
 	case "", AuthPassword:
 		h.IdentityFile = ""
+		h.KeyID = ""
 	case AuthKey:
+		h.KeyID = strings.TrimSpace(h.KeyID)
+		if h.KeyID != "" {
+			if len(h.KeyID) > 64 || strings.IndexFunc(h.KeyID, unicode.IsControl) >= 0 {
+				return Host{}, errors.New("所选 SSH 密钥无效")
+			}
+			if h.IdentityFile != "" || h.HasSecret {
+				return Host{}, errors.New("使用密钥库私钥时不能同时指定其他私钥来源")
+			}
+			break
+		}
 		if h.HasSecret && h.IdentityFile == "" {
 			break
 		}

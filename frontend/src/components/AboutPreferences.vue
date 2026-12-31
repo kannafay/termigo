@@ -91,11 +91,13 @@ const status = computed(() => {
 <style scoped>
 .about {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 18px;
 }
 .pref-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .pref-section h2 {
@@ -118,6 +120,9 @@ const status = computed(() => {
   gap: var(--field-gap);
   min-height: 48px;
   padding: 10px 14px;
+}
+.row > div {
+  min-width: 0;
 }
 .row + .row::before {
   content: '';
@@ -145,11 +150,5 @@ h3 {
 }
 .failure-note {
   padding: 0 14px 10px;
-}
-.compact-btn {
-  height: 32px;
-  padding-inline: 12px;
-  gap: 6px;
-  font-size: 13px;
 }
 </style>

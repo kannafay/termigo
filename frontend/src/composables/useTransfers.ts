@@ -27,6 +27,7 @@ export type TransferJob = {
   state: 'waiting' | 'running' | 'conflict' | 'done' | 'cancelled' | 'skipped' | 'failed'
   bytes: number
   total?: number
+  resumed?: number
   error?: string
   savedName?: string
   batch: Batch
@@ -34,8 +35,12 @@ export type TransferJob = {
 export const transferKey: InjectionKey<ReturnType<typeof useTransfers>> = Symbol('sftp')
 
 export function droppedSource(path: string) {
-  const i = path.lastIndexOf('\\')
-  return { local: path.slice(0, i + 1), name: path.slice(i + 1) }
+  const trimmed = path.replace(/[\\/]+$/, '')
+  const i = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'))
+  if (i < 0) return { local: '', name: '' }
+  const name = trimmed.slice(i + 1)
+  if (!name) return { local: '', name: '' }
+  return { local: trimmed.slice(0, i + 1), name }
 }
 
 function newBatch(): Batch {
@@ -139,7 +144,10 @@ export function useTransfers(api: Transport, active: () => boolean) {
         reading = false
       }
     }, 180)
-    let conflict: 'keep' | 'replace' | undefined = job.request.conflict === 'keep' ? 'keep' : undefined
+    let conflict: 'keep' | 'replace' | undefined =
+      job.request.conflict === 'keep' || job.request.conflict === 'replace'
+        ? job.request.conflict
+        : undefined
     const req = job.request
     try {
       while (connected(job) && !stopping.value) {
@@ -149,6 +157,7 @@ export function useTransfers(api: Transport, active: () => boolean) {
           job.state = 'done'
           job.savedName = result.name
           job.total = job.bytes = result.bytes
+          job.resumed = result.resumed ?? 0
           return
         }
         // An Explorer drop can be awaiting confirmation when this copy reports a conflict.
@@ -246,7 +255,10 @@ export function useTransfers(api: Transport, active: () => boolean) {
     const destination = upload ? path : localPath
     const join = upload ? remotePath : windowsPath
     const target = folder ? join(destination, folder) : destination
-    const items = names.map((name) => (external ? droppedSource(name) : { name, local: localPath }))
+    const items = names
+      .map((name) => (external ? droppedSource(name) : { name, local: localPath }))
+      .filter((item) => item.name && (!upload || item.local))
+    if (!items.length) return
     if (external) {
       const choice = await ask({
         title: t('确认上传'),
@@ -267,6 +279,79 @@ export function useTransfers(api: Transport, active: () => boolean) {
         remote: upload ? target : path,
       })),
     )
+  }
+
+  async function uploadPaths(paths: string[], folder = '', origin?: { sessionId: string; basePath: string }) {
+    if (disposed || !paths.length || !remote.value || !remoteReady.value) return
+    if (origin && remote.value.id !== origin.sessionId) return
+    const id = origin ? origin.sessionId : remote.value.id
+    const basePath = origin ? origin.basePath : remote.value.path
+    const target = folder ? remotePath(basePath, folder) : basePath
+    const items = paths.map(droppedSource).filter((item) => item.local && item.name)
+    if (!items.length) return
+    return enqueue(
+      id,
+      items.map((item) => ({
+        name: item.name,
+        upload: true,
+        resume: true,
+        local: item.local,
+        remote: target,
+      })),
+    )
+  }
+
+  async function downloadTo(localDir: string, names: string[], origin?: { sessionId: string; basePath: string }) {
+    if (disposed || !localDir || !names.length || !remote.value || !remoteReady.value) return
+    if (origin && remote.value.id !== origin.sessionId) return
+    const id = origin ? origin.sessionId : remote.value.id
+    const basePath = origin ? origin.basePath : remote.value.path
+    return enqueue(
+      id,
+      names.map((name) => ({
+        name,
+        upload: false,
+        resume: true,
+        local: localDir,
+        remote: basePath,
+      })),
+    )
+  }
+
+  async function sync(upload: boolean, items: { name: string; replace?: boolean }[], localDir?: string, remoteDir?: string) {
+    if (disposed || !items.length || !remote.value || !ready.value) return
+    const sessionId = remote.value.id
+    const lDir = localDir || local.value?.path || ''
+    const rDir = remoteDir || remote.value.path
+    if (!lDir || !rDir || lDir === '此电脑') return
+    return enqueue(
+      sessionId,
+      items.map((item) => ({
+        name: item.name,
+        upload,
+        resume: true,
+        conflict: item.replace ? 'replace' : undefined,
+        local: lDir,
+        remote: rDir,
+      })),
+    )
+  }
+
+  function canResumeFailed(job: TransferJob): boolean {
+    return (
+      job.state === 'failed' &&
+      !!job.request.resume &&
+      !!remote.value &&
+      !remote.value.blocked &&
+      remote.value.id !== job.session &&
+      !keys.has(key(remote.value.id, job.request))
+    )
+  }
+
+  function resumeFailed(job: TransferJob) {
+    if (!canResumeFailed(job) || !remote.value) return
+    history.value = history.value.filter((row) => row !== job)
+    return enqueue(remote.value.id, [{ ...job.request, resume: true }])
   }
 
   function cancel(target?: TransferJob) {
@@ -339,6 +424,9 @@ export function useTransfers(api: Transport, active: () => boolean) {
     stopping,
     downloadCopy,
     run,
+    sync,
+    uploadPaths,
+    downloadTo,
     cancel,
     status,
     dismiss,
@@ -348,6 +436,8 @@ export function useTransfers(api: Transport, active: () => boolean) {
     paused,
     togglePause,
     retry,
+    canResumeFailed,
+    resumeFailed,
     connected,
     clear: () => {
       history.value = []

@@ -145,6 +145,14 @@ export function createPasswordCapture(options: PasswordCaptureOptions) {
       return
     }
 
+    if (state === 'verifying') {
+      if (cleaned.includes('\x03') || cleaned.includes('\x04')) {
+        wipe()
+        state = 'done'
+      }
+      return
+    }
+
     if (state !== 'capturing') return
 
     for (const ch of cleaned) {

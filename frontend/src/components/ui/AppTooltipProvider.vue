@@ -6,8 +6,8 @@ defineProps<{ delayDuration?: number; skipDelayDuration?: number }>()
 
 <template>
   <TooltipProvider
-    :delay-duration="delayDuration ?? 400"
-    :skip-delay-duration="skipDelayDuration"
+    :delay-duration="delayDuration ?? 750"
+    :skip-delay-duration="skipDelayDuration ?? 0"
     ignore-non-keyboard-focus
     disable-hoverable-content
   >

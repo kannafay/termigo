@@ -96,3 +96,29 @@ test('selected broadcast skips disconnected targets and stops when all selected 
   controller.unregister('2:0')
   assert.equal(controller.mode.value, 'off')
 })
+
+test('broadcast filters mouse reports, unwraps bracketed paste per target, and skips unready selections', () => {
+  for (const mouse of ['\x1b[<0;12;5M', '\x1b[<35;12;5m', '\x1b[M !#']) {
+    assert.equal(isTerminalResponse(mouse), true, JSON.stringify(mouse))
+  }
+
+  const controller = createBroadcastController()
+  const a = makePane(1, 0, 'prod-1')
+  const b = makePane(2, 0, 'prod-2')
+  const c = makePane(3, 0, 'down')
+  c.ready.value = false
+  const bPasted = []
+  b.target.paste = (text) => bPasted.push(text)
+
+  controller.register(a.target)
+  controller.register(b.target)
+  controller.register(c.target)
+
+  assert.equal(controller.setSelectedBroadcast(['1:0', '2:0', '3:0']), true)
+  assert.equal(controller.isTargetActive('3:0'), false)
+
+  controller.dispatch('1:0', '\x1b[200~echo hello\x1b[201~', () => a.writes.push('paste-self'))
+  assert.deepEqual(a.writes, ['paste-self'])
+  assert.deepEqual(b.writes, [])
+  assert.deepEqual(bPasted, ['echo hello'])
+})

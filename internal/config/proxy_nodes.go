@@ -436,13 +436,8 @@ func (s *Service) subscriptionHTTPClient(useProxy bool, scheme string) (*http.Cl
 		item, err := s.loadProxyLocked()
 		var password string
 		var decErr error
-		if err == nil && item.Type != ProxyOff && item.Type != ProxySystem && item.Type != ProxyTypeNode && item.User != "" && len(item.SealedPassword) > 0 {
-			var plain []byte
-			plain, decErr = unprotectProxySecret(item.SealedPassword)
-			if decErr == nil {
-				password = string(plain)
-				clear(plain)
-			}
+		if err == nil && item.Type != ProxyOff && item.Type != ProxySystem && item.Type != ProxyTypeNode && item.User != "" {
+			password, decErr = readProxySecret(item.Password, item.SealedPassword)
 		}
 		s.proxyMu.Unlock()
 		if err != nil {

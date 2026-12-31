@@ -328,24 +328,20 @@ defineExpose({ checkAll })
             <LoaderCircle :size="14" class="spin" aria-hidden="true" />
             {{ t('安装中…') }}
           </button>
-          <AppTooltip
+          <button
             v-else-if="core.hasUpdate && core.latestVersion"
-            :text="t('下载并切换到 {0}', core.latestVersion)"
+            type="button"
+            class="button primary compact-btn"
+            :disabled="isCoreBusy(core)"
+            @click="installVersion(core, core.latestVersion)"
           >
-            <button
-              type="button"
-              class="button primary compact-btn"
-              :disabled="isCoreBusy(core)"
-              @click="installVersion(core, core.latestVersion)"
-            >
-              <ArrowDownToLine :size="14" aria-hidden="true" />
-              {{ t('更新') }}
-            </button>
-          </AppTooltip>
+            <ArrowDownToLine :size="14" aria-hidden="true" />
+            {{ t('更新') }}
+          </button>
           <AppTooltip v-else :text="t('检查 {0} 更新', core.displayName)">
             <button
               type="button"
-              class="icon-btn"
+              class="surface-icon-btn"
               :aria-label="t('检查 {0} 更新', core.displayName)"
               :disabled="isCoreBusy(core)"
               @click="checkOne(core)"
@@ -357,7 +353,7 @@ defineExpose({ checkAll })
           <AppTooltip v-if="!core.usingBuiltin" :text="t('删除版本 {0}', core.activeVersion)">
             <button
               type="button"
-              class="icon-btn danger"
+              class="surface-icon-btn danger"
               :aria-label="t('删除版本 {0}', core.activeVersion)"
               :disabled="isCoreBusy(core)"
               @click="
@@ -402,6 +398,7 @@ defineExpose({ checkAll })
 <style scoped>
 .pref-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .section-head {
@@ -466,6 +463,7 @@ defineExpose({ checkAll })
   flex: 1 1 200px;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
 }
 .core-title-line {
@@ -516,45 +514,11 @@ defineExpose({ checkAll })
   width: 164px;
   flex: none;
 }
-.version-select :deep(.select-trigger.compact) {
-  height: 32px;
-  border-radius: 7px;
-  font-size: 12.5px;
-}
-.compact-btn {
-  height: 32px;
-  padding-inline: 11px;
-  gap: 6px;
-  font-size: 12.5px;
-  flex-shrink: 0;
-}
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
-  border: 1px solid var(--input-border);
-  background: var(--field-surface);
-  color: var(--label);
-}
-.icon-btn:enabled:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-.icon-btn.danger:enabled:hover {
-  border-color: color-mix(in srgb, var(--error) 35%, transparent);
-  background: var(--danger-soft);
-  color: var(--error);
-}
-.icon-btn:disabled {
-  opacity: 0.45;
-}
 .toggle-copy {
   flex: 1 1 200px;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 .toggle-label {

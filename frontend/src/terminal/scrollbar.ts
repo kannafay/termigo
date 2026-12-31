@@ -16,6 +16,11 @@ export class ScrollbarAddon implements ITerminalAddon {
     host.className = 'terminal-scroll'
     host.setAttribute('aria-hidden', 'true')
     host.append(spacer)
+    // Stop scrollbar interactions from bubbling into xterm's selection, link, or mouse-tracking listeners.
+    const stopBubble = (event: Event) => event.stopPropagation()
+    host.addEventListener('mousedown', stopBubble)
+    host.addEventListener('dblclick', stopBubble)
+    host.addEventListener('click', stopBubble)
     root.classList.add('termigo-scrollbar')
     root.append(host)
     const bar = createScrollbar(host)
@@ -60,10 +65,11 @@ export class ScrollbarAddon implements ITerminalAddon {
     }
 
     bar.on('scroll', () => {
-      // Ignore programmatic syncs and layout-clamped scrolls during container resizes.
+      // Ignore programmatic syncs and layout-clamped scrolls during container resizes or buffer shrinks.
       if (syncing || !viewport.clientHeight) return
       const { baseY, viewportY } = terminal.buffer.active
-      if (viewport.clientHeight !== lastHeight || extent !== lastHeight + baseY * rowHeight) {
+      const expected = lastHeight + baseY * rowHeight
+      if (viewport.clientHeight !== lastHeight || extent > expected) {
         queueSync()
         return
       }
@@ -71,8 +77,11 @@ export class ScrollbarAddon implements ITerminalAddon {
       lastTop = viewport.scrollTop
       const line = Math.min(baseY, Math.round(lastTop / rowHeight))
       if (line !== viewportY) terminal.scrollToLine(line)
+      if (extent < expected) queueSync()
     })
-    const observer = new ResizeObserver(sync)
+    const observer = new ResizeObserver(() => {
+      if (viewport.clientHeight !== lastHeight) queueSync()
+    })
     observer.observe(host)
     const render = terminal.onRender(queueSync)
     const scroll = terminal.onScroll(queueSync)
@@ -83,6 +92,9 @@ export class ScrollbarAddon implements ITerminalAddon {
       scroll.dispose()
       cancelAnimationFrame(frame)
       observer.disconnect()
+      host.removeEventListener('mousedown', stopBubble)
+      host.removeEventListener('dblclick', stopBubble)
+      host.removeEventListener('click', stopBubble)
       bar.destroy()
       host.remove()
       root.classList.remove('termigo-scrollbar')

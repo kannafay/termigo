@@ -108,3 +108,53 @@ func TestRejectUnexpectedProgramOrTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenFolder(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "sub")
+	file := filepath.Join(dir, "index.html")
+	if err := os.Mkdir(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("<html/>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	var opened, revealed string
+	o := NewOpener(nil, nil)
+	o.start = func(exe, target string) error {
+		if filepath.Base(exe) != "explorer.exe" {
+			t.Fatalf("unexpected exe: %q", exe)
+		}
+		opened = target
+		return nil
+	}
+	o.reveal = func(exe, target string) error {
+		if filepath.Base(exe) != "explorer.exe" {
+			t.Fatalf("unexpected exe: %q", exe)
+		}
+		revealed = target
+		return nil
+	}
+
+	if err := o.OpenFolder(dir, ""); err != nil || opened != dir {
+		t.Fatalf("open current dir: err=%v opened=%q", err, opened)
+	}
+	if err := o.OpenFolder(dir, "sub"); err != nil || opened != sub {
+		t.Fatalf("open child dir: err=%v opened=%q", err, opened)
+	}
+	if err := o.OpenFolder(dir, "index.html"); err != nil || revealed != file {
+		t.Fatalf("reveal child file: err=%v revealed=%q", err, revealed)
+	}
+	for _, bad := range []struct{ dir, name string }{
+		{"relative", ""},
+		{dir, ".."},
+		{dir, `..\escape`},
+		{dir, "missing.txt"},
+		{`\\server\share`, ""},
+	} {
+		if err := o.OpenFolder(bad.dir, bad.name); err == nil {
+			t.Errorf("accepted bad OpenFolder(%q, %q)", bad.dir, bad.name)
+		}
+	}
+}

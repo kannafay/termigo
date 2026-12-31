@@ -4,9 +4,10 @@ import { activeTheme, themeColor, type Theme } from '../appearance.ts'
 import { colorKeys, terminalTheme, type ColorKey, type ColorOverrides } from './palette.ts'
 
 const key = 'terminalAppearance'
-const defaultSize = 15
+const defaultSize = 14
 export const minSize = 11
 export const maxSize = 24
+export const defaultTerminalFont = "Consolas, 'Courier New', 'Microsoft YaHei UI', monospace"
 
 export type FontSizeCheck =
   | { state: 'empty' }
@@ -97,9 +98,11 @@ function persist() {
 }
 
 export const terminalFont = computed(() => {
-  const fallback = getComputedStyle(document.documentElement).getPropertyValue('--mono').trim()
   const { size, family } = font.value
-  return { fontFamily: family ? '"' + family + '", ' + fallback : fallback, fontSize: size }
+  return {
+    fontFamily: family ? `"${family}", ${defaultTerminalFont}` : defaultTerminalFont,
+    fontSize: size,
+  }
 })
 
 export const terminalColors = computed(() => {

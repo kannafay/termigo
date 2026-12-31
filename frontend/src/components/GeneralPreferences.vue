@@ -175,56 +175,43 @@ async function openDirectory() {
       <div class="pref-card">
         <div class="pref">
           <span class="pref-label">{{ t('文件打开方式') }}</span>
-          <AppTooltip :text="t('设置双击或按 Enter 编辑文件时的默认打开方式，也可通过右键菜单临时选择')" side="left">
-            <SegmentedControl
-              :model-value="fileOpenMode"
-              class="theme"
-              :label="t('文件打开方式')"
-              :items="fileOpenItems"
-              fit
-              @update:model-value="(value) => setFileOpenMode(parseFileOpenMode(value))"
-            />
-          </AppTooltip>
+          <SegmentedControl
+            :model-value="fileOpenMode"
+            class="theme"
+            :label="t('文件打开方式')"
+            :items="fileOpenItems"
+            fit
+            @update:model-value="(value) => setFileOpenMode(parseFileOpenMode(value))"
+          />
         </div>
         <div class="pref">
           <span class="pref-label">{{ t('关闭页签前确认') }}</span>
-          <AppTooltip :text="t('关闭终端或 SFTP 页签前弹出确认提示，避免误关运行中的会话')" side="left">
-            <AppSwitch
-              :model-value="confirmCloseTab"
-              :aria-label="t('关闭页签前确认')"
-              @update:model-value="setConfirmCloseTab"
-            />
-          </AppTooltip>
+          <AppSwitch
+            :model-value="confirmCloseTab"
+            :aria-label="t('关闭页签前确认')"
+            @update:model-value="setConfirmCloseTab"
+          />
         </div>
         <div class="pref">
           <span class="pref-label">{{ t('已保存凭据的主机断线重连') }}</span>
-          <AppTooltip :text="t('自动尝试最多 3 次，重连后开启新会话')" side="left">
-            <AppSwitch v-model="autoReconnect" :aria-label="t('已保存凭据的主机断线重连')" />
-          </AppTooltip>
+          <AppSwitch v-model="autoReconnect" :aria-label="t('已保存凭据的主机断线重连')" />
         </div>
         <div class="pref">
           <span class="pref-label">{{ t('本地密码加密存储') }}</span>
-          <AppTooltip
-            :text="t('关闭时以明文保存本地主机与代理密码 (默认)，开启后使用 Windows 系统保护加密存储；切换会立即转换已保存凭据')"
-            side="left"
-          >
-            <AppSwitch
-              :model-value="encryptCredentials"
-              :disabled="savingEncryption"
-              :aria-label="t('本地密码加密存储')"
-              @update:model-value="toggleEncryption"
-            />
-          </AppTooltip>
+          <AppSwitch
+            :model-value="encryptCredentials"
+            :disabled="savingEncryption"
+            :aria-label="t('本地密码加密存储')"
+            @update:model-value="toggleEncryption"
+          />
         </div>
         <div class="pref">
           <span class="pref-label">{{ t('加密草稿恢复') }}</span>
-          <AppTooltip :text="t('在本地保留加密副本，重新打开同一文件可恢复')" side="left">
-            <AppSwitch
-              :model-value="recoverDrafts"
-              :aria-label="t('加密草稿恢复')"
-              @update:model-value="toggleRecovery"
-            />
-          </AppTooltip>
+          <AppSwitch
+            :model-value="recoverDrafts"
+            :aria-label="t('加密草稿恢复')"
+            @update:model-value="toggleRecovery"
+          />
         </div>
       </div>
     </section>
@@ -242,16 +229,18 @@ async function openDirectory() {
             <p class="path">{{ profile.directory }}</p>
           </div>
           <div class="path-actions">
-            <button
-              type="button"
-              class="icon-btn path-copy"
-              :class="{ copied }"
-              :aria-label="copied ? t('已复制') : t('复制路径')"
-              @click="copyPath(profile.directory)"
-            >
-              <Check v-if="copied" :size="15" aria-hidden="true" />
-              <Copy v-else :size="15" aria-hidden="true" />
-            </button>
+            <AppTooltip :text="copied ? t('已复制') : t('复制路径')">
+              <button
+                type="button"
+                class="surface-icon-btn path-copy"
+                :class="{ copied }"
+                :aria-label="copied ? t('已复制') : t('复制路径')"
+                @click="copyPath(profile.directory)"
+              >
+                <Check v-if="copied" :size="15" aria-hidden="true" />
+                <Copy v-else :size="15" aria-hidden="true" />
+              </button>
+            </AppTooltip>
             <button
               type="button"
               class="button compact-btn"
@@ -273,11 +262,13 @@ async function openDirectory() {
 <style scoped>
 .general-prefs {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 18px;
 }
 .pref-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .pref-section h3 {
@@ -329,18 +320,13 @@ async function openDirectory() {
 .pref-select {
   min-width: 150px;
 }
-.compact-btn {
-  height: 32px;
-  padding-inline: 12px;
-  gap: 6px;
-  font-size: 13px;
-}
 .path-row {
   align-items: center;
   padding-block: 10px;
 }
 .path-info {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
   min-width: 0;
   flex: 1;
@@ -357,11 +343,6 @@ async function openDirectory() {
   align-items: center;
   gap: 6px;
   flex: none;
-}
-.path-copy {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--control-radius);
 }
 .path-copy.copied {
   color: var(--accent);

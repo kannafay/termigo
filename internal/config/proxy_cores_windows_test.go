@@ -201,3 +201,31 @@ func TestCoreCheckInstallSelectRollbackAndSecurity(t *testing.T) {
 		t.Fatalf("expected binary deleted, got %v", err)
 	}
 }
+
+func TestPickWindowsCoreAssetAndSemverLatest(t *testing.T) {
+	assets := []githubAssetDTO{
+		{Name: "mihomo-windows-amd64-v1-go120-v1.19.0.zip", BrowserDownloadURL: "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/legacy.zip"},
+		{Name: "mihomo-windows-amd64-v1-v1.19.0.zip", BrowserDownloadURL: "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/v1.zip"},
+	}
+	picked, _ := pickWindowsCoreAsset(ProxyCoreMihomo, "amd64", assets)
+	if picked == nil || picked.Name != "mihomo-windows-amd64-v1-v1.19.0.zip" {
+		t.Fatalf("expected non-legacy amd64-v1 asset, got %+v", picked)
+	}
+
+	dir := t.TempDir()
+	svc := New(Profile{Directory: dir}, nil)
+	svc.proxyCoresMu.Lock()
+	svc.proxyCoreReleases = map[string][]cachedCoreRelease{
+		ProxyCoreXray: {
+			{ProxyCoreRelease: ProxyCoreRelease{Version: "v1.8.0"}},
+			{ProxyCoreRelease: ProxyCoreRelease{Version: "v99.5.0"}},
+			{ProxyCoreRelease: ProxyCoreRelease{Version: "v99.2.0"}},
+		},
+	}
+	svc.proxyCoresMu.Unlock()
+
+	state := svc.buildCoreState(ProxyCoreXray)
+	if state.LatestVersion != "v99.5.0" || !state.HasUpdate {
+		t.Fatalf("expected highest semver latest v99.5.0, got %+v", state)
+	}
+}

@@ -21,6 +21,10 @@ export function prepareSnippetInput(command: string, execute: boolean) {
   return execute ? normalized.replace(/\n+$/, '') : normalized
 }
 
+export function hasForbiddenControl(text: string) {
+  return forbiddenControl.test(normalizeCommand(text))
+}
+
 export function validCommand(text: unknown): text is string {
   if (typeof text !== 'string') return false
   const normalized = normalizeCommand(text)

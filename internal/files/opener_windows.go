@@ -3,11 +3,13 @@ package files
 import (
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 
 	"golang.org/x/sys/windows"
 )
@@ -23,13 +25,14 @@ type Opener struct {
 	pick   func(english bool) (string, error)
 	system func(string) (bool, error)
 	start  func(string, string) error
+	reveal func(string, string) error
 	mu     sync.Mutex
 	last   Program
 	info   os.FileInfo
 }
 
 func NewOpener(pick func(bool) (string, error), system func(string) (bool, error)) *Opener {
-	return &Opener{pick: pick, system: system, start: startProgram}
+	return &Opener{pick: pick, system: system, start: startProgram, reveal: revealInExplorer}
 }
 
 func startProgram(exe, target string) error {
@@ -37,6 +40,20 @@ func startProgram(exe, target string) error {
 	// command or use a downloaded folder as the working directory.
 	cmd := exec.Command(exe, target)
 	cmd.Dir = filepath.Dir(exe)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+func revealInExplorer(exe, target string) error {
+	// Windows Explorer requires `/select,"<path>"` without a space after the comma
+	// and without outer quotes around the `/select,` switch.
+	cmd := exec.Command(exe)
+	cmd.Dir = filepath.Dir(exe)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CmdLine: fmt.Sprintf(`"%s" /select,"%s"`, exe, target),
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -114,4 +131,45 @@ func (o *Opener) Open(dir, name, kind, program string) (bool, error) {
 		return false, errors.New("无法启动所选程序，请选择其他程序")
 	}
 	return true, nil
+}
+
+// OpenFolder opens a local directory in Windows File Explorer, or reveals a
+// file selected inside its parent directory when name points to a non-directory.
+func (o *Opener) OpenFolder(dir, name string) error {
+	if !isValidLocalDir(dir) || filepath.Clean(dir) != dir || strings.ContainsRune(dir, '"') {
+		return errors.New("无效的本地目录")
+	}
+	winDir, err := windows.GetWindowsDirectory()
+	if err != nil {
+		return errors.New("无法定位 Windows 系统目录")
+	}
+	exe := filepath.Join(winDir, "explorer.exe")
+	if name == "" {
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
+			return errors.New("目录不存在或已移动")
+		}
+		if err := o.start(exe, dir); err != nil {
+			return errors.New("无法打开文件资源管理器")
+		}
+		return nil
+	}
+	if !validName(name) {
+		return errors.New("无效的本地目录或文件名")
+	}
+	target := filepath.Join(dir, name)
+	info, err := os.Lstat(target)
+	if err != nil {
+		return errors.New("文件或目录已更改，请刷新后重试")
+	}
+	if info.IsDir() {
+		if err := o.start(exe, target); err != nil {
+			return errors.New("无法打开文件资源管理器")
+		}
+		return nil
+	}
+	if err := o.reveal(exe, target); err != nil {
+		return errors.New("无法打开文件资源管理器")
+	}
+	return nil
 }

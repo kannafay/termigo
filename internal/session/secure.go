@@ -76,7 +76,7 @@ func (s *terminalService) openSecure(ctx context.Context, conn net.Conn, h host.
 			return nil, err
 		}
 	}
-	closeForwards, err := startForwards(client, h.Forwards)
+	forwards, err := newForwardManager(client, h.Forwards)
 	if err != nil {
 		stop()
 		if stopAgent != nil {
@@ -85,7 +85,7 @@ func (s *terminalService) openSecure(ctx context.Context, conn net.Conn, h host.
 		return nil, err
 	}
 	closeSession := func() {
-		closeForwards()
+		forwards.closeAll()
 		if stopAgent != nil {
 			stopAgent()
 		}
@@ -96,6 +96,7 @@ func (s *terminalService) openSecure(ctx context.Context, conn net.Conn, h host.
 		closeSession()
 		return nil, err
 	}
+	t.forwards = forwards
 	if !ready || ctx.Err() != nil {
 		t.stop()
 		return nil, errors.New("连接超时或已取消")

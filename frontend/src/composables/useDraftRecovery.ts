@@ -13,6 +13,15 @@ export function refreshDraftRecovery() {
 }
 refreshDraftRecovery()
 
+export function startDraftRecoverySync() {
+  if (typeof window === 'undefined') return () => {}
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === 'recoverDrafts') refreshDraftRecovery()
+  }
+  window.addEventListener('storage', onStorage)
+  return () => window.removeEventListener('storage', onStorage)
+}
+
 export type Recovery = {
   host: Host
   vault: Pick<typeof Hosts, 'SealDraft' | 'UnsealDraft'>

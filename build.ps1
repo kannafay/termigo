@@ -1,4 +1,4 @@
-param(
+﻿param(
     [ValidateSet("build","run","package","test","dev","dev-build","dev-run","icons")]
     [string]$Action = "build"
 )
@@ -13,6 +13,29 @@ function Invoke-BuildTool {
     param([string]$File, [string[]]$Arguments)
     & $File @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$File exited with code $LASTEXITCODE" }
+}
+
+function New-PortableZip {
+    param(
+        [Parameter(Mandatory)][string]$AppPath,
+        [Parameter(Mandatory)][string]$DestinationPath
+    )
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $destFull = [IO.Path]::GetFullPath($DestinationPath)
+    if (Test-Path -LiteralPath $destFull) { Remove-Item -LiteralPath $destFull -Force }
+    $zip = [IO.Compression.ZipFile]::Open($destFull, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($dir in 'Termigo/', 'Termigo/data/', 'Termigo/data/cores/', 'Termigo/data/WebView2/') {
+            $entry = $zip.CreateEntry($dir, [IO.Compression.CompressionLevel]::NoCompression)
+            $entry.ExternalAttributes = 0x10
+        }
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $zip, $AppPath, 'Termigo/Termigo.exe', [IO.Compression.CompressionLevel]::Optimal
+        )
+    } finally {
+        $zip.Dispose()
+    }
 }
 
 try {
@@ -91,7 +114,7 @@ try {
     }
     if ($Action -eq 'package') {
         $prefix = "Termigo-$version-windows-$arch"
-        Compress-Archive -LiteralPath $app -DestinationPath "bin/$prefix-portable.zip" -Force
+        New-PortableZip -AppPath $app -DestinationPath (Join-Path $PSScriptRoot "bin/$prefix-portable.zip")
         $nsis=Join-Path $env:GOBIN 'nsis/nsis-3.13/makensis.exe'
         if (!(Test-Path $nsis)) {
             $nsis = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source

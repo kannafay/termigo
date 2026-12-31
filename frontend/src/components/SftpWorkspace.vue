@@ -5,7 +5,7 @@ import { Files, Upload } from 'lucide-vue-next'
 import type { SftpConnection } from '../composables/sftpConnection'
 import type { FileOpenMode } from '../editor/preferences'
 import { transferKey, useTransfers } from '../composables/useTransfers'
-import { Sessions, type Host } from '../desktop'
+import { Sessions, type Host, type TabTransfer } from '../desktop'
 import DirectoryPane from './DirectoryPane.vue'
 import SftpPicker from './SftpPicker.vue'
 import SftpRemote from './SftpRemote.vue'
@@ -19,6 +19,8 @@ const props = defineProps<{
   hosts: Host[]
   active: boolean
   initialPath?: string
+  initialLocalPath?: string
+  leasedSessionId?: string
   syncPath?: { path: string; seq: number }
 }>()
 const emit = defineEmits<{
@@ -39,19 +41,39 @@ const remote = useTemplateRef('remote')
 const picker = useTemplateRef('picker')
 const covered = useCoveredByDialog()
 const localFocused = shallowRef(false)
+let lastLocalPath = props.initialLocalPath ?? ''
 
 function focus() {
   if (!props.active || covered.value) return
   const target = localFocused.value && local.value ? local.value : remote.value ?? picker.value
   target?.focus()
 }
-defineExpose({ focus })
-watch(() => props.active, focus, { flush: 'post' })
+function getTransferPayload(): TabTransfer {
+  const remotePayload = remote.value?.getTransferPayload()
+  return {
+    kind: 'sftp',
+    host: props.host ?? undefined,
+    localPath: lastLocalPath,
+    remotePath: remotePayload?.path || props.initialPath || '',
+    sessionId: props.host ? (remotePayload?.sessionId || '') : '',
+  }
+}
+defineExpose({ focus, getTransferPayload })
+watch(
+  () => props.active,
+  (active) => {
+    if (active) {
+      measure()
+      focus()
+    }
+  },
+  { flush: 'post' },
+)
 
 const width = shallowRef(0)
 const height = shallowRef(0)
 const stacked = computed(() => width.value < 488)
-const available = computed(() => (stacked.value ? height.value : width.value) - 8)
+const available = computed(() => (stacked.value ? height.value : width.value) - 1)
 const min = computed(() => Math.min(stacked.value ? 212 : 240, Math.max(0, available.value / 2)))
 const max = computed(() => available.value - min.value)
 const preview = shallowRef<number>()
@@ -65,9 +87,12 @@ function change(size?: number) {
   ratio.value = size === undefined ? 0.5 : size / available.value
 }
 function measure() {
-  if (!surface.value) return
-  width.value = surface.value.clientWidth
-  height.value = surface.value.clientHeight
+  if (!props.active || !surface.value) return
+  const w = surface.value.clientWidth
+  const h = surface.value.clientHeight
+  if (!w || !h) return
+  width.value = w
+  height.value = h
 }
 const observer = new ResizeObserver(measure)
 onMounted(() => {
@@ -91,8 +116,10 @@ onBeforeUnmount(() => observer.disconnect())
     >
       <DirectoryPane
         ref="local"
+        :initial-path="initialLocalPath"
         terminal-action="open"
         @focusin="localFocused = true"
+        @navigate="lastLocalPath = $event"
         @open-terminal="emit('openTerminal', null, $event)"
         @edit-text="(target, mode) => emit('openEditor', null, { path: target.path, name: target.name }, undefined, mode)"
       />
@@ -102,8 +129,13 @@ onBeforeUnmount(() => observer.disconnect())
         :split="stacked ? 'y' : 'x'"
         :style="
           stacked
-            ? { top: 'var(--split)', width: '100%', height: '8px' }
-            : { left: 'var(--split)', height: '100%', width: '8px' }
+            ? { top: 'calc(var(--split) - 3px)', width: '100%', height: '8px', '--split-line': '3px' }
+            : {
+                left: 'calc(var(--split) - var(--scrollbar-edge))',
+                height: '100%',
+                width: '8px',
+                '--split-line': 'var(--scrollbar-edge)',
+              }
         "
         :min="min"
         :max="max"
@@ -118,6 +150,7 @@ onBeforeUnmount(() => observer.disconnect())
         :active="active"
         :host="host"
         :initial-path="initialPath"
+        :leased-session-id="leasedSessionId"
         :sync-path="syncPath"
         @open-editor="(file, conn, mode) => host && emit('openEditor', host, file, conn, mode)"
         @open-terminal="(h, p) => emit('openTerminal', h, p)"
@@ -160,6 +193,7 @@ onBeforeUnmount(() => observer.disconnect())
 }
 .workspace-files[inert] {
   visibility: hidden;
+  content-visibility: hidden;
 }
 .file-browser {
   position: relative;
@@ -168,11 +202,11 @@ onBeforeUnmount(() => observer.disconnect())
   container-type: size;
   display: grid;
   grid-template: minmax(0, 1fr) / var(--split) minmax(0, 1fr);
-  gap: 8px;
+  gap: 1px;
 }
 .file-browser.stacked {
   grid-template: var(--split) minmax(0, 1fr) / minmax(0, 1fr);
   /* Two 176px panes fit their controls and a full row. Keep one queue record accessible. */
-  min-height: min(calc(2 * 176px + 8px), 100% - 84px);
+  min-height: min(calc(2 * 176px + 1px), 100% - 84px);
 }
 </style>

@@ -52,7 +52,7 @@ export function formatBytePair(used: number, total: number): string {
     unit++
   }
   const divisor = 1024 ** unit
-  const u = Math.max(0, used) / divisor
+  const u = Math.max(0, Number.isFinite(used) ? used : 0) / divisor
   const fmt = (v: number) => (v >= 100 || unit === 0 ? v.toFixed(0) : v.toFixed(1))
   return `${fmt(u)}/${fmt(t)}${units[unit]}`
 }
@@ -73,6 +73,7 @@ export function formatUptime(seconds: number): string {
 }
 
 export function metricSeverity(percent: number): 'normal' | 'warn' | 'high' {
+  if (!Number.isFinite(percent)) return 'normal'
   if (percent >= 90) return 'high'
   if (percent >= 75) return 'warn'
   return 'normal'

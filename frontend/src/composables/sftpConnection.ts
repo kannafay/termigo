@@ -24,11 +24,22 @@ function connectionSignature(h: Host): string {
   })
 }
 
+export type SftpConnectionOptions = {
+  initialSessionId?: string
+  registerSession?: (id: string) => void
+  releaseSession?: (id: string) => void
+}
+
 // Related tabs share the authenticated channel, never a saved copy of the login.
 // Each tab still owns its own directory history, selection and editor.
-export function createSftpConnection(api: Transport, initialHost: Host) {
+export function createSftpConnection(
+  api: Transport,
+  initialHost: Host,
+  options?: SftpConnectionOptions,
+) {
   let host = initialHost
-  const id = shallowRef('')
+  let pendingInitialId = options?.initialSessionId ?? ''
+  const id = shallowRef(pendingInitialId)
   const failure = useErrorMessage()
   const prompt = shallowRef<OpenResult>()
   let owners = 0
@@ -36,6 +47,12 @@ export function createSftpConnection(api: Transport, initialHost: Host) {
   let lastJump: Login['jump']
   let lastJumps: Login['jumps']
   let opening: Attempt | undefined
+
+  function closeSession(key: string) {
+    if (!key) return
+    if (options?.releaseSession) options.releaseSession(key)
+    else void api.Close(key)
+  }
 
   function updateHost(next: Host) {
     const prevSig = connectionSignature(host)
@@ -70,7 +87,7 @@ export function createSftpConnection(api: Transport, initialHost: Host) {
     } finally {
       if (id.value === key) {
         id.value = ''
-        void api.Close(key)
+        closeSession(key)
       }
     }
   }
@@ -100,6 +117,7 @@ export function createSftpConnection(api: Transport, initialHost: Host) {
       }
       lastJump = result.jump
       lastJumps = result.jumps?.length ? result.jumps : undefined
+      options?.registerSession?.(result.id)
       id.value = result.id
       void monitor(result.id)
     } catch (e) {
@@ -112,7 +130,15 @@ export function createSftpConnection(api: Transport, initialHost: Host) {
   }
 
   function attach() {
-    if (++owners === 1) void connect()
+    if (++owners === 1) {
+      if (pendingInitialId) {
+        const adopted = pendingInitialId
+        pendingInitialId = ''
+        void monitor(adopted)
+      } else {
+        void connect()
+      }
+    }
   }
 
   function detach() {
@@ -120,7 +146,8 @@ export function createSftpConnection(api: Transport, initialHost: Host) {
     cancel()
     const old = id.value
     id.value = ''
-    if (old) void api.Close(old)
+    pendingInitialId = ''
+    if (old) closeSession(old)
   }
 
   return { id, failure, prompt, connect, cancel, attach, detach, updateHost }

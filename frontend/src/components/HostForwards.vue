@@ -5,6 +5,7 @@ import { ArrowLeftToLine, ArrowRight, ArrowRightFromLine, Plus, Shuffle, Trash2 
 import { validHostAddress } from '../composables/useHosts'
 import type { Forward } from '../desktop'
 import AppSwitch from './ui/AppSwitch.vue'
+import AppTooltip from './ui/AppTooltip.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
 const props = defineProps<{ initial?: Forward[] | null }>()
@@ -99,9 +100,11 @@ defineExpose({ prepare })
           @update:model-value="issue = undefined"
         />
         <AppSwitch v-model="rule.enabled" :aria-label="t('启用规则')" @update:model-value="issue = undefined" />
-        <button type="button" class="icon-btn remove" :aria-label="t('删除规则')" @click="remove(index)">
-          <Trash2 />
-        </button>
+        <AppTooltip :text="t('删除规则')">
+          <button type="button" class="icon-btn remove" :aria-label="t('删除规则')" @click="remove(index)">
+            <Trash2 :size="14" aria-hidden="true" />
+          </button>
+        </AppTooltip>
       </div>
       <div class="endpoints" :class="{ dynamic: rule.direction === 'dynamic' }">
         <label>
@@ -165,11 +168,11 @@ defineExpose({ prepare })
 fieldset {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 14px;
   border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  background: var(--group-surface);
 }
 .controls,
 .endpoints {
@@ -195,8 +198,8 @@ fieldset {
   height: var(--control-height);
   padding: 0 12px;
   border-radius: var(--control-radius);
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  border: 1px solid var(--input-border);
+  background: var(--field-surface);
   color: var(--muted);
   font-size: 12.5px;
 }
@@ -222,10 +225,9 @@ fieldset {
   display: grid;
   justify-items: center;
   gap: 8px;
-  padding: 40px 16px;
+  padding: 36px 16px;
   border-radius: 10px;
-  border: 1px dashed var(--border);
-  background: var(--surface-card);
+  background: var(--group-surface);
 }
 .add {
   color: var(--accent);

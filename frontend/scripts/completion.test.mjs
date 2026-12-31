@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { languageFor } from '../src/editor/language.ts'
-import { completionTarget, createCompletions } from '../src/editor/completion.ts'
+import { findAutoCloseTag } from '../src/editor/autoCloseTag.ts'
+import { completionTarget, createCompletions, languageSnippets } from '../src/editor/completion.ts'
+import { cssEmmetCompletions, htmlEmmetCompletions } from '../src/editor/emmet.ts'
 
 test('file names take precedence over interpreter hints and unknown files stay plain text', () => {
   const definitions = [
@@ -117,4 +119,80 @@ test('an unavailable grammar still permits local suggestions with a bounded cand
   assert.equal(result.length, 512)
   assert.equal(result[0].label, 'symbol0')
   assert.deepEqual(await complete('plain', {}), [])
+})
+
+test('official Emmet expands HTML and CSS with VS Code-style prefix lists and zero prose false positives', () => {
+  const htmlList = htmlEmmetCompletions('html', 5)
+  assert.ok(htmlList)
+  assert.deepEqual(htmlList.start, 1)
+  assert.ok(htmlList.items.some((i) => i.label === 'html' && i.preview.includes('<html>')))
+  assert.ok(htmlList.items.some((i) => i.label === 'html:5' && i.preview.includes('<!DOCTYPE html>')))
+  assert.ok(htmlList.items.some((i) => i.label === 'html:xml'))
+
+  const hPrefix = htmlEmmetCompletions('h', 2)
+  assert.ok(hPrefix)
+  assert.ok(hPrefix.items.some((i) => i.label === 'h1'))
+  assert.ok(hPrefix.items.some((i) => i.label === 'head'))
+  assert.ok(hPrefix.items.some((i) => i.label === 'html:5'))
+
+  const htmlColon = htmlEmmetCompletions('html:', 6)
+  assert.ok(htmlColon)
+  assert.ok(htmlColon.items.some((i) => i.label === 'html:5'))
+  assert.ok(!htmlColon.items.some((i) => i.label === 'html:'))
+
+  const metaList = htmlEmmetCompletions('meta', 5)
+  assert.ok(metaList)
+  const metaVp = metaList.items.find((i) => i.label === 'meta:vp')
+  const metaCompat = metaList.items.find((i) => i.label === 'meta:compat')
+  assert.ok(metaVp && metaCompat)
+  assert.ok(metaVp.sortText < metaCompat.sortText)
+  assert.match(metaVp.summary, /<meta name="viewport"/)
+
+  const bang = htmlEmmetCompletions('!', 2)
+  assert.match(bang?.items[0]?.preview ?? '', /<!DOCTYPE html>/)
+
+  const tree = htmlEmmetCompletions('  ul.list>li.item*2{Row $}', 27)
+  assert.equal(tree?.start, 3)
+  assert.match(tree?.items[0]?.preview ?? '', /<ul class="list">[\s\S]*<li class="item">Row 1<\/li>[\s\S]*<li class="item">Row 2<\/li>/)
+
+  assert.equal(htmlEmmetCompletions('.card', 6)?.items[0]?.preview, '<div class="card"></div>')
+  assert.equal(htmlEmmetCompletions('#app', 5)?.items[0]?.preview, '<div id="app"></div>')
+  assert.equal(htmlEmmetCompletions('my-card.open', 13)?.items[0]?.preview, '<my-card class="open"></my-card>')
+  assert.equal(htmlEmmetCompletions('example.com', 12), null)
+  assert.equal(htmlEmmetCompletions('hello', 6), null)
+  assert.equal(htmlEmmetCompletions('<div class="a', 14), null)
+
+  assert.equal(cssEmmetCompletions('  df', 5)?.items[0]?.preview, 'display: flex;')
+  assert.equal(cssEmmetCompletions('  jcc', 6)?.items[0]?.preview, 'justify-content: center;')
+  assert.equal(cssEmmetCompletions('  m0-a', 7)?.items[0]?.preview, 'margin: 0 auto;')
+  assert.equal(cssEmmetCompletions('  p8-16', 8)?.items[0]?.preview, 'padding: 8px 16px;')
+  assert.equal(cssEmmetCompletions('  w100%', 8)?.items[0]?.preview, 'width: 100%;')
+  assert.equal(cssEmmetCompletions('  bd1-s-#333', 13)?.items[0]?.preview, 'border: 1px solid #333;')
+  assert.equal(cssEmmetCompletions('  bgc', 6)?.items[0]?.preview, 'background-color: #fff;')
+  assert.equal(cssEmmetCompletions('  display: fl', 14), null)
+  assert.equal(cssEmmetCompletions('  hello', 8), null)
+})
+
+test('auto-close tag inserts closing tags for open elements and ignores void, self-closing, and already-closed tags', () => {
+  assert.equal(findAutoCloseTag('<div class="card">', ''), 'div')
+  assert.equal(findAutoCloseTag('<my-panel data-x="a > b">', ''), 'my-panel')
+  assert.equal(findAutoCloseTag('<input type="text">', ''), null)
+  assert.equal(findAutoCloseTag('<br>', ''), null)
+  assert.equal(findAutoCloseTag('<br>', '', true), 'br')
+  assert.equal(findAutoCloseTag('<div />', ''), null)
+  assert.equal(findAutoCloseTag('<!-- comment -->', ''), null)
+  assert.equal(findAutoCloseTag('const f = () =>', ''), null)
+  assert.equal(findAutoCloseTag('<div>', '</div>'), null)
+  assert.equal(findAutoCloseTag('</div>', ''), null)
+})
+
+test('expanded backend completions and standalone JS/TS snippet sets are available', async () => {
+  const complete = createCompletions([])
+  const php = await complete('php', {})
+  assert.ok(php.some((h) => h.label === 'str_contains' && h.kind === 'Function'))
+  assert.ok(php.some((h) => h.label === 'foreach' && h.kind === 'Snippet'))
+  const ini = await complete('ini', {})
+  assert.ok(ini.some((h) => h.label === 'proxy_pass' && h.kind === 'Keyword'))
+  assert.ok(ini.some((h) => h.label === 'nginx-proxy' && h.kind === 'Snippet'))
+  assert.ok(languageSnippets('typescript').some((h) => h.label === 'iface'))
 })

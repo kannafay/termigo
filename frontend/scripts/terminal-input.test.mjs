@@ -6,6 +6,9 @@ import { resetBindings, setBinding } from '../src/shortcuts.ts'
 
 function pane(output = []) {
   const state = { id: 'first', selection: '', searches: 0, writes: [], copies: [], commands: [] }
+  let clock = 1000
+  let nextTimerId = 1
+  const timers = new Map()
   const read = Promise.withResolvers()
   const hostWindow = new EventTarget()
   const ownerDocument = {
@@ -13,9 +16,9 @@ function pane(output = []) {
     hasFocus: () => ownerDocument.focused,
     defaultView: hostWindow,
   }
-  const textarea = Object.assign(new EventTarget(), { ownerDocument })
+  const textarea = Object.assign(new EventTarget(), { ownerDocument, value: '' })
   ownerDocument.activeElement = textarea
-  let keydown, data
+  let keydown, data, selectionChanged
   const terminal = {
     textarea,
     cols: 8,
@@ -38,10 +41,36 @@ function pane(output = []) {
     select: (...range) => (state.range = range),
     clearSelection: () => (state.range = null),
     onData: (handler) => (data = handler),
+    onSelectionChange: (handler) => {
+      selectionChanged = handler
+      return { dispose() { selectionChanged = undefined } }
+    },
     attachCustomKeyEventHandler: (handler) => (keydown = handler),
     getSelection: () => state.selection,
     hasSelection: () => !!state.selection,
     paste: (text) => data(text),
+  }
+  function advance(ms) {
+    const target = clock + ms
+    while (true) {
+      let dueId = null
+      let due = null
+      for (const [id, item] of timers) {
+        if (item.at <= target && (!due || item.at < due.at)) {
+          dueId = id
+          due = item
+        }
+      }
+      if (!due) break
+      timers.delete(dueId)
+      clock = due.at
+      due.fn()
+    }
+    clock = target
+  }
+  function setSelection(text) {
+    state.selection = text
+    selectionChanged?.()
   }
   const actions = bindTerminalInput(terminal, {
     session: () => state.id,
@@ -51,11 +80,44 @@ function pane(output = []) {
     split: (action) => state.commands.push(action),
     warn: assert.fail,
     clipboard: { Text: () => read.promise, SetText: async (text) => state.copies.push(text) },
+    now: () => clock,
+    schedule: (fn, ms) => {
+      const id = nextTimerId++
+      timers.set(id, { at: clock + ms, fn })
+      return id
+    },
+    cancelSchedule: (id) => timers.delete(id),
   })
-  function press(code, options = {}) {
-    return keydown({ type: 'keydown', code, ctrlKey: true, preventDefault() {}, ...options })
+  function pressControl(gap = 30) {
+    keydown({ type: 'keydown', key: 'Control', code: 'ControlLeft', ctrlKey: true, preventDefault() {} })
+    advance(gap)
   }
-  return { state, press, keydown, actions, data, read, textarea, terminal, ownerDocument, hostWindow }
+  function releaseControl() {
+    keydown({ type: 'keyup', key: 'Control', code: 'ControlLeft', ctrlKey: false, preventDefault() {} })
+  }
+  function press(code, options = {}) {
+    const ctrlKey = options.ctrlKey ?? true
+    if (ctrlKey && !options.skipControl && !options.repeat) {
+      pressControl()
+    }
+    return keydown({ type: 'keydown', code, ctrlKey, preventDefault() {}, ...options })
+  }
+  return {
+    state,
+    press,
+    pressControl,
+    releaseControl,
+    advance,
+    setSelection,
+    keydown,
+    actions,
+    data,
+    read,
+    textarea,
+    terminal,
+    ownerDocument,
+    hostWindow,
+  }
 }
 
 test('dragging in padding clears the selection and leaves Ctrl+C with the process', () => {
@@ -264,6 +326,112 @@ test('orphan keypress and leaked held repeats are blocked after focus changes', 
   assert.equal(keydown(event('keydown', 'Enter')), true)
   hostWindow.dispatchEvent(new Event('blur'))
   assert.equal(keydown(event('keydown', 'Enter', { repeat: true })), false)
+})
+
+test('spurious Ctrl+C from focus return, pre-held Ctrl, Ctrl+Alt+C, or post-mouseup SendInput is blocked', async () => {
+  const { press, pressControl, releaseControl, advance, setSelection, keydown, textarea, hostWindow, state } = pane()
+
+  // 1. Pre-held Ctrl (Control keydown happened in another app/overlay before focus entered): blocked.
+  assert.equal(press('KeyC', { skipControl: true }), false)
+
+  // 2. Ctrl+C forwarded right as window focus returns (<100ms): blocked.
+  hostWindow.dispatchEvent(new Event('blur'))
+  hostWindow.dispatchEvent(new Event('focus'))
+  advance(20)
+  pressControl(20)
+  assert.equal(press('KeyC', { skipControl: true }), false)
+  releaseControl()
+
+  // After focus settles, normal human Ctrl+C works immediately.
+  advance(120)
+  assert.equal(press('KeyC'), true)
+  releaseControl()
+
+  // 3. Synthetic SendInput(Ctrl+C) bursts after selection+click (even with 15-25ms Sleep gaps
+  //    or arriving between mousedown and mouseup) never send ^C, while still copying when selected.
+  setSelection('selected line')
+  hostWindow.dispatchEvent(new Event('mouseup'))
+  advance(120)
+  // User clicks inside terminal -> mousedown clears selection before delayed SendInput arrives.
+  hostWindow.dispatchEvent(new Event('mousedown'))
+  setSelection('')
+  advance(20)
+  pressControl(15)
+  assert.equal(press('KeyC', { skipControl: true }), false)
+  advance(15)
+  keydown({ type: 'keyup', code: 'KeyC', key: 'c', ctrlKey: true, preventDefault() {} })
+  advance(10)
+  releaseControl()
+  advance(100)
+  await setImmediate()
+  assert.deepEqual(state.writes, [])
+
+  // 4. Synthetic SendInput with wScan=0 (empty event.code, keyCode=67):
+  //    copies when text is selected, and never leaks ^C when selection is empty.
+  setSelection('copied by helper')
+  hostWindow.dispatchEvent(new Event('mouseup'))
+  advance(40)
+  keydown({ type: 'keydown', key: 'Control', code: '', keyCode: 17, ctrlKey: true, preventDefault() {} })
+  advance(10)
+  assert.equal(
+    keydown({ type: 'keydown', key: 'c', code: '', keyCode: 67, ctrlKey: true, preventDefault() {} }),
+    false,
+  )
+  keydown({ type: 'keyup', key: 'c', code: '', keyCode: 67, ctrlKey: true, preventDefault() {} })
+  keydown({ type: 'keyup', key: 'Control', code: '', keyCode: 17, ctrlKey: false, preventDefault() {} })
+  await setImmediate()
+  assert.deepEqual(state.copies, ['copied by helper'])
+  assert.deepEqual(state.writes, [])
+
+  setSelection('')
+  advance(3000)
+  keydown({ type: 'keydown', key: 'Control', code: '', keyCode: 17, ctrlKey: true, preventDefault() {} })
+  advance(15)
+  assert.equal(
+    keydown({ type: 'keydown', key: 'c', code: '', keyCode: 67, ctrlKey: true, preventDefault() {} }),
+    false,
+  )
+  advance(10)
+  keydown({ type: 'keyup', key: 'c', code: '', keyCode: 67, ctrlKey: true, preventDefault() {} })
+  keydown({ type: 'keyup', key: 'Control', code: '', keyCode: 17, ctrlKey: false, preventDefault() {} })
+  advance(100)
+  await setImmediate()
+  assert.deepEqual(state.writes, [])
+
+  // 5. Real human Ctrl+C right after clicking the terminal (keys held normally past verification)
+  //    delivers ^C reliably.
+  hostWindow.dispatchEvent(new Event('mousedown'))
+  hostWindow.dispatchEvent(new Event('mouseup'))
+  advance(150)
+  pressControl(40)
+  assert.equal(press('KeyC', { skipControl: true }), false)
+  advance(60)
+  keydown({ type: 'keyup', code: 'KeyC', key: 'c', ctrlKey: true, preventDefault() {} })
+  advance(40)
+  releaseControl()
+  await setImmediate()
+  assert.deepEqual(state.writes, [['first', '\x03']])
+
+  // 6. Blur or session end during deferral cancels pending ^C so it cannot leak.
+  state.writes.length = 0
+  hostWindow.dispatchEvent(new Event('mouseup'))
+  advance(100)
+  pressControl(40)
+  assert.equal(press('KeyC', { skipControl: true }), false)
+  advance(20)
+  textarea.dispatchEvent(new Event('blur'))
+  advance(100)
+  await setImmediate()
+  assert.deepEqual(state.writes, [])
+
+  // 7. Ctrl+Alt+C (global hotkey) and composing Ctrl+C without selection never leak SIGINT.
+  textarea.dispatchEvent(new Event('focus'))
+  advance(2500)
+  assert.equal(press('KeyC', { altKey: true }), false)
+  releaseControl()
+  assert.equal(press('KeyC', { isComposing: true }), false)
+  releaseControl()
+  assert.equal(press('KeyC'), true)
 })
 
 test('unfocused windows ignore terminal keys and composing Ctrl+C still copies selection', async () => {

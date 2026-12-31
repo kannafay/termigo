@@ -163,3 +163,19 @@ test('per-host password save prompt dismissal persists cleanly and clears on hos
   clearPasswordPromptDismissal('h2', store)
   assert.equal(map.has('dismissedPasswordPrompts'), false)
 })
+
+test('Ctrl+C or Ctrl+D while verifying aborts password capture', () => {
+  const clock = fakeClock()
+  const saved = []
+  const capture = createPasswordCapture({
+    onSuccess: (secret) => saved.push(secret),
+    schedule: clock.schedule,
+    clear: clock.clear,
+  })
+  capture.onOutput("dev@box's password: ")
+  capture.onInput('secret123\r')
+  capture.onInput('\x03')
+  capture.onOutput('Welcome\r\n')
+  clock.flush()
+  assert.deepEqual(saved, [])
+})

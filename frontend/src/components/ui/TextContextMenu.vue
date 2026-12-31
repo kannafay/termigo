@@ -102,13 +102,17 @@ function replaceText(state: MenuState, rawText: string) {
   const text = sanitizePasteText(rawText, isTextarea, target.maxLength, target.value.length, selectedLen)
 
   if (target.type === 'number') {
+    const prev = target.value
     if (text === '') {
-      target.value = ''
-      target.dispatchEvent(new Event('input', { bubbles: true }))
+      if (document.execCommand('delete') && target.value !== prev) return
+      if (!state.selectedText || state.selectedText === prev) {
+        target.value = ''
+        target.dispatchEvent(new Event('input', { bubbles: true }))
+      }
       return
     }
     const trimmed = text.trim()
-    if (/^-?\d*(?:\.\d*)?$/.test(trimmed)) {
+    if (trimmed && /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(trimmed)) {
       if (!document.execCommand('insertText', false, trimmed)) {
         target.value = trimmed
         target.dispatchEvent(new Event('input', { bubbles: true }))

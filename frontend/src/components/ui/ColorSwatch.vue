@@ -554,14 +554,16 @@ async function pickFromScreen() {
   outline: none;
 }
 .eyedropper {
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
-  background: var(--button);
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  border: 1px solid var(--input-border);
+  border-radius: var(--control-radius-sm);
+  background: var(--field-surface);
   color: var(--label);
 }
 .eyedropper:enabled:hover {
-  background: var(--button-hover);
+  background: var(--field-hover);
+  border-color: var(--input-border-hover);
   color: var(--ink);
 }
 @media (prefers-reduced-motion: no-preference) {

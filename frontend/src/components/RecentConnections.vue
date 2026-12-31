@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { language, t } from '../i18n.ts'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
-import { History, Trash2, X } from 'lucide-vue-next'
+import { History, SquareTerminal, Star, Trash2, X } from 'lucide-vue-next'
 import type { Host } from '../desktop'
 import { formatTarget } from '../composables/useHosts'
 import type { useRecentConnections } from '../composables/useRecentConnections'
+import { hostBadgeStyle } from '../hosts/appearance'
+import { hostIconComponent } from './hostAppearance'
 import AppDialog from './ui/AppDialog.vue'
 import AppSwitch from './ui/AppSwitch.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
+import ScrollArea from './ui/ScrollArea.vue'
 
 const props = defineProps<{ open: boolean; recent: ReturnType<typeof useRecentConnections> }>()
 const emit = defineEmits<{ close: []; connect: [host: Host]; quick: [] }>()
@@ -31,7 +34,7 @@ watch(
 async function forget(key: string, index: number) {
   if (!remove(key)) return
   await nextTick()
-  const buttons = list.value?.querySelectorAll<HTMLButtonElement>('.reopen')
+  const buttons = list.value?.querySelectorAll<HTMLButtonElement>('button.reopen')
   const next = buttons?.[index] ?? buttons?.[buttons.length - 1] ?? quick.value
   next?.focus({ preventScroll: true })
 }
@@ -52,25 +55,54 @@ function clearAll() {
           <Trash2 :size="14" />{{ t('清空记录') }}
         </button>
       </div>
-      <div v-if="rows.length" ref="list" class="entry-list">
-        <div v-for="({ key, host, at }, index) in rows" :key="key" class="entry">
-          <template v-if="host">
-            <AppTooltip
-              :text="[host.name, formatTarget(host), new Date(at).toLocaleString(language)].join('\n')"
-              side="right"
-            >
-              <button class="reopen" :aria-label="t('连接 {0}', formatTarget(host))" @click="emit('connect', host)">
-                <span class="truncate">{{ host.id ? host.name : formatTarget(host, false) }}</span>
-                <span v-if="host.id" class="truncate endpoint">{{ formatTarget(host, false) }}</span>
-                <time :datetime="new Date(at).toISOString()">{{ date.format(at) }}</time>
-              </button>
-            </AppTooltip>
-          </template>
-          <span v-else class="reopen">{{ t('主机不可用') }}</span>
-          <button class="icon-btn" :aria-label="t('移除记录 {0}', host?.name ?? '')" @click="forget(key, index)">
-            <X :size="14" />
-          </button>
-        </div>
+      <div v-if="rows.length" class="entry-card">
+        <ScrollArea class="entry-scroll" fade padding="0">
+          <div ref="list" class="entry-list">
+            <div v-for="({ key, host, at }, index) in rows" :key="key" class="entry">
+              <template v-if="host">
+                <AppTooltip
+                  :text="[host.name, formatTarget(host), new Date(at).toLocaleString(language)].join('\n')"
+                  side="top"
+                  when-truncated
+                >
+                  <button class="reopen" :aria-label="t('连接 {0}', formatTarget(host))" @click="emit('connect', host)">
+                    <span
+                      class="host-badge"
+                      :style="host.id ? hostBadgeStyle(host.color, host.icon) : undefined"
+                      aria-hidden="true"
+                    >
+                      <component :is="host.id ? hostIconComponent(host.icon) : SquareTerminal" :size="15" />
+                    </span>
+                    <span class="entry-copy">
+                      <span class="entry-name">
+                        <Star
+                          v-if="host.id && host.favorite"
+                          :size="11.5"
+                          class="gold"
+                          fill="currentColor"
+                          aria-hidden="true"
+                        />
+                        <span class="truncate">{{ host.id ? host.name : formatTarget(host, false) }}</span>
+                      </span>
+                      <span v-if="host.id" class="endpoint truncate">{{ formatTarget(host, false) }}</span>
+                    </span>
+                    <time :datetime="new Date(at).toISOString()">{{ date.format(at) }}</time>
+                  </button>
+                </AppTooltip>
+              </template>
+              <span v-else class="reopen unavailable">{{ t('主机不可用') }}</span>
+              <AppTooltip :text="t('移除')">
+                <button
+                  class="icon-btn remove-btn"
+                  :aria-label="t('移除记录 {0}', host?.name ?? '')"
+                  @click="forget(key, index)"
+                >
+                  <X :size="14" />
+                </button>
+              </AppTooltip>
+            </div>
+          </div>
+        </ScrollArea>
       </div>
       <div v-else-if="!error" class="empty">
         <History :size="24" aria-hidden="true" />
@@ -93,6 +125,7 @@ function clearAll() {
 <style scoped>
 .recent-wrap {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 .toolbar,
@@ -103,15 +136,14 @@ function clearAll() {
   font-size: 13px;
 }
 .toolbar {
-  min-height: 46px;
-  padding: 6px 12px 6px 14px;
+  min-height: 40px;
+  padding: 4px 10px 4px 12px;
   border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  background: var(--group-surface);
   color: var(--ink);
 }
 .toolbar-label {
-  font-size: 13.5px;
+  font-size: 13px;
 }
 .clear {
   margin-left: auto;
@@ -124,43 +156,94 @@ function clearAll() {
   background: var(--danger-soft);
   color: var(--error);
 }
+.entry-card {
+  border-radius: 10px;
+  background: var(--group-surface);
+  overflow: hidden;
+}
+.entry-scroll {
+  max-height: min(420px, 56vh);
+}
 .entry-list {
   display: grid;
-  padding: 4px;
-  gap: 2px;
-  border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  grid-template-columns: minmax(0, 1fr);
+  padding: 5px;
 }
 .entry {
-  padding-right: 6px;
+  position: relative;
   border-radius: 7px;
+  padding: 0 5px 0 7px;
+  min-width: 0;
 }
 .entry:hover {
-  background: var(--hover);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 .reopen {
   flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
   min-width: 0;
-  min-height: 44px;
-  align-content: center;
-  padding: 8px 10px;
-  gap: 2px 8px;
-  border-radius: inherit;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 4px 7px 0;
+  border-radius: 7px;
   text-align: left;
-  font-size: 13.5px;
 }
-time,
+.reopen.unavailable {
+  color: var(--muted);
+  font-size: 13px;
+}
+.host-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.entry-copy {
+  --line: 15px;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 1px;
+  line-height: var(--line);
+}
+.entry-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: var(--line);
+}
+.gold {
+  flex: none;
+  color: var(--favorite);
+}
 .endpoint {
   color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  font: 11.5px/var(--line) var(--mono);
 }
 time {
-  grid-area: 1 / 2 / span 2;
-  align-self: center;
+  flex: none;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.remove-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.remove-btn:hover {
+  background: var(--danger-soft);
+  color: var(--error);
 }
 .empty {
   display: grid;
@@ -168,8 +251,7 @@ time {
   gap: 8px;
   padding: 28px 16px;
   border-radius: 10px;
-  border: 1px dashed var(--border);
-  background: var(--surface-card);
+  background: var(--group-surface);
   color: var(--muted);
   font-size: 13px;
 }

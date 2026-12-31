@@ -114,14 +114,17 @@ export function createTerminalResizer(options: TerminalResizerOptions) {
       sending = false
     }
     if (disposed) return
-    if (options.conpty()) {
-      if (pendingFit) {
-        if (now() >= repaintUntil) schedule()
-        else scheduleConptyRetry()
-      }
-    } else if (options.session() === key) {
+    if (options.conpty() && pendingFit) {
+      if (now() >= repaintUntil) schedule()
+      else scheduleConptyRetry()
+      return
+    }
+    const active = options.session()
+    if (active) {
       const current = options.size()
-      if (current.cols !== lastCols || current.rows !== lastRows) queueRemoteSync()
+      if (active !== lastSession || current.cols !== lastCols || current.rows !== lastRows) {
+        queueRemoteSync()
+      }
     }
   }
 

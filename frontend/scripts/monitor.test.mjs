@@ -23,4 +23,6 @@ test('monitor byte, rate, uptime and severity helpers format compact metrics acc
   assert.equal(metricSeverity(40), 'normal')
   assert.equal(metricSeverity(75), 'warn')
   assert.equal(metricSeverity(92), 'high')
+  assert.equal(formatBytePair(Number.NaN, 1024), '0.0/1.0K')
+  assert.equal(metricSeverity(Number.NaN), 'normal')
 })

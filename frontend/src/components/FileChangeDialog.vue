@@ -16,6 +16,7 @@ const permissions = shallowRef('')
 const error = shallowRef('')
 const busy = shallowRef(false)
 const input = useTemplateRef('input')
+let highlighted = false
 // Keep the previous content while the dialog fades out.
 const target = computed<FileEdit | undefined>((previous) => props.edit ?? previous)
 const deleting = computed(() => target.value?.action === 'delete')
@@ -43,6 +44,7 @@ const canSubmit = computed(() => {
 watch(
   () => props.edit,
   (edit) => {
+    highlighted = false
     if (!edit) return
     name.value = edit.action === 'rename' ? edit.items[0]!.name : ''
     permissions.value = edit.action === 'permissions' ? (edit.items[0]!.permissions ?? '') : ''
@@ -51,6 +53,8 @@ watch(
 )
 
 function highlight() {
+  if (highlighted) return
+  highlighted = true
   if (renaming.value && original.value) input.value?.setSelectionRange(0, selectionEnd(original.value))
 }
 
@@ -120,7 +124,7 @@ async function submit() {
           data-autofocus
           :readonly="busy"
           :aria-invalid="!!error"
-          @focus.once="highlight"
+          @focus="highlight"
           @input="error = ''"
         />
         <span v-if="error" class="warning" role="alert">{{ error }}</span>

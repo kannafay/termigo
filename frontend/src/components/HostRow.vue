@@ -1,22 +1,27 @@
 <script setup lang="ts">
 import { t } from '../i18n.ts'
 import { computed } from 'vue'
-import { FolderInput, FolderOpen, Pencil, SquareTerminal, Star, Trash2 } from 'lucide-vue-next'
+import { Check, Columns2, FolderInput, FolderOpen, Gauge, ListChecks, LoaderCircle, Pencil, Rows2, SquareTerminal, Star, Trash2, X } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import { hostBadgeStyle } from '../hosts/appearance'
+import { clearHostLatency, hostLatencies, hostLatencyTone, probeHostLatency } from '../hosts/latency'
 import type { HostStatusSummary } from '../hosts/status'
 import { hostIconComponent } from './hostAppearance'
 import type { Host } from '../desktop'
-import ActionMenu from './ui/ActionMenu.vue'
+import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
-const { host, selected, dragging, status, hasSessions } = defineProps<{
+const { host, selected, dragging, status, hasSessions, canSplit, selecting, checked, multiActions } = defineProps<{
   host: Host
   selected: boolean
   inFavorites: boolean
   dragging?: boolean
   status?: HostStatusSummary
   hasSessions?: boolean
+  canSplit?: boolean
+  selecting?: boolean
+  checked?: boolean
+  multiActions?: () => Action[]
 }>()
 const statusLabel = computed(() => {
   if (!status) return ''
@@ -26,61 +31,114 @@ const statusLabel = computed(() => {
 const emit = defineEmits<{
   connect: []
   newSession: []
+  split: [axis: 'x' | 'y']
   files: []
   edit: []
   move: []
   favorite: []
   remove: []
+  enterSelect: []
+  toggleSelect: [shift: boolean]
 }>()
-const actions = computed(() => [
-  ...(hasSessions
-    ? [{ label: t('新建终端会话'), icon: SquareTerminal, run: () => emit('newSession') }]
-    : []),
-  { label: t('打开 SFTP'), icon: FolderOpen, run: () => emit('files') },
-  { label: t('编辑主机'), icon: Pencil, separatorBefore: true, run: () => emit('edit') },
-  { label: t('移动到分组'), icon: FolderInput, run: () => emit('move') },
-  { label: host.favorite ? t('取消收藏') : t('收藏主机'), icon: Star, run: () => emit('favorite') },
-  { label: t('删除主机'), icon: Trash2, danger: true, separatorBefore: true, run: () => emit('remove') },
-])
+const latency = computed(() => hostLatencies[host.id])
+const latencyText = computed(() => {
+  const item = latency.value
+  if (!item || (!item.testing && !item.latencyMs)) return ''
+  if (item.testing) return ''
+  return item.latencyMs > 0 ? `${item.latencyMs}ms` : t('超时')
+})
+const actions = computed<Action[]>(() => {
+  if (selecting && checked && multiActions) {
+    return multiActions()
+  }
+  return [
+    ...(hasSessions
+      ? [{ label: t('新建终端会话'), icon: SquareTerminal, run: () => emit('newSession') }]
+      : []),
+    ...(canSplit
+      ? [
+          {
+            label: t('分屏打开'),
+            icon: Columns2,
+            children: [
+              { label: t('向右分屏'), icon: Columns2, run: () => emit('split', 'x') },
+              { label: t('向下分屏'), icon: Rows2, run: () => emit('split', 'y') },
+            ],
+          },
+        ]
+      : []),
+    { label: t('打开 SFTP'), icon: FolderOpen, run: () => emit('files') },
+    { label: t('测试延迟'), icon: Gauge, run: () => void probeHostLatency(host) },
+    ...(latency.value && (latency.value.testing || latency.value.latencyMs !== 0)
+      ? [{ label: t('清除延迟'), icon: X, run: () => clearHostLatency(host.id) }]
+      : []),
+    { label: t('多选'), icon: ListChecks, run: () => emit('enterSelect') },
+    { label: t('编辑主机'), icon: Pencil, separatorBefore: true, run: () => emit('edit') },
+    { label: t('移动到分组'), icon: FolderInput, run: () => emit('move') },
+    { label: host.favorite ? t('取消收藏') : t('收藏主机'), icon: Star, run: () => emit('favorite') },
+    { label: t('删除主机'), icon: Trash2, danger: true, separatorBefore: true, run: () => emit('remove') },
+  ]
+})
 
 function onOpenClick(event: MouseEvent) {
-  if (event.ctrlKey || event.metaKey) emit('newSession')
+  if (selecting || event.shiftKey) {
+    emit('toggleSelect', event.shiftKey)
+    return
+  }
+  if (event.altKey && canSplit) emit('split', 'x')
+  else if (event.ctrlKey || event.metaKey) emit('newSession')
   else emit('connect')
 }
 </script>
 
 <template>
   <ActionMenu v-slot="{ open }" context :label="t('{0} 主机操作', host.name)" :items="actions">
-    <div class="host" :class="{ selected, 'menu-open': open }">
+    <div class="host" :class="{ selected: selecting ? checked : selected, selecting, dragging, 'menu-open': open }">
       <AppTooltip
         :text="[host.name, statusLabel, host.group, formatTarget(host)].filter(Boolean).join('\n')"
-        side="right"
-        :side-offset="20"
+        side="top"
+        when-truncated
         :disabled="open || dragging"
       >
         <button
           class="open-host"
-          :aria-current="selected || undefined"
+          :class="{ selecting }"
+          :aria-current="!selecting && selected ? true : undefined"
+          :aria-pressed="selecting ? !!checked : undefined"
           :aria-label="
             statusLabel
               ? t('连接 {0} {1}', host.name, `${statusLabel} ${formatTarget(host)}`)
               : t('连接 {0} {1}', host.name, formatTarget(host))
           "
           @click="onOpenClick"
-          @auxclick.middle.prevent="emit('newSession')"
+          @mousedown.middle.prevent
+          @auxclick.middle.prevent="!selecting && emit('newSession')"
         >
           <span class="server" :style="hostBadgeStyle(host.color, host.icon)">
-            <component :is="hostIconComponent(host.icon)" :size="16" />
+            <component :is="hostIconComponent(host.icon)" :size="15" />
             <span v-if="status" class="status-dot" :data-state="status.state" aria-hidden="true" />
           </span>
           <span class="name">
-            <Star v-if="host.favorite && !inFavorites" :size="12" class="gold" fill="currentColor" />
+            <Star v-if="host.favorite && !inFavorites" :size="11.5" class="gold" fill="currentColor" />
             <span class="truncate">{{ host.name }}</span>
+            <span v-if="latency?.testing" class="latency-chip" data-tone="testing" aria-hidden="true">
+              <LoaderCircle :size="10" class="loading-spin" />
+            </span>
+            <span
+              v-else-if="latencyText"
+              class="latency-chip"
+              :data-tone="hostLatencyTone(latency?.latencyMs)"
+            >
+              {{ latencyText }}
+            </span>
           </span>
           <small class="truncate">{{ formatTarget(host, false) }}</small>
+          <span v-if="selecting" class="check-ring" :class="{ checked }" aria-hidden="true">
+            <Check :size="10.5" />
+          </span>
         </button>
       </AppTooltip>
-      <div class="more">
+      <div v-if="!selecting" class="more">
         <ActionMenu align="start" :label="t('{0} 更多操作', host.name)" :items="actions" />
       </div>
     </div>
@@ -99,34 +157,37 @@ function onOpenClick(event: MouseEvent) {
   align-items: center;
 }
 .host {
-  --row-end: 4px;
+  --row-end: 7px;
   --row-hover-bg: color-mix(in srgb, var(--ink) 5%, var(--sidebar));
-  --row-selected-bg: color-mix(in srgb, var(--accent) 10%, var(--sidebar));
-  --row-selected-hover-bg: color-mix(in srgb, var(--accent) 14%, var(--sidebar));
+  --row-selected-bg: color-mix(in srgb, var(--accent) 10%, var(--canvas));
+  --row-selected-hover-bg: color-mix(in srgb, var(--accent) 12%, var(--canvas));
   --row-bg: var(--sidebar);
   position: relative;
-  border-radius: var(--control-radius);
-  padding: 0 var(--row-end) 0 8px;
-  margin-bottom: 2px;
+  border-radius: 7px;
+  padding: 0 var(--row-end) 0 7px;
 }
 .host.selected {
   --row-bg: var(--row-selected-bg);
   background: var(--row-selected-bg);
 }
-.host:hover,
+.host:not(.dragging):hover,
 .host.menu-open,
 .host:has([aria-expanded='true']) {
   --row-bg: var(--row-hover-bg);
   background: var(--row-hover-bg);
 }
-.host.selected:hover,
+.host.selected:not(.dragging):hover,
 .host.selected.menu-open,
 .host.selected:has([aria-expanded='true']) {
   --row-bg: var(--row-selected-hover-bg);
   background: var(--row-selected-hover-bg);
 }
-.host:hover,
-.host:has(:focus-visible, [aria-expanded='true']) {
+.host.selecting.selected:not(.dragging):hover {
+  --row-bg: var(--row-selected-bg);
+  background: var(--row-selected-bg);
+}
+.host:not(.dragging):hover,
+.host:not(.dragging):has(:focus-visible, [aria-expanded='true']) {
   --host-action-opacity: 1;
 }
 .more {
@@ -149,33 +210,75 @@ function onOpenClick(event: MouseEvent) {
     --host-action-opacity: 1;
   }
 }
+.host.selecting .name,
+.host.selecting .open-host small {
+  mask-image: none;
+}
 .open-host {
-  --line: 16px;
+  --line: 15px;
   display: grid;
-  grid-template-columns: calc(2 * var(--line)) minmax(0, 1fr);
-  column-gap: 8px;
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: 9px;
+  row-gap: 1px;
   line-height: var(--line);
-  border-radius: var(--control-radius);
+  border-radius: 7px;
   text-align: left;
   flex: 1;
   min-width: 0;
-  padding: 10px 0;
+  padding: 7px 0;
+}
+.open-host.selecting {
+  grid-template-columns: 28px minmax(0, 1fr) 28px;
+}
+.check-ring {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  align-self: center;
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  background: transparent;
+  color: var(--accent-ink);
+  pointer-events: none;
+}
+.check-ring svg {
+  stroke-width: 3;
+  opacity: 0;
+  scale: 0.5;
+}
+.host:hover .check-ring:not(.checked) {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.check-ring.checked {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+}
+.check-ring.checked svg {
+  opacity: 1;
+  scale: 1;
 }
 .server {
   position: relative;
   grid-row: span 2;
+  align-self: center;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   background: var(--accent-soft);
   color: var(--accent);
-  border-radius: var(--control-radius);
+  border-radius: 7px;
 }
 .status-dot {
   position: absolute;
   right: -2px;
   bottom: -2px;
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
   background: var(--status-connected);
   box-shadow: 0 0 0 2px var(--row-bg);
@@ -186,25 +289,57 @@ function onOpenClick(event: MouseEvent) {
 }
 .name {
   font-size: 13px;
-  font-weight: 520;
-  gap: 6px;
+  font-weight: 400;
+  gap: 5px;
 }
 .host.selected .name {
   color: var(--strong);
-  font-weight: 580;
 }
 .open-host small {
   color: var(--muted);
-  font-size: 12px;
+  font: 11.5px/var(--line) var(--mono);
 }
 .gold {
   color: var(--favorite);
+}
+.latency-chip {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font: 10.5px/1.15 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.latency-chip[data-tone='good'] {
+  color: var(--status-connected);
+  background: color-mix(in srgb, var(--status-connected) 13%, transparent);
+}
+.latency-chip[data-tone='warn'] {
+  color: var(--broadcast);
+  background: var(--broadcast-soft);
+}
+.latency-chip[data-tone='bad'] {
+  color: var(--error);
+  background: var(--danger-soft);
+}
+.latency-chip[data-tone='testing'] {
+  color: var(--muted);
 }
 @media (prefers-reduced-motion: no-preference) {
   .host {
     transition:
       background-color 130ms var(--ease),
       --host-action-opacity 130ms var(--ease);
+  }
+  .check-ring {
+    transition:
+      background-color 120ms var(--ease),
+      border-color 120ms var(--ease);
+  }
+  .check-ring svg {
+    transition:
+      opacity 120ms var(--ease),
+      scale 140ms var(--settle);
   }
   .gold {
     transition:

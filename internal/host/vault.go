@@ -249,6 +249,15 @@ func (s *Service) checkNewVault() error {
 			return errors.New("已有加密凭据，请恢复原来的 vault.json")
 		}
 	}
+	keys, err := s.loadSSHKeysLocked()
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if k.isEncrypted() {
+			return errors.New("已有加密凭据，请恢复原来的 vault.json")
+		}
+	}
 	return nil
 }
 

@@ -266,6 +266,9 @@ func parseXrayVMess(line, body string) (parsedXrayShare, bool) {
 	if decoded, err := convert.TryDecodeBase64(strings.TrimSpace(body)); err == nil {
 		var v map[string]any
 		if json.Unmarshal(decoded, &v) == nil && len(v) > 0 {
+			if extractPort(v["aid"]) > 0 {
+				return parsedXrayShare{}, false
+			}
 			server := cleanProxyAddress(extractString(v["add"]))
 			port := extractPort(v["port"])
 			uid := strings.TrimSpace(extractString(v["id"]))
@@ -1361,6 +1364,7 @@ func (r *xrayNodeRuntime) evict(ids ...string) {
 	}
 	var toClose []*core.Instance
 	r.mu.Lock()
+	r.gen++
 	for _, id := range ids {
 		if entry, ok := r.entries[id]; ok {
 			toClose = append(toClose, entry.instance)

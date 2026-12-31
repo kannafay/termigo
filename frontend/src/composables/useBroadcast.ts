@@ -10,9 +10,10 @@ export type BroadcastTarget = {
   detail: string
   ready: () => boolean
   write: (text: string) => void
+  paste?: (text: string) => void
 }
 
-// Automated terminal protocol replies (CPR, DA1/DA2, DSR, focus, OSC colors)
+// Automated terminal protocol replies (CPR, DA1/DA2, DSR, focus, OSC colors, mouse reports)
 // belong strictly to the originating pane and must never fan out.
 const terminalReplyPatterns = [
   /^\x1b\[\d+;\d+R$/,
@@ -21,7 +22,12 @@ const terminalReplyPatterns = [
   /^\x1b\](?:10|11|12);/,
   /^\x1b\[\??\d+(?:;\d+)*\$y$/,
   /^\x1b\[0n$/,
+  /^\x1b\[<?\d+;\d+;\d+[Mm]$/,
+  /^\x1b\[M[\s\S]{3}$/,
 ]
+
+const bracketedPasteStart = '\x1b[200~'
+const bracketedPasteEnd = '\x1b[201~'
 
 export function isTerminalResponse(text: string) {
   return !!text && terminalReplyPatterns.some((pattern) => pattern.test(text))
@@ -79,7 +85,7 @@ export function createBroadcastController() {
       if (mode.value === 'selected' && updated.size === 0) stop()
     }
     if (mode.value === 'tab' && scopeTabKey.value !== null) {
-      const remaining = next.filter((item) => item.tabKey === scopeTabKey.value)
+      const remaining = next.filter((item) => item.tabKey === scopeTabKey.value && item.ready())
       if (remaining.length < 2) stop()
     }
   }
@@ -102,10 +108,10 @@ export function createBroadcastController() {
   }
 
   function setSelectedBroadcast(ids: Iterable<string>) {
-    const known = new Set(targets.value.map((item) => item.id))
+    const live = new Set(targets.value.filter((item) => item.ready()).map((item) => item.id))
     const filtered = new Set<string>()
     for (const id of ids) {
-      if (known.has(id)) filtered.add(id)
+      if (live.has(id)) filtered.add(id)
     }
     if (filtered.size === 0) {
       stop()
@@ -136,6 +142,13 @@ export function createBroadcastController() {
       writeOwn()
       return
     }
+    const isBracketedPaste =
+      text.startsWith(bracketedPasteStart) &&
+      text.endsWith(bracketedPasteEnd) &&
+      text.length >= bracketedPasteStart.length + bracketedPasteEnd.length
+    const rawPaste = isBracketedPaste
+      ? text.slice(bracketedPasteStart.length, text.length - bracketedPasteEnd.length)
+      : null
     const members = activeIds.value
     let deliveredOwn = false
     for (const target of targets.value) {
@@ -143,6 +156,9 @@ export function createBroadcastController() {
       if (target.id === senderId) {
         deliveredOwn = true
         writeOwn()
+      } else if (rawPaste !== null) {
+        if (target.paste) target.paste(rawPaste)
+        else target.write(rawPaste)
       } else {
         target.write(text)
       }

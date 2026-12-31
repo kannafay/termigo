@@ -82,10 +82,6 @@ function latencyLabel(id: string): string {
   return `${rec.ms} ms`
 }
 
-function latencyTooltip(id: string): string {
-  return latencies.value[id]?.error || t('点击测速')
-}
-
 function clearRevealedSaved() {
   revealedSaved.value = false
   revealedSavedPassword.value = ''
@@ -102,7 +98,11 @@ onBeforeUnmount(() => {
 })
 
 watch(user, (next) => {
-  if (!next.trim()) clearRevealedSaved()
+  if (!next.trim()) {
+    password.value = ''
+    clearPassword.value = false
+    clearRevealedSaved()
+  }
 })
 
 function openCreate() {
@@ -221,16 +221,17 @@ function validateDialog(): boolean {
 }
 
 function buildDialogPayload(activate: boolean): CustomProxyUpdate {
-  const passwordAction = password.value ? 'store' : clearPassword.value ? 'clear' : ''
+  const trimmedUser = user.value.trim()
+  const passwordAction = trimmedUser ? (password.value ? 'store' : clearPassword.value ? 'clear' : '') : ''
   return {
     id: editingId.value || '',
     name: name.value.trim(),
     type: protocol.value,
     address: address.value.trim(),
     port: port.value || 0,
-    user: user.value.trim(),
+    user: trimmedUser,
     passwordAction,
-    password: password.value,
+    password: trimmedUser ? password.value : '',
     activate,
   }
 }
@@ -256,6 +257,8 @@ async function submitDialog() {
   dialogSaving.value = true
   try {
     await saveCustomProxy(buildDialogPayload(isCreate))
+    password.value = ''
+    clearRevealedSaved()
     dialogOpen.value = false
     toast.success(isCreate ? t('已添加并启用自定义代理') : t('自定义代理已保存'))
   } catch (e) {
@@ -336,7 +339,7 @@ defineExpose({ openCreate })
           {{ t('添加代理') }}
         </button>
       </div>
-      <ScrollArea v-else class="list-scroll" padding="0">
+      <ScrollArea v-else class="list-scroll" fade padding="0">
         <div class="proxy-list" role="list">
           <div
             v-for="item in customProxies"
@@ -367,7 +370,7 @@ defineExpose({ openCreate })
               </span>
             </button>
             <div class="row-actions">
-              <AppTooltip :text="latencyTooltip(item.id)">
+              <AppTooltip :text="latencies[item.id]?.error ?? ''" :disabled="!latencies[item.id]?.error">
                 <button
                   type="button"
                   class="latency-pill"
@@ -595,18 +598,12 @@ defineExpose({ openCreate })
   font-size: 12.5px;
   line-height: 1.45;
 }
-.compact-btn {
-  height: 30px;
-  padding-inline: 11px;
-  gap: 6px;
-  font-size: 12.5px;
-  flex-shrink: 0;
-}
 .list-scroll {
-  max-height: 270px;
+  max-height: none;
 }
 .proxy-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .proxy-row {
   position: relative;
@@ -659,6 +656,7 @@ defineExpose({ openCreate })
   flex: 1;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 .proxy-title-line {

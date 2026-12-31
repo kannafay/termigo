@@ -14,6 +14,23 @@
   descent-override: 27%;
   line-gap-override: 0%;
 }
+/* Source Han Sans CN draws U+00B7 as a full-width CJK em-box (excessive spacing
+   when flanked by spaces), and Consolas draws it as a tiny 2px speck. Route U+00B7
+   to Segoe UI Black's proportional round dot with matched line-box metrics. */
+@font-face {
+  font-family: 'Termigo Dot';
+  src:
+    local('Segoe UI Black'),
+    local('SegoeUIBlack'),
+    local('Segoe UI Bold'),
+    local('SegoeUI-Bold');
+  font-weight: 100 900;
+  unicode-range: U+00B7;
+  size-adjust: 108%;
+  ascent-override: 93%;
+  descent-override: 25%;
+  line-gap-override: 0%;
+}
 /* Only the open/closed fraction animates. A resized window uses its new width immediately. */
 @property --rail-fold {
   syntax: '<number>';
@@ -22,14 +39,16 @@
 }
 :root {
   color-scheme: dark;
-  --font: 'Source Han Sans CN', 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
-  --mono: 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', monospace;
-  --titlebar-height: 48px;
+  --font: 'Termigo Dot', 'Source Han Sans CN', 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --mono: 'Termigo Dot', Consolas, 'Courier New', 'Microsoft YaHei UI', monospace;
+  --titlebar-height: 44px;
   --control-height: 36px;
+  --control-height-sm: 32px;
   --icon-button-size: 28px;
   --scrollbar-space: 12px;
   --scrollbar-edge: 2px;
   --control-radius: 8px;
+  --control-radius-sm: 7px;
   --bar: #222226;
   --sidebar: #1d1d20;
   --panel: #242428;
@@ -41,6 +60,8 @@
   --accent-fill-hover: #8668ef;
   --accent-ink: #ffffff;
   --accent-soft: #b79aff1a;
+  --drop-bg: color-mix(in srgb, var(--accent) 6%, transparent);
+  --drop-border: color-mix(in srgb, var(--accent) 32%, transparent);
   --muted: #a1a2ad;
   --label: #c8c9d2;
   --placeholder: #90919c;
@@ -49,7 +70,9 @@
   --border: #3a3a42;
   --input: #19191c;
   --field-surface: color-mix(in srgb, var(--input) 82%, transparent);
+  --field-hover: color-mix(in srgb, var(--ink) 4.5%, var(--field-surface));
   --input-border: #3f3f48;
+  --input-border-hover: color-mix(in srgb, var(--ink) 18%, var(--input-border));
   --search: #27272c;
   --search-border: #333339;
   --quick: #222226;
@@ -84,7 +107,7 @@
   --code-string: #99d6b4;
   --code-number: #ffbe92;
   --overlay: #06060a80;
-  --popup-tint-opacity: 88%;
+  --popup-tint-opacity: 95%;
   --separator: #ffffff16;
   --menu-shadow: 0 4px 12px #00000038;
   --dialog-shadow: 0 10px 28px #00000048;
@@ -346,21 +369,6 @@ button:focus-visible,
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-button:enabled:active:not(
-  .tab,
-  .tab-name,
-  [role='tab'],
-  .group-title,
-  .open-host,
-  .select-trigger,
-  .badge-trigger,
-  .swatch-row,
-  .dot-trigger
-),
-[role='menuitem']:active {
-  opacity: 0.8;
-  transition-duration: 0s;
-}
 input::placeholder {
   color: var(--placeholder);
 }
@@ -408,8 +416,8 @@ kbd {
   border-radius: 6px;
   flex: none;
 }
-.icon-btn:enabled:hover,
-.icon-btn[data-state='open'] {
+.icon-btn:not([aria-pressed='true'], .active):enabled:hover,
+.icon-btn:not([aria-pressed='true'], .active)[data-state='open'] {
   color: var(--ink);
   background: var(--hover);
 }
@@ -452,6 +460,49 @@ kbd {
 }
 :where(button).button.delete:enabled:hover {
   background: var(--danger-hover);
+}
+:where(button).button.compact-btn {
+  height: var(--control-height-sm);
+  min-width: 0;
+  flex-shrink: 0;
+  padding: 0 12px;
+  gap: 6px;
+  border-radius: var(--control-radius-sm);
+  font-size: 13px;
+}
+:where(button).button.compact-btn:not(.primary, .delete, .danger-btn) {
+  border: 1px solid var(--input-border);
+  background: var(--field-surface);
+  color: var(--ink);
+}
+:where(button).button.compact-btn:not(.primary, .delete, .danger-btn):enabled:hover {
+  background: var(--field-hover);
+  border-color: var(--input-border-hover);
+}
+:where(button).surface-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  border-radius: var(--control-radius-sm);
+  border: 1px solid var(--input-border);
+  background: var(--field-surface);
+  color: var(--label);
+}
+:where(button).surface-icon-btn:enabled:hover {
+  background: var(--field-hover);
+  border-color: var(--input-border-hover);
+  color: var(--ink);
+}
+:where(button).surface-icon-btn.danger:enabled:hover {
+  border-color: color-mix(in srgb, var(--error) 35%, transparent);
+  background: var(--danger-soft);
+  color: var(--error);
+}
+:where(button).surface-icon-btn:disabled {
+  opacity: 0.45;
 }
 .warning {
   color: var(--error);
@@ -591,6 +642,7 @@ kbd {
   .tab {
     transition:
       background-color 130ms var(--ease),
+      border-color 130ms var(--ease),
       color 130ms var(--ease),
       opacity 120ms var(--ease);
   }
@@ -610,12 +662,12 @@ kbd {
     scale: 1.1;
     color: var(--accent);
   }
-  :is(.icon-btn, .connect, .text-action, .favorite, .settings) > svg {
+  :is(.icon-btn, .surface-icon-btn, .bar-icon, .connect, .text-action, .favorite, .settings) > svg {
     transition:
       scale 190ms var(--settle),
       fill 150ms var(--ease);
   }
-  :is(.icon-btn, .connect, .text-action, .favorite, .settings):enabled:active > svg {
+  :is(.icon-btn, .surface-icon-btn, .bar-icon, .connect, .text-action, .favorite, .settings):enabled:active > svg {
     scale: 0.82;
     transition-duration: 65ms;
   }

@@ -9,19 +9,19 @@ import {
   ChevronUp,
   Download,
   ExternalLink,
-  File,
+  Eye,
   FileArchive,
   FilePenLine,
   FilePlus2,
-  Folder,
+  FileUp,
   FolderOpen,
   FolderOutput,
   FolderPlus,
+  FolderUp,
   GitCompareArrows,
-  HardDrive,
-  Link2,
   LockKeyhole,
   Pencil,
+  RefreshCw,
   SquareTerminal,
   Trash2,
   Upload,
@@ -29,13 +29,16 @@ import {
 } from 'lucide-vue-next'
 import type { Directory, Entry } from '../desktop'
 import { canEdit, type FileAction } from '../composables/fileActions'
+import { isBinaryPreviewFile, isPreviewableFile } from '../composables/filePreview'
 import { fileOpenMode, type FileOpenMode } from '../editor/preferences'
 import { childPath, sortedEntries, type Column } from '../composables/useDirectory'
+import { scrollFadeSize } from '../composables/scrollFade'
 import { transferable, useFileSelection } from '../composables/useFileSelection'
 import { useFileDrop } from '../composables/useFileDrop'
 import { transferKey } from '../composables/useTransfers'
+import { projectEntryIcon } from './projectFileIcon'
 import AppTooltip from './ui/AppTooltip.vue'
-import ActionMenu from './ui/ActionMenu.vue'
+import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
 const props = defineProps<{
@@ -43,18 +46,24 @@ const props = defineProps<{
   label: string
   loading: boolean
   remote: boolean
+  embedded?: boolean
   blocked: boolean
   terminalAction?: 'sync' | 'open'
 }>()
 const emit = defineEmits<{
   open: [entry: Entry]
   openIn: [entry: Entry, mode: FileOpenMode]
+  preview: [entry: Entry]
   openWith: [entry: Entry]
+  openFolder: [entry?: Entry]
   terminal: [path: string]
   edit: [action: FileAction, items: Entry[], index: number]
   compress: [names: string[]]
   extract: [entry: Entry]
   compare: [entry: Entry]
+  upload: [mode: 'files' | 'folders', folder?: string]
+  download: [names: string[]]
+  refresh: []
 }>()
 const columns = computed(() => ({
   name: t('名称'),
@@ -66,10 +75,15 @@ const column = shallowRef<Column>('name')
 const reverse = shallowRef(false)
 const entries = computed(() => sortedEntries(props.directory.entries ?? [], column.value, reverse.value))
 const { cursor, selection, selectedEntry, names, clear, choose, all, canSend } = useFileSelection(entries)
-const { ready, run, busy, cancel, current, stopping, status, dismiss } = inject(transferKey)!
+const { local, ready, remoteReady, run, busy, cancel, current, stopping, status, dismiss } = inject(transferKey)!
 const { id, external, dragging, over, start, dragOver, leave, drop } = useFileDrop(props.remote)
 const verb = computed(() => (props.remote ? t('下载') : t('上传')))
-const notice = computed(() => (status.value?.upload === !props.remote ? status.value : undefined))
+const canDownload = computed(
+  () => props.remote && canSend.value && (ready.value || (!local.value && remoteReady.value)),
+)
+const notice = computed(() =>
+  status.value && (!local.value || status.value.upload === !props.remote) ? status.value : undefined,
+)
 const summary = computed(() => {
   if (props.loading) return t('正在读取…')
   return selection.value.size ? t('已选 {0} 项', selection.value.size) : t('{0} 项', entries.value.length)
@@ -112,12 +126,35 @@ function edit(action: FileAction) {
   emit('edit', action, items, index)
 }
 
-const actions = computed(() => {
+function uploadMenuItems(folder = ''): Action[] {
+  return [
+    {
+      label: t('上传文件'),
+      icon: FileUp,
+      disabled: !remoteReady.value,
+      run: () => emit('upload', 'files', folder || undefined),
+    },
+    {
+      label: t('上传文件夹'),
+      icon: FolderUp,
+      disabled: !remoteReady.value,
+      run: () => emit('upload', 'folders', folder || undefined),
+    },
+  ]
+}
+
+function finalizeMenu(items: Action[]): Action[] {
+  if (!items.length) return items
+  const [first, ...rest] = items
+  return first?.separatorBefore ? [{ ...first, separatorBefore: false }, ...rest] : items
+}
+
+const actions = computed<Action[]>(() => {
   const action = (kind: FileAction) => ({
     disabled: locked.value || !canEdit(kind, selected.value),
     run: () => edit(kind),
   })
-  const terminalMenuItem = props.terminalAction
+  const terminalMenuItem: Action | undefined = props.terminalAction
     ? {
         label: props.terminalAction === 'sync' ? t('终端切换到此目录') : t('在此处打开终端'),
         icon: SquareTerminal,
@@ -125,73 +162,284 @@ const actions = computed(() => {
         run: () => terminalTargetPath.value && emit('terminal', terminalTargetPath.value),
       }
     : undefined
-  const cannotEditFile = locked.value || selected.value.length !== 1 || selected.value[0]?.kind !== 'file'
-  return [
-    ...(terminalMenuItem && !singleFile.value ? [terminalMenuItem] : []),
-    ...(!folder.value
-      ? [
-          {
-            label: t('在新窗口编辑'),
-            icon: AppWindow,
-            shortcut: fileOpenMode.value === 'window' ? 'Enter' : undefined,
-            disabled: cannotEditFile,
-            run: () => selected.value[0] && !locked.value && emit('openIn', selected.value[0], 'window'),
-          },
-          {
-            label: t('在新标签页编辑'),
-            icon: FilePenLine,
-            shortcut: fileOpenMode.value === 'tab' ? 'Enter' : undefined,
-            disabled: cannotEditFile,
-            run: () => selected.value[0] && !locked.value && emit('openIn', selected.value[0], 'tab'),
-          },
-        ]
-      : []),
-    {
-      label: t('打开方式'),
-      icon: ExternalLink,
-      disabled: locked.value || selected.value.length !== 1 || !transferable(selected.value[0]!),
-      run: () => selected.value[0] && emit('openWith', selected.value[0]),
-    },
-    ...(terminalMenuItem && singleFile.value ? [terminalMenuItem] : []),
-    ...(singleFile.value && ready.value
-      ? [
-          {
-            label: t('与对端同名文件对比'),
-            icon: GitCompareArrows,
-            disabled: locked.value,
-            run: () => singleFile.value && emit('compare', singleFile.value),
-          },
-        ]
-      : []),
-    ...(props.remote
-      ? [
-          {
-            label: t('打包压缩'),
-            icon: FileArchive,
-            separatorBefore: true,
-            disabled: locked.value || !selected.value.length || selected.value.some((item) => !transferable(item)),
-            run: () => emit('compress', selected.value.map((item) => item.name)),
-          },
-          ...(isArchive.value
-            ? [
-                {
-                  label: t('解压到当前目录'),
-                  icon: FolderOutput,
-                  disabled: locked.value,
-                  run: () => singleFile.value && emit('extract', singleFile.value),
-                },
-              ]
-            : []),
-        ]
-      : []),
-    { label: t('新建文件'), separatorBefore: true, icon: FilePlus2, ...action('file') },
-    { label: t('新建文件夹'), icon: FolderPlus, shortcut: shortcutLabel('newFolder'), ...action('directory') },
-    { label: t('重命名'), icon: Pencil, shortcut: shortcutLabel('rename'), separatorBefore: true, ...action('rename') },
-    ...(props.remote
-      ? [{ label: t('文件权限'), icon: LockKeyhole, shortcut: shortcutLabel('permissions'), ...action('permissions') }]
-      : []),
-    { label: t('删除'), icon: Trash2, shortcut: shortcutLabel('deleteFiles'), danger: true, ...action('delete') },
-  ]
+
+  // Empty-space / directory-level menu: only actions that apply to the current directory.
+  if (!selected.value.length) {
+    const refreshItem: Action = {
+      label: t('刷新'),
+      icon: RefreshCw,
+      shortcut: shortcutLabel('refresh'),
+      separatorBefore: true,
+      disabled: props.loading,
+      run: () => emit('refresh'),
+    }
+    if (!props.remote && props.directory.path === '此电脑') {
+      return finalizeMenu([refreshItem])
+    }
+    const items: Action[] = []
+    if (props.remote) {
+      items.push(...uploadMenuItems())
+    }
+    items.push(
+      { label: t('新建文件'), icon: FilePlus2, separatorBefore: items.length > 0, ...action('file') },
+      { label: t('新建文件夹'), icon: FolderPlus, shortcut: shortcutLabel('newFolder'), ...action('directory') },
+      refreshItem,
+    )
+    if (!props.remote) {
+      items.push({
+        label: t('打开文件夹'),
+        icon: FolderOpen,
+        disabled: props.loading || props.blocked,
+        run: () => emit('openFolder'),
+      })
+    }
+    if (terminalMenuItem) items.push(terminalMenuItem)
+    return finalizeMenu(items)
+  }
+
+  // Single drive under "This PC".
+  const single = selected.value.length === 1 ? selected.value[0] : undefined
+  if (single?.kind === 'drive') {
+    const items: Action[] = [
+      { label: t('打开'), icon: FolderOpen, run: () => emit('open', single) },
+      {
+        label: t('打开文件夹'),
+        icon: ExternalLink,
+        disabled: props.loading || props.blocked,
+        run: () => emit('openFolder', single),
+      },
+    ]
+    if (terminalMenuItem) items.push(terminalMenuItem)
+    return finalizeMenu(items)
+  }
+
+  // Single file menu.
+  if (singleFile.value) {
+    const file = singleFile.value
+    const previewable = isPreviewableFile(file.name)
+    const binaryPreview = isBinaryPreviewFile(file.name)
+    const items: Action[] = [
+      ...(previewable
+        ? [
+            {
+              label: t('快速预览'),
+              icon: Eye,
+              shortcut: binaryPreview ? 'Enter' : undefined,
+              disabled: locked.value,
+              run: () => !locked.value && emit('preview', file),
+            },
+          ]
+        : []),
+      ...(!binaryPreview
+        ? [
+            {
+              label: t('在新标签页编辑'),
+              icon: FilePenLine,
+              shortcut: fileOpenMode.value === 'tab' ? 'Enter' : undefined,
+              disabled: locked.value,
+              run: () => !locked.value && emit('openIn', file, 'tab'),
+            },
+            {
+              label: t('在新窗口编辑'),
+              icon: AppWindow,
+              shortcut: fileOpenMode.value === 'window' ? 'Enter' : undefined,
+              disabled: locked.value,
+              run: () => !locked.value && emit('openIn', file, 'window'),
+            },
+          ]
+        : []),
+      {
+        label: t('打开方式'),
+        icon: ExternalLink,
+        disabled: locked.value,
+        run: () => emit('openWith', file),
+      },
+    ]
+    const transferGroup: Action[] = []
+    if (props.remote) {
+      transferGroup.push({
+        label: t('下载'),
+        icon: Download,
+        disabled: !canDownload.value,
+        run: () => emit('download', names.value),
+      })
+    } else if (ready.value) {
+      transferGroup.push({
+        label: t('上传'),
+        icon: Upload,
+        disabled: !canSend.value,
+        run: () => run(true, names.value),
+      })
+    }
+    if (ready.value) {
+      transferGroup.push({
+        label: t('与对端同名文件对比'),
+        icon: GitCompareArrows,
+        disabled: locked.value,
+        run: () => emit('compare', file),
+      })
+    }
+    if (!props.remote) {
+      transferGroup.push({
+        label: t('打开所在文件夹'),
+        icon: FolderOpen,
+        disabled: props.loading || props.blocked,
+        run: () => emit('openFolder', file),
+      })
+    }
+    if (transferGroup.length) {
+      transferGroup[0] = { ...transferGroup[0]!, separatorBefore: true }
+      items.push(...transferGroup)
+    }
+    if (props.remote) {
+      items.push({
+        label: t('打包压缩'),
+        icon: FileArchive,
+        separatorBefore: true,
+        disabled: locked.value,
+        run: () => emit('compress', [file.name]),
+      })
+      if (isArchive.value) {
+        items.push({
+          label: t('解压到当前目录'),
+          icon: FolderOutput,
+          disabled: locked.value,
+          run: () => emit('extract', file),
+        })
+      }
+    }
+    items.push(
+      { label: t('重命名'), icon: Pencil, shortcut: shortcutLabel('rename'), separatorBefore: true, ...action('rename') },
+      ...(props.remote
+        ? [{ label: t('文件权限'), icon: LockKeyhole, shortcut: shortcutLabel('permissions'), ...action('permissions') }]
+        : []),
+      { label: t('删除'), icon: Trash2, shortcut: shortcutLabel('deleteFiles'), danger: true, ...action('delete') },
+    )
+    return finalizeMenu(items)
+  }
+
+  // Single folder menu.
+  if (folder.value) {
+    const dir = folder.value
+    const items: Action[] = [
+      { label: t('打开'), icon: FolderOpen, run: () => emit('open', dir) },
+    ]
+    if (terminalMenuItem) items.push(terminalMenuItem)
+    if (!props.remote) {
+      items.push({
+        label: t('打开文件夹'),
+        icon: ExternalLink,
+        disabled: props.loading || props.blocked,
+        run: () => emit('openFolder', dir),
+      })
+    } else {
+      items.push({
+        label: t('打开方式'),
+        icon: ExternalLink,
+        disabled: locked.value,
+        run: () => emit('openWith', dir),
+      })
+    }
+    const transferGroup: Action[] = []
+    if (props.remote) {
+      transferGroup.push(
+        {
+          label: t('上传到此目录'),
+          icon: Upload,
+          disabled: !remoteReady.value,
+          children: uploadMenuItems(dir.name),
+        },
+        {
+          label: t('下载'),
+          icon: Download,
+          disabled: !canDownload.value,
+          run: () => emit('download', names.value),
+        },
+      )
+    } else if (ready.value) {
+      transferGroup.push({
+        label: t('上传'),
+        icon: Upload,
+        disabled: !canSend.value,
+        run: () => run(true, names.value),
+      })
+    }
+    if (transferGroup.length) {
+      transferGroup[0] = { ...transferGroup[0]!, separatorBefore: true }
+      items.push(...transferGroup)
+    }
+    if (props.remote) {
+      items.push({
+        label: t('打包压缩'),
+        icon: FileArchive,
+        separatorBefore: true,
+        disabled: locked.value,
+        run: () => emit('compress', [dir.name]),
+      })
+    }
+    items.push(
+      { label: t('重命名'), icon: Pencil, shortcut: shortcutLabel('rename'), separatorBefore: true, ...action('rename') },
+      ...(props.remote
+        ? [{ label: t('文件权限'), icon: LockKeyhole, shortcut: shortcutLabel('permissions'), ...action('permissions') }]
+        : []),
+      { label: t('删除'), icon: Trash2, shortcut: shortcutLabel('deleteFiles'), danger: true, ...action('delete') },
+    )
+    return finalizeMenu(items)
+  }
+
+  // Multi-selection or non-regular entry (symlink/device) menu.
+  const items: Action[] = []
+  if (props.remote && canSend.value) {
+    items.push({
+      label: t('下载'),
+      icon: Download,
+      disabled: !canDownload.value,
+      run: () => emit('download', names.value),
+    })
+  } else if (!props.remote && ready.value && canSend.value) {
+    items.push({
+      label: t('上传'),
+      icon: Upload,
+      run: () => run(true, names.value),
+    })
+  }
+  if (!props.remote && single) {
+    items.push({
+      label: t('打开所在文件夹'),
+      icon: FolderOpen,
+      disabled: props.loading || props.blocked,
+      run: () => emit('openFolder', single),
+    })
+  }
+  if (props.remote && selected.value.every(transferable)) {
+    items.push({
+      label: t('打包压缩'),
+      icon: FileArchive,
+      separatorBefore: items.length > 0,
+      disabled: locked.value,
+      run: () => emit('compress', selected.value.map((item) => item.name)),
+    })
+  }
+  if (canEdit('rename', selected.value)) {
+    items.push({
+      label: t('重命名'),
+      icon: Pencil,
+      shortcut: shortcutLabel('rename'),
+      separatorBefore: items.length > 0,
+      ...action('rename'),
+    })
+  }
+  if (canEdit('delete', selected.value)) {
+    items.push({
+      label: t('删除'),
+      icon: Trash2,
+      shortcut: shortcutLabel('deleteFiles'),
+      danger: true,
+      separatorBefore: items.length > 0 && !canEdit('rename', selected.value),
+      ...action('delete'),
+    })
+  }
+  return finalizeMenu(items)
 })
 
 function context(event: MouseEvent) {
@@ -244,6 +492,26 @@ function focus() {
   list.value?.focus({ preventScroll: true })
 }
 defineExpose({ reveal, focus })
+function observeVerticalRect(
+  instance: { scrollElement: Element | null },
+  cb: (rect: { width: number; height: number }) => void,
+) {
+  const element = instance.scrollElement
+  if (!element) return
+  let lastHeight = -1
+  const notify = () => {
+    const height = Math.round(element.clientHeight)
+    if (height <= 0 || height === lastHeight) return
+    lastHeight = height
+    cb({ width: Math.round(element.clientWidth), height })
+  }
+  notify()
+  if (typeof ResizeObserver === 'undefined') return
+  const observer = new ResizeObserver(notify)
+  observer.observe(element)
+  return () => observer.disconnect()
+}
+
 const rowHeight = 36
 const listPadding = 8
 const rows = useVirtualizer(
@@ -253,7 +521,10 @@ const rows = useVirtualizer(
     estimateSize: () => rowHeight,
     paddingStart: listPadding,
     paddingEnd: listPadding,
+    scrollPaddingStart: scrollFadeSize,
+    scrollPaddingEnd: scrollFadeSize,
     overscan: 5,
+    observeElementRect: observeVerticalRect,
   })),
 )
 const page = computed(() => Math.max(1, Math.floor((rows.value.scrollRect?.height ?? 0) / rowHeight)))
@@ -285,17 +556,14 @@ function size(entry: Entry) {
   const power = Math.min(units.length - 1, Math.floor(Math.log2(Math.max(1, entry.size)) / 10))
   return Number((entry.size / 1024 ** power).toFixed(1)) + ' ' + units[power]
 }
+function entryTooltip(entry: Entry) {
+  const meta = [size(entry), props.remote ? entry.permissions : '', modified(entry)]
+    .filter(Boolean)
+    .join(' · ')
+  return meta ? `${entry.name}\n${meta}` : entry.name
+}
 function icon(entry: Entry) {
-  switch (entry.kind) {
-    case 'directory':
-      return Folder
-    case 'drive':
-      return HardDrive
-    case 'link':
-      return Link2
-    default:
-      return File
-  }
+  return projectEntryIcon(entry)
 }
 function sort(key: Column) {
   reverse.value = column.value === key ? !reverse.value : key !== 'name'
@@ -356,7 +624,7 @@ watch([() => props.directory.path, column, reverse], () => {
         <component v-if="key === column" :is="reverse ? ChevronDown : ChevronUp" :size="13" />
       </button>
     </div>
-    <ScrollArea ref="area" padding="0 12px">
+    <ScrollArea ref="area" fade padding="0 var(--dir-inset, 12px)">
       <ActionMenu v-model:open="contextOpen" context :label="t('{0}文件操作', label)" :items="actions">
         <div
           ref="list"
@@ -378,51 +646,71 @@ watch([() => props.directory.path, column, reverse], () => {
             <FolderOpen :size="26" />
             {{ t('此目录为空') }}
           </div>
-          <div
+          <AppTooltip
             v-for="{ entry, index, start: top } in visible"
             :key="entry.name"
-            :id="id + '-' + index"
-            role="option"
-            class="line file-row"
-            :class="[entry.kind, { cursor: cursor === index, receiving: over === entry.name }]"
-            :style="{ top: top + 'px', height: rowHeight + 'px' }"
-            :aria-selected="selection.has(entry.name)"
-            :aria-posinset="index + 1"
-            :aria-setsize="entries.length"
-            :draggable="ready && transferable(entry)"
-            :data-folder="entry.kind === 'directory' ? entry.name : undefined"
-            :data-file-drop-target="external && entry.kind === 'directory' ? '' : undefined"
-            @dragstart="drag($event, index)"
-            @click="choose(index, $event.shiftKey, $event.ctrlKey)"
-            @dblclick="open(entry)"
+            :text="entryTooltip(entry)"
+            side="top"
+            :disabled="contextOpen || optionsOpen || !!dragging"
           >
-            <span class="name">
-              <component :is="icon(entry)" />
-              <bdi class="truncate">{{ entry.name }}</bdi>
-            </span>
-            <span class="size">{{ size(entry) }}</span>
-            <span v-if="remote" class="permissions">{{ entry.permissions ?? '—' }}</span>
-            <span class="modified">{{ modified(entry) }}</span>
-          </div>
+            <div
+              :id="id + '-' + index"
+              role="option"
+              class="line file-row"
+              :class="[entry.kind, { cursor: cursor === index, receiving: over === entry.name }]"
+              :style="{ top: top + 'px', height: rowHeight + 'px' }"
+              :aria-selected="selection.has(entry.name)"
+              :aria-posinset="index + 1"
+              :aria-setsize="entries.length"
+              :draggable="ready && transferable(entry)"
+              :data-folder="entry.kind === 'directory' ? entry.name : undefined"
+              :data-file-drop-target="external && entry.kind === 'directory' ? '' : undefined"
+              @dragstart="drag($event, index)"
+              @click="choose(index, $event.shiftKey, $event.ctrlKey)"
+              @dblclick="open(entry)"
+            >
+              <span class="name">
+                <component :is="icon(entry)" />
+                <bdi class="truncate">{{ entry.name }}</bdi>
+              </span>
+              <span class="size">{{ size(entry) }}</span>
+              <span v-if="remote" class="permissions">{{ entry.permissions ?? '—' }}</span>
+              <span class="modified">{{ modified(entry) }}</span>
+            </div>
+          </AppTooltip>
         </div>
       </ActionMenu>
     </ScrollArea>
     <footer>
-      <AppTooltip :text="notice?.text ?? ''" :disabled="!notice" side="top">
+      <AppTooltip :text="notice?.text ?? ''" :disabled="!notice" side="top" when-truncated>
         <span role="status" class="truncate" :class="{ failed: notice?.error }">{{
           notice?.text ?? summary
         }}</span>
       </AppTooltip>
-      <AppTooltip v-if="current && current.request.upload === !remote" :text="t('取消当前传输')">
+      <AppTooltip v-if="current && (!local || current.request.upload === !remote)" :text="t('取消当前传输')">
         <button class="icon-btn" :aria-label="t('取消')" :disabled="stopping" @click="cancel(current)">
           <X />
         </button>
       </AppTooltip>
       <button v-if="notice?.error" class="icon-btn" :aria-label="t('收起传输提示')" @click="dismiss"><X /></button>
+      <ActionMenu
+        v-if="remote && embedded"
+        :label="t('上传')"
+        align="end"
+        :items="() => uploadMenuItems()"
+      >
+        <template #trigger>
+          <button type="button" class="transfer" :disabled="!remoteReady">
+            <Upload :size="14" />{{ t('上传') }}
+          </button>
+        </template>
+      </ActionMenu>
       <button
+        v-if="remote || !embedded"
+        type="button"
         class="transfer"
-        :disabled="!ready || !canSend"
-        @click="run(!remote, names)"
+        :disabled="remote ? !canDownload : !ready || !canSend"
+        @click="remote ? emit('download', names) : run(true, names)"
       >
         <component :is="remote ? Download : Upload" :size="14" />{{ verb }}
       </button>
@@ -455,12 +743,12 @@ watch([() => props.directory.path, column, reverse], () => {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 76px 112px;
   gap: 12px;
-  padding-inline: 8px;
+  padding-inline: var(--dir-row-pad, 8px);
   align-items: center;
   white-space: nowrap;
 }
 .columns {
-  margin-inline: 12px;
+  margin-inline: var(--dir-inset, 12px);
   border-bottom: 1px solid var(--search-border);
 }
 .columns button,
@@ -508,10 +796,12 @@ watch([() => props.directory.path, column, reverse], () => {
   background: var(--accent-soft);
 }
 .receiving {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
-  background: var(--accent-soft);
   border-radius: var(--control-radius);
+  background: var(--drop-bg);
+  box-shadow: inset 0 0 0 1px var(--drop-border);
+}
+.file-row.receiving {
+  border-radius: 6px;
 }
 .file-row.file,
 .file-row:is(.directory, .drive, .link) {
@@ -522,14 +812,11 @@ watch([() => props.directory.path, column, reverse], () => {
   font-size: 13px;
   gap: 8px;
 }
-.file-row svg {
+.file-row svg:not(.vscode-file-icon) {
   color: var(--muted);
 }
-.file-row:is(.directory, .drive, .link) svg {
+.file-row:is(.drive, .link) svg:not(.vscode-file-icon) {
   color: var(--accent);
-}
-.file-row.directory svg {
-  fill: var(--accent-soft);
 }
 .empty {
   height: 100%;
@@ -543,7 +830,7 @@ footer {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 0 12px 0 20px;
+  padding: 0 var(--dir-inset, 12px) 0 calc(var(--dir-inset, 12px) + var(--dir-row-pad, 8px));
   border-top: 1px solid var(--search-border);
 }
 footer span {
@@ -563,7 +850,8 @@ footer span {
   font-size: 13px;
   border-radius: 6px;
 }
-.transfer:enabled:hover {
+.transfer:enabled:hover,
+.transfer[data-state='open'] {
   background: var(--accent-soft);
 }
 .transfer:disabled {
@@ -600,11 +888,14 @@ footer span {
     grid-template-rows: 26px minmax(0, 1fr) 30px;
   }
 }
-@container (max-width: 280px) {
+@container (width < 280px) {
   .line {
     grid-template-columns: minmax(0, 1fr) 58px;
     gap: 6px;
-    padding-inline: 4px;
+  }
+  .transfer {
+    padding-inline: 6px;
+    gap: 4px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

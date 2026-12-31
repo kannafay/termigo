@@ -56,7 +56,7 @@ func sameJumpSnapshot(jumps []host.Host, login Login) bool {
 
 func (s *sshConnector) authMethods(h host.Host, password string) []ssh.AuthMethod {
 	switch {
-	case h.HasSecret:
+	case h.UsesStoredCredential():
 		return host.AuthMethods(s.book, h)
 	case h.Auth == host.AuthKey:
 		return []ssh.AuthMethod{host.FileAuthentication(h, password)}

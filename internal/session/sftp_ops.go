@@ -6,6 +6,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -55,26 +56,86 @@ func archiveExtractKind(name string) string {
 	}
 }
 
-func runRemoteShell(ctx context.Context, client *ssh.Client, timeout time.Duration, limit int, script, input string) (string, error) {
+func runSSHExec(ctx context.Context, client *ssh.Client, timeout time.Duration, stdoutLimit, stderrLimit int, script, input string) (string, string, error) {
 	cmdCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	sess, err := client.NewSession()
-	if err != nil {
-		return "", errors.New("无法打开 SSH 命令通道，请检查服务器会话限制")
+
+	type execResult struct {
+		stdout string
+		stderr string
+		err    error
+		open   bool
 	}
-	defer sess.Close()
-	stop := context.AfterFunc(cmdCtx, func() { _ = sess.Close() })
-	defer stop()
-	stdout := &boundedOutput{limit: limit}
-	stderr := &boundedOutput{limit: 2048}
-	sess.Stdin = strings.NewReader(input)
-	sess.Stdout = stdout
-	sess.Stderr = stderr
-	err = sess.Run(script)
-	if cmdCtx.Err() != nil {
-		return "", errors.New("远程操作超时或已取消")
+	done := make(chan execResult, 1)
+
+	var (
+		mu       sync.Mutex
+		active   *ssh.Session
+		canceled bool
+	)
+
+	go func() {
+		sess, err := client.NewSession()
+		if err != nil {
+			done <- execResult{err: err, open: true}
+			return
+		}
+		mu.Lock()
+		if canceled {
+			mu.Unlock()
+			_ = sess.Close()
+			return
+		}
+		active = sess
+		mu.Unlock()
+		defer sess.Close()
+
+		stdout := &boundedOutput{limit: stdoutLimit}
+		var stderr *boundedOutput
+		if stderrLimit > 0 {
+			stderr = &boundedOutput{limit: stderrLimit}
+			sess.Stderr = stderr
+		}
+		if input != "" {
+			sess.Stdin = strings.NewReader(input)
+		}
+		sess.Stdout = stdout
+		runErr := sess.Run(script)
+		errText := ""
+		if stderr != nil {
+			errText = stderr.String()
+		}
+		done <- execResult{stdout: stdout.String(), stderr: errText, err: runErr}
+	}()
+
+	select {
+	case res := <-done:
+		if res.open {
+			return "", "", errors.New("无法打开 SSH 命令通道，请检查服务器会话限制")
+		}
+		if cmdCtx.Err() != nil {
+			return "", "", cmdCtx.Err()
+		}
+		return res.stdout, res.stderr, res.err
+	case <-cmdCtx.Done():
+		mu.Lock()
+		canceled = true
+		sess := active
+		mu.Unlock()
+		if sess != nil {
+			_ = sess.Signal(ssh.SIGKILL)
+			_ = sess.Close()
+		}
+		return "", "", cmdCtx.Err()
 	}
+}
+
+func runRemoteShell(ctx context.Context, client *ssh.Client, timeout time.Duration, limit int, script, input string) (string, error) {
+	stdout, stderr, err := runSSHExec(ctx, client, timeout, limit, 2048, script, input)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			return "", errors.New("远程操作超时或已取消")
+		}
 		var exit *ssh.ExitError
 		if errors.As(err, &exit) {
 			switch exit.ExitStatus() {
@@ -88,12 +149,15 @@ func runRemoteShell(ctx context.Context, client *ssh.Client, timeout time.Durati
 				return "", errors.New("目标压缩文件已存在，请更换名称")
 			}
 		}
-		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+		if detail := strings.TrimSpace(stderr); detail != "" {
 			return "", errors.New(strings.ToValidUTF8(detail, ""))
+		}
+		if err.Error() == "无法打开 SSH 命令通道，请检查服务器会话限制" {
+			return "", err
 		}
 		return "", errors.New("远程文件命令执行失败")
 	}
-	return stdout.String(), nil
+	return stdout, nil
 }
 
 // CompressRemote packs selected remote entries into a tar.gz or zip archive in dir.
@@ -107,6 +171,7 @@ func (s *fileService) CompressRemote(ctx context.Context, id string, req Archive
 		}
 	}
 	var cmd string
+	zipGuard := ""
 	switch req.Format {
 	case "tar.gz":
 		cmd = `command -v tar >/dev/null 2>&1 || exit 82
@@ -114,6 +179,9 @@ tar -czf "./$archive" -- "$@"`
 	case "zip":
 		cmd = `command -v zip >/dev/null 2>&1 || exit 82
 zip -rq -- "./$archive" "$@"`
+		if !strings.HasSuffix(strings.ToLower(req.Archive), ".zip") {
+			zipGuard = "\n[ ! -e \"$archive.zip\" ] && [ ! -L \"$archive.zip\" ] || exit 85"
+		}
 	default:
 		return errors.New("仅支持 tar.gz 或 zip 格式")
 	}
@@ -121,7 +189,7 @@ zip -rq -- "./$archive" "$@"`
 IFS= read -r dir || exit 81
 IFS= read -r archive || exit 81
 cd -P "$dir" 2>/dev/null && [ "$PWD" = "$dir" ] || exit 81
-[ ! -e "$archive" ] || exit 85
+[ ! -e "$archive" ] && [ ! -L "$archive" ] || exit 85` + zipGuard + `
 set --
 while IFS= read -r item; do
   [ -n "$item" ] || continue
@@ -274,5 +342,11 @@ done
 func (s *fileService) CompareFiles(ctx context.Context, id, localDir, localName, remoteDir, remoteName string) (files.FileDiff, error) {
 	return readRemote(ctx, s.sessions.file(id), 30*time.Second, func(ctx context.Context, client *sftp.Client) (files.FileDiff, error) {
 		return files.Compare(ctx, client, localDir, localName, remoteDir, remoteName, func() {})
+	})
+}
+
+func (s *fileService) CompareDirectories(ctx context.Context, id, localDir, remoteDir string) (files.DirectoryDiff, error) {
+	return readRemote(ctx, s.sessions.file(id), 30*time.Second, func(ctx context.Context, client *sftp.Client) (files.DirectoryDiff, error) {
+		return files.CompareDirectories(ctx, client, localDir, remoteDir, func() {})
 	})
 }

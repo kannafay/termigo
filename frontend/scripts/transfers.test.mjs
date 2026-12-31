@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { effectScope, nextTick, shallowRef } from 'vue'
-import { useTransfers } from '../src/composables/useTransfers.ts'
+import { droppedSource, useTransfers } from '../src/composables/useTransfers.ts'
 import { useFileSelection } from '../src/composables/useFileSelection.ts'
 import { language } from '../src/i18n.ts'
 
@@ -267,4 +267,41 @@ test('reconnect fails waiting jobs and never retries them on the replacement ses
     await w.retry(job)
   }
   assert.equal(w.calls.length, 1)
+})
+
+test('uploadPaths and downloadTo work without a paired local pane and normalize trailing slashes', async (t) => {
+  assert.deepEqual(droppedSource('C:\\Users\\admin\\dist\\'), { local: 'C:\\Users\\admin\\', name: 'dist' })
+  assert.deepEqual(droppedSource('C:\\'), { local: '', name: '' })
+
+  const w = workspace(t)
+  w.local.value = undefined
+  assert.equal(w.ready.value, false)
+  assert.equal(w.remoteReady.value, true)
+
+  await w.uploadPaths(['C:\\Users\\admin\\app.conf', 'C:\\Users\\admin\\dist\\', 'C:\\'], 'deploy')
+  assert.equal(w.prompt.value, undefined)
+  assert.deepEqual(
+    w.calls.map(({ upload, local, remote, name }) => [upload, local, remote, name]),
+    [
+      [true, 'C:\\Users\\admin\\', '/home/deploy', 'app.conf'],
+      [true, 'C:\\Users\\admin\\', '/home/deploy', 'dist'],
+    ],
+  )
+
+  await w.downloadTo('D:\\Downloads', ['report.log'])
+  assert.deepEqual(
+    w.calls.slice(2).map(({ upload, local, remote, name }) => [upload, local, remote, name]),
+    [[false, 'D:\\Downloads', '/home', 'report.log']],
+  )
+
+  // Captured origin keeps the pre-dialog remote path and aborts if the session changes.
+  const capturedOrigin = { sessionId: 'original', basePath: '/home' }
+  w.remote.value = { ...w.remote.value, path: '/var/log' }
+  await w.uploadPaths(['C:\\Users\\admin\\late.txt'], '', capturedOrigin)
+  assert.equal(w.calls.at(-1).remote, '/home')
+
+  w.remote.value = { ...w.remote.value, id: 'reconnected', path: '/home' }
+  const countBefore = w.calls.length
+  await w.downloadTo('D:\\Downloads', ['stale.log'], capturedOrigin)
+  assert.equal(w.calls.length, countBefore)
 })

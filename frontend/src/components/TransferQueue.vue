@@ -19,8 +19,20 @@ import { transferKey, type TransferJob } from '../composables/useTransfers'
 import AppTooltip from './ui/AppTooltip.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
-const { waiting, history, current, paused, stopping, togglePause, cancel, retry, clear, connected } =
-  inject(transferKey)!
+const {
+  waiting,
+  history,
+  current,
+  paused,
+  stopping,
+  togglePause,
+  cancel,
+  retry,
+  canResumeFailed,
+  resumeFailed,
+  clear,
+  connected,
+} = inject(transferKey)!
 const expanded = shallowRef(false)
 const limit = shallowRef(50)
 const count = computed(() => waiting.value.length + (current.value ? 1 : 0))
@@ -65,7 +77,11 @@ function progress(job: TransferJob) {
       bytes(job.bytes) + ' / ' + bytes(job.total) + '  ' + Math.floor((job.bytes / job.total) * 100) + '%'
     )
   }
-  if (job.state === 'done' && job.total !== undefined) return t('{0} · 已完成', bytes(job.total))
+  if (job.state === 'done' && job.total !== undefined) {
+    return job.resumed
+      ? t('{0} · 已续传 {1}', bytes(job.total), bytes(job.resumed))
+      : t('{0} · 已完成', bytes(job.total))
+  }
   return labels[job.state]
 }
 function description(job: TransferJob) {
@@ -116,7 +132,7 @@ function description(job: TransferJob) {
           <AppTooltip :text="description(job)" side="top">
             <span class="truncate name">{{ job.savedName ?? job.request.name }}</span>
           </AppTooltip>
-          <AppTooltip :text="progress(job)" side="top">
+          <AppTooltip :text="progress(job)" side="top" when-truncated>
             <span class="metric truncate" :class="{ error: job.error }">{{
               progress(job)
             }}</span>
@@ -131,14 +147,32 @@ function description(job: TransferJob) {
               <X />
             </button>
           </AppTooltip>
-          <button
+          <AppTooltip
             v-else-if="['failed', 'cancelled'].includes(job.state) && connected(job)"
-            class="icon-btn"
-            :aria-label="t('重试 {0}', job.request.name)"
-            @click="retry(job)"
+            :text="t('重试')"
+            side="top"
           >
-            <RotateCw :size="14" />
-          </button>
+            <button
+              class="icon-btn"
+              :aria-label="t('重试 {0}', job.request.name)"
+              @click="retry(job)"
+            >
+              <RotateCw :size="14" />
+            </button>
+          </AppTooltip>
+          <AppTooltip
+            v-else-if="canResumeFailed(job)"
+            :text="t('断点续传')"
+            side="top"
+          >
+            <button
+              class="icon-btn"
+              :aria-label="t('断点续传 {0}', job.request.name)"
+              @click="resumeFailed(job)"
+            >
+              <Play :size="14" />
+            </button>
+          </AppTooltip>
           <span v-else class="result"><Check v-if="job.state === 'done'" :size="14" /></span>
         </div>
         <button v-if="rows.length < count + history.length" class="link" @click="limit += 50">
@@ -154,7 +188,7 @@ function description(job: TransferJob) {
   grid-template-rows: auto auto minmax(0, auto);
   font-size: 12px;
   color: var(--muted);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--group-divider);
   background: var(--sidebar);
   position: relative;
   min-height: 0;
@@ -222,8 +256,12 @@ progress::-webkit-progress-value {
 }
 .record {
   height: 34px;
-  padding-left: 6px;
+  padding: 0 4px 0 6px;
+  border-radius: 6px;
   gap: 8px;
+}
+.record:hover {
+  background: var(--hover);
 }
 .name {
   color: var(--ink);

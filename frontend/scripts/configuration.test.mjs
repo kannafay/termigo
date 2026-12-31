@@ -5,6 +5,7 @@ import {
   exportClientBundle,
   exportConfig,
   isEncryptedConfig,
+  isPlainBundleConfig,
   mergeSnippets,
   readClientBundle,
   readConfig,
@@ -48,7 +49,7 @@ test('versioned backups carry public host fields and normalized preferences only
   assert.equal(preferences.language, 'en')
   assert.equal(preferences.accent, 'blue')
   assert.equal(preferences.rememberConnections, false)
-  assert.equal(preferences.fileOpenMode, 'window')
+  assert.equal(preferences.fileOpenMode, 'tab')
   assert.equal(preferences.localShell, 'gitbash')
   assert.equal(preferences.terminalAppearance.size, 18)
   assert.deepEqual(preferences.hostGroupOrder, ['Production', 'Empty'])
@@ -108,6 +109,9 @@ test('encrypted client bundle exports and merges valid command snippets cleanly'
   assert.equal(parsed.snippets[0].name, 'Disk')
   assert.equal(isEncryptedConfig('{"format":"termigo-encrypted","version":1}'), true)
   assert.equal(isEncryptedConfig('{"format":"termigo","version":1}'), false)
+  assert.equal(isPlainBundleConfig('{"format":"termigo","version":2}'), true)
+  assert.equal(isPlainBundleConfig('{"format":"termigo","version":1}'), false)
+  assert.equal(isPlainBundleConfig('{"format":"termigo-encrypted","version":1}'), false)
 
   const merged = mergeSnippets(
     [{ name: 'Disk', command: 'df -h' }],
@@ -128,7 +132,7 @@ test('resetConfigStorage selectively clears only chosen categories and encrypted
   store.setItem('serverMonitorBar', 'true')
   store.setItem('recoverDrafts', 'true')
   store.setItem('autoReconnect', 'true')
-  store.setItem('fileOpenMode', 'tab')
+  store.setItem('fileOpenMode', 'window')
   store.setItem('dismissedPasswordPrompts', '["h1"]')
   store.setItem('termigo.proxyCorePrerelease', '1')
   store.setItem('draft.abc', 'sealed-1')

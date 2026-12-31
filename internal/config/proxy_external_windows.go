@@ -398,6 +398,7 @@ func (m *externalCoreManager) evictNodes(ids ...string) {
 	}
 	var toStop []*externalCoreProc
 	m.mu.Lock()
+	m.gen++
 	for k, p := range m.procs {
 		if _, match := idSet[p.nodeID]; match {
 			p.evicted = true

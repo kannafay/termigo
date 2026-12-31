@@ -7,6 +7,7 @@ import {
   commandIds,
   commands,
   eventChord,
+  formatChord,
   resetBindings,
   setBinding,
   shortcutLabel,
@@ -103,18 +104,21 @@ function resetAll() {
       </button>
     </div>
     <p v-if="issue && !issue.id" class="warning" role="alert">{{ issue.text }}</p>
-    <ScrollArea class="commands" fade padding="var(--field-gap) var(--scrollbar-space) var(--field-gap) 2px">
+    <ScrollArea class="commands" fade padding="14px 24px 24px">
       <p v-if="!sections.length" class="empty" role="status">{{ t('未找到匹配的快捷键') }}</p>
       <section v-for="{ scope, ids } in sections" :key="scope">
         <h3>{{ t(scope) }}</h3>
         <div class="pref-card">
           <div v-for="id in ids" :key="id" class="command">
-            <span>{{ commands[id].label }}</span>
+            <span class="command-label truncate">{{ commands[id].label }}</span>
             <span class="help" role="status">
               <span v-if="issue?.id === id" class="warning">{{ issue.text }}</span>
               <span v-else-if="recording === id">{{ t('Esc 取消 · Backspace 清除') }}</span>
             </span>
-            <AppTooltip v-if="modified.includes(id)" :text="t('恢复默认{0}', commands[id].key ? ' · ' + commands[id].key : '')">
+            <AppTooltip
+              v-if="modified.includes(id)"
+              :text="t('恢复默认{0}', commands[id].key ? ' · ' + formatChord(commands[id].key) : '')"
+            >
               <button
                 class="icon-btn"
                 :aria-label="t('重置{0}快捷键', commands[id].label)"
@@ -155,14 +159,17 @@ function resetAll() {
 <style scoped>
 .shortcut-settings {
   height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 .toolbar {
-  margin: 4px var(--scrollbar-space) 0 2px;
+  flex: none;
+  padding: 10px 24px 2px;
 }
 .commands {
   flex: 1;
+  min-height: 0;
 }
 .toolbar,
 .field,
@@ -174,11 +181,11 @@ function resetAll() {
 .field {
   flex: 1;
   min-width: 0;
-  height: var(--control-height);
-  padding: 0 4px 0 11px;
+  height: var(--control-height-sm);
+  padding: 0 4px 0 10px;
   background: var(--field-surface);
   border: 1px solid var(--input-border);
-  border-radius: var(--control-radius);
+  border-radius: var(--control-radius-sm);
   color: var(--muted);
 }
 .field:focus-within {
@@ -190,13 +197,18 @@ function resetAll() {
   font-size: 13px;
 }
 .toolbar .text-action {
-  height: var(--control-height);
-  padding-inline: 8px;
-  border-radius: var(--control-radius);
+  height: var(--control-height-sm);
+  padding-inline: 10px;
+  border: 1px solid var(--input-border);
+  border-radius: var(--control-radius-sm);
+  background: var(--field-surface);
   font-size: 13px;
-  color: var(--label);
+  color: var(--ink);
 }
-.toolbar .text-action:enabled:hover,
+.toolbar .text-action:enabled:hover {
+  background: var(--field-hover);
+  border-color: var(--input-border-hover);
+}
 .binding:hover {
   background: var(--hover);
   color: var(--ink);
@@ -219,9 +231,17 @@ h3 {
 }
 .command {
   position: relative;
-  min-height: 42px;
+  min-height: 44px;
+  min-width: 0;
   padding: 4px 10px 4px 14px;
-  font-size: 13px;
+  font-size: 13.5px;
+}
+.command:hover {
+  background: var(--hover);
+}
+.command-label {
+  min-width: 0;
+  color: var(--ink);
 }
 .command + .command::before {
   content: '';

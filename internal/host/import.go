@@ -50,7 +50,7 @@ func (s *Service) ImportHosts(data string, apply bool) (ImportResult, error) {
 	start := len(items)
 	var result ImportResult
 	for i, h := range incoming {
-		if h.ID == "" || mapped[h.ID] != "" || h.IdentityFile != "" || h.HasSecret || h.KeyFingerprint != "" {
+		if h.ID == "" || mapped[h.ID] != "" || h.IdentityFile != "" || h.KeyID != "" || h.HasSecret || h.KeyFingerprint != "" {
 			return ImportResult{}, fmt.Errorf("配置中的第 %d 台主机无效", i+1)
 		}
 		// Key material and machine-specific key paths never travel in a backup.

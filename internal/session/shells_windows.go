@@ -255,26 +255,69 @@ func findGitBash(env shellEnv) string {
 	return firstExisting(env, candidates)
 }
 
+func system32Dir(env shellEnv) string {
+	systemRoot := env.getenv("SystemRoot")
+	if systemRoot == "" || !filepath.IsAbs(systemRoot) {
+		return ""
+	}
+	return filepath.Join(systemRoot, "System32")
+}
+
 func resolveLocalShell(env shellEnv, id string) (string, []string, error) {
-	if id == "" {
-		system := filepath.Join(env.getenv("SystemRoot"), "System32")
-		if !filepath.IsAbs(system) {
+	system32 := system32Dir(env)
+	switch id {
+	case "", "powershell":
+		if system32 == "" {
 			return "", nil, errors.New("无法定位 Windows 系统目录")
 		}
-		return filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), []string{"-NoLogo", "-NoProfile"}, nil
-	}
-	specs := detectLocalShells(env)
-	for _, spec := range specs {
-		if spec.ID == id {
-			return spec.Path, slices.Clone(spec.args), nil
+		ps := filepath.Join(system32, "WindowsPowerShell", "v1.0", "powershell.exe")
+		if id != "" && !env.isFile(ps) {
+			return "", nil, errors.New("未找到指定的本地 Shell")
 		}
+		return ps, []string{"-NoLogo", "-NoProfile"}, nil
+	case "cmd":
+		if system32 == "" {
+			return "", nil, errors.New("无法定位 Windows 系统目录")
+		}
+		cmd := filepath.Join(system32, "cmd.exe")
+		if !env.isFile(cmd) {
+			return "", nil, errors.New("未找到指定的本地 Shell")
+		}
+		return cmd, nil, nil
+	case "pwsh":
+		if pwsh := findPwsh(env); pwsh != "" {
+			return pwsh, []string{"-NoLogo"}, nil
+		}
+		return "", nil, errors.New("未找到指定的本地 Shell")
+	case "gitbash":
+		if gitBash := findGitBash(env); gitBash != "" {
+			return gitBash, []string{"--login", "-i"}, nil
+		}
+		return "", nil, errors.New("未找到指定的本地 Shell")
 	}
-	// If a saved "wsl:<distro>" entry matches the single installed distro whose
-	// ID collapsed to "wsl", continue launching that distro transparently.
-	if distro, ok := strings.CutPrefix(id, "wsl:"); ok && distro != "" {
-		for _, spec := range specs {
-			if spec.ID == "wsl" && len(spec.args) >= 2 && spec.args[0] == "-d" && strings.EqualFold(spec.args[1], distro) {
-				return spec.Path, slices.Clone(spec.args), nil
+
+	if id == "wsl" || strings.HasPrefix(id, "wsl:") {
+		if system32 == "" {
+			return "", nil, errors.New("无法定位 Windows 系统目录")
+		}
+		wsl := filepath.Join(system32, "wsl.exe")
+		if !env.isFile(wsl) {
+			return "", nil, errors.New("未找到指定的本地 Shell")
+		}
+		defaultDistro, distros := env.wslDistros()
+		distros = normalizeWSLDistros(defaultDistro, distros)
+		if len(distros) == 0 {
+			return "", nil, errors.New("未找到指定的本地 Shell")
+		}
+		if id == "wsl" {
+			return wsl, []string{"-d", distros[0], "--cd", "~"}, nil
+		}
+		distro := strings.TrimPrefix(id, "wsl:")
+		if distro != "" {
+			for _, candidate := range distros {
+				if strings.EqualFold(candidate, distro) {
+					return wsl, []string{"-d", candidate, "--cd", "~"}, nil
+				}
 			}
 		}
 	}

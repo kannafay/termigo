@@ -15,8 +15,9 @@ type windowStateTracker struct {
 	window *application.WebviewWindow
 	cfg    *config.Service
 
-	ready       atomic.Bool
-	suppressing atomic.Bool
+	ready         atomic.Bool
+	suppressing   atomic.Bool
+	suppressUntil atomic.Int64
 
 	mu        sync.Mutex
 	state     config.WindowState
@@ -130,6 +131,7 @@ func (t *windowStateTracker) applyInitial() {
 	t.dirty = false
 	t.saveGen++
 	t.mu.Unlock()
+	t.suppressUntil.Store(time.Now().Add(150 * time.Millisecond).UnixNano())
 	t.ready.Store(true)
 }
 
@@ -192,16 +194,24 @@ func (t *windowStateTracker) resetToDefault() {
 		Height:    resolved.Height,
 		Maximized: false,
 	}
+	if actual := t.window.Bounds(); actual.Width >= config.MinWindowWidth && actual.Height >= config.MinWindowHeight {
+		baseline.HasBounds = true
+		baseline.X = actual.X
+		baseline.Y = actual.Y
+		baseline.Width = actual.Width
+		baseline.Height = actual.Height
+	}
 	t.mu.Lock()
 	t.state = baseline
 	t.lastSaved = baseline
 	t.dirty = false
 	t.saveGen++
 	t.mu.Unlock()
+	t.suppressUntil.Store(time.Now().Add(150 * time.Millisecond).UnixNano())
 }
 
 func (t *windowStateTracker) capture(immediate bool) {
-	if !t.ready.Load() || t.suppressing.Load() {
+	if !t.ready.Load() || t.suppressing.Load() || (!immediate && time.Now().UnixNano() < t.suppressUntil.Load()) {
 		return
 	}
 	if !t.window.IsVisible() || t.window.IsMinimised() {

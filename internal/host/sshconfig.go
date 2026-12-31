@@ -232,9 +232,30 @@ type sshOption struct {
 }
 
 type sshBlock struct {
+	scopes   [][]string // enclosing Host scopes from conditional Include directives
 	patterns []string
 	ignored  bool // Match blocks are skipped to avoid conditional pollution
 	options  []sshOption
+}
+
+func cloneSSHScopes(scopes [][]string) [][]string {
+	if len(scopes) == 0 {
+		return nil
+	}
+	out := make([][]string, len(scopes))
+	for i, s := range scopes {
+		out[i] = slices.Clone(s)
+	}
+	return out
+}
+
+func blockMatchesAlias(block sshBlock, alias string) bool {
+	for _, scope := range block.scopes {
+		if !matchSSHPatterns(scope, alias) {
+			return false
+		}
+	}
+	return matchSSHPatterns(block.patterns, alias)
 }
 
 type sshParseState struct {
@@ -258,6 +279,9 @@ func parseSSHConfigFile(path, home, defaultUser string) ([]SSHConfigEntry, int, 
 			if pat == "" || strings.HasPrefix(pat, "!") || strings.ContainsAny(pat, "*?") {
 				continue
 			}
+			if !blockMatchesAlias(b, pat) {
+				continue
+			}
 			if !seenAlias[pat] {
 				seenAlias[pat] = true
 				aliases = append(aliases, pat)
@@ -277,7 +301,7 @@ func parseSSHConfigFile(path, home, defaultUser string) ([]SSHConfigEntry, int, 
 	return entries, ignored, nil
 }
 
-func (st *sshParseState) readBlocks(path string, depth int, inherited []string) ([]sshBlock, error) {
+func (st *sshParseState) readBlocks(path string, depth int, inherited [][]string) ([]sshBlock, error) {
 	if depth > maxSSHConfigDepth || st.files >= maxSSHConfigFiles {
 		return nil, nil
 	}
@@ -311,10 +335,7 @@ func (st *sshParseState) readBlocks(path string, depth int, inherited []string) 
 	dir := filepath.Dir(path)
 
 	var blocks []sshBlock
-	current := sshBlock{patterns: slices.Clone(inherited)}
-	if len(current.patterns) == 0 {
-		current.patterns = []string{"*"}
-	}
+	current := sshBlock{scopes: cloneSSHScopes(inherited), patterns: []string{"*"}}
 	hasCurrent := false
 
 	flush := func() {
@@ -332,7 +353,7 @@ func (st *sshParseState) readBlocks(path string, depth int, inherited []string) 
 		switch key {
 		case "host":
 			flush()
-			current = sshBlock{patterns: args}
+			current = sshBlock{scopes: cloneSSHScopes(inherited), patterns: args}
 			hasCurrent = true
 		case "match":
 			flush()
@@ -342,12 +363,12 @@ func (st *sshParseState) readBlocks(path string, depth int, inherited []string) 
 			if current.ignored {
 				continue
 			}
-			var scope []string
+			nextScopes := cloneSSHScopes(inherited)
+			var resumePatterns []string
 			if hasCurrent {
-				scope = slices.Clone(current.patterns)
+				resumePatterns = slices.Clone(current.patterns)
+				nextScopes = append(nextScopes, slices.Clone(current.patterns))
 				flush()
-			} else if len(inherited) > 0 {
-				scope = slices.Clone(inherited)
 			}
 			for _, pattern := range args {
 				resolved := expandTilde(pattern, st.home)
@@ -360,14 +381,14 @@ func (st *sshParseState) readBlocks(path string, depth int, inherited []string) 
 				}
 				sort.Strings(matches)
 				for _, m := range matches {
-					sub, err := st.readBlocks(m, depth+1, scope)
+					sub, err := st.readBlocks(m, depth+1, nextScopes)
 					if err == nil {
 						blocks = append(blocks, sub...)
 					}
 				}
 			}
-			if len(scope) > 0 {
-				current = sshBlock{patterns: scope}
+			if len(resumePatterns) > 0 {
+				current = sshBlock{scopes: cloneSSHScopes(inherited), patterns: resumePatterns}
 				hasCurrent = true
 			}
 		default:
@@ -444,7 +465,7 @@ func buildSSHConfigEntry(alias string, blocks []sshBlock, home, defaultUser stri
 	usedPorts := map[listener]bool{}
 
 	for _, block := range blocks {
-		if block.ignored || !matchSSHPatterns(block.patterns, alias) {
+		if block.ignored || !blockMatchesAlias(block, alias) {
 			continue
 		}
 		for _, opt := range block.options {

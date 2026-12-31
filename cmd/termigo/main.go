@@ -78,8 +78,9 @@ func main() {
 		Description: "Termigo SSH Client",
 		LogLevel:    slog.LevelWarn, // Debug RPC traces may contain form arguments.
 		Flags: map[string]any{
-			"system.resizeHandleWidth":  6,
-			"system.resizeHandleHeight": 6,
+			"system.resizeHandleWidth":  4,
+			"system.resizeHandleHeight": 4,
+			"resizeCornerExtra":         4,
 		},
 		PanicHandler: func(details *application.PanicDetails) {
 			crash.Wails(logs, details.StackTrace)
@@ -158,6 +159,13 @@ func main() {
 		return dialog.PromptForSingleSelection()
 	})
 	app.RegisterService(application.NewService(newOpener(window)))
+	sessions.SetLocalFileChanged(func(watchID, dir, name string) {
+		app.Event.Emit("local-file:changed", map[string]any{
+			"watchId": watchID,
+			"path":    dir,
+			"name":    name,
+		})
+	})
 	editors = configureEditorWindows(app, window, sessions)
 	app.RegisterService(application.NewService(editors))
 	window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {

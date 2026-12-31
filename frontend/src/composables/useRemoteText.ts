@@ -33,6 +33,7 @@ export function useRemoteText(
   })
   const loading = shallowRef(false)
   const saving = shallowRef(false)
+  const externalChanged = shallowRef(false)
   const dirty = computed(() => !!source.value && draft.value !== source.value.text)
   const recovery = useDraftRecovery(api.recovery, target, source, draft, dirty)
   const notice = computed(() => error.value || message(source.value?.readOnly || '') || recovery.warning.value)
@@ -41,6 +42,8 @@ export function useRemoteText(
     () => connected.value && dirty.value && !loading.value && !saving.value && !source.value?.readOnly,
   )
   let request: ReturnType<TextAPI['ReadRemoteText']> | undefined
+  let syncing = false
+  let syncQueued = false
   let disposed = false
 
   function reportError(e: unknown) {
@@ -70,12 +73,56 @@ export function useRemoteText(
       if (request !== pending || !connected.value) return
       source.value = doc
       draft.value = doc.text
+      externalChanged.value = false
     } catch (e) {
       if (request === pending) reportError(e)
     } finally {
       if (request === pending) {
         request = undefined
         loading.value = false
+      }
+    }
+  }
+
+  // Refresh from disk without flashing loading state or disturbing cursor/focus.
+  // Clean buffers hot-sync immediately; dirty buffers keep user edits intact.
+  let pendingOnSync: ((text: string) => void) | undefined
+  async function syncExternal(onSync?: (text: string) => void) {
+    const file = target()
+    if (disposed || !file || !connected.value || !source.value || loading.value || saving.value) return
+    if (onSync) pendingOnSync = onSync
+    if (syncing) {
+      syncQueued = true
+      return
+    }
+    syncing = true
+    try {
+      const doc = await api.ReadRemoteText(file.session, file.path, file.name)
+      if (disposed || file !== target() || !connected.value || loading.value || saving.value || !source.value) return
+      if (doc.revision === source.value.revision) {
+        externalChanged.value = false
+        return
+      }
+      if (!dirty.value) {
+        pendingOnSync?.(doc.text)
+        source.value = doc
+        draft.value = doc.text
+        externalChanged.value = false
+        localError.value = ''
+      } else if (doc.text === draft.value) {
+        source.value = doc
+        externalChanged.value = false
+        saveError.value = ''
+      } else {
+        externalChanged.value = true
+      }
+    } catch {
+      // Transient mid-save locks or external deletions settle on the next event.
+    } finally {
+      syncing = false
+      if (syncQueued && !disposed) {
+        syncQueued = false
+        void syncExternal(pendingOnSync)
       }
     }
   }
@@ -100,6 +147,7 @@ export function useRemoteText(
         })
         if (disposed || file !== target() || !connected.value) return
         source.value = { ...doc, text, revision }
+        externalChanged.value = false
         onSaved(file)
       } catch (e) {
         if (!disposed && file === target()) saveError.value = e
@@ -143,6 +191,7 @@ export function useRemoteText(
       )
         return
       clearErrors()
+      externalChanged.value = false
       source.value = undefined
       draft.value = ''
       if (file) void reload()
@@ -165,9 +214,11 @@ export function useRemoteText(
     loading,
     saving,
     dirty,
+    externalChanged,
     connected,
     canSave,
     reload,
+    syncExternal,
     save,
     prepareSave,
   }

@@ -6,14 +6,14 @@ export type FileOpenMode = 'window' | 'tab'
 const storageKey = 'fileOpenMode'
 
 export function parseFileOpenMode(raw: string | null | undefined): FileOpenMode {
-  return raw === 'tab' ? 'tab' : 'window'
+  return raw === 'window' ? 'window' : 'tab'
 }
 
 function readFileOpenMode(): FileOpenMode {
   try {
-    return typeof localStorage === 'undefined' ? 'window' : parseFileOpenMode(localStorage.getItem(storageKey))
+    return typeof localStorage === 'undefined' ? 'tab' : parseFileOpenMode(localStorage.getItem(storageKey))
   } catch {
-    return 'window'
+    return 'tab'
   }
 }
 
@@ -21,15 +21,15 @@ export const fileOpenMode = shallowRef<FileOpenMode>(readFileOpenMode())
 
 export const fileOpenModeOptions = [
   {
-    value: 'window' as const,
-    get label() {
-      return t('新窗口')
-    },
-  },
-  {
     value: 'tab' as const,
     get label() {
       return t('新标签页')
+    },
+  },
+  {
+    value: 'window' as const,
+    get label() {
+      return t('新窗口')
     },
   },
 ]

@@ -8,6 +8,7 @@ import {
   findLineHighlights,
   highlightColors,
   highlightPalette,
+  isUnsafeHighlightRegex,
   parseHighlights,
   validHighlightRule,
 } from '../src/terminal/highlights.ts'
@@ -92,4 +93,22 @@ test('line matching resolves overlapping rules by priority, guards empty regexes
     getCell: (col) => ({ getChars: () => cells[col].chars, getWidth: () => cells[col].width }),
   }
   assert.deepEqual(cellSpanForRange(bufferLine, 3, 8), { x: 5, width: 5 })
+})
+
+test('highlight regex guard rejects catastrophic backtracking while allowing bounded patterns and surrogate pairs', () => {
+  for (const unsafe of ['(a+)+', '(a*)*', '([a-z]+)+', '(a{1,3})+', '(a|aa)+', '(\\w+)\\1+']) {
+    assert.equal(isUnsafeHighlightRegex(unsafe), true, unsafe)
+    assert.equal(validHighlightRule({ id: 'u', pattern: unsafe, color: 'red', regex: true, enabled: true }), false)
+  }
+  for (const safe of ['\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b', '\\b(?:ERROR|WARN)\\b', '(?:foo|bar)+']) {
+    assert.equal(isUnsafeHighlightRegex(safe), false, safe)
+    assert.equal(validHighlightRule({ id: 's', pattern: safe, color: 'cyan', regex: true, enabled: true }), true)
+  }
+
+  const compiled = compileActiveRules([
+    { id: 'z', pattern: '(?=.)', color: 'green', regex: true, enabled: true },
+    { id: 'e', pattern: 'ERROR', color: 'red', enabled: true },
+  ])
+  const matches = findLineHighlights('🚀ERROR', compiled)
+  assert.deepEqual(matches, [{ start: 2, end: 7, color: 'red' }])
 })

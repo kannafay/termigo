@@ -14,7 +14,7 @@ import {
   type ProxyUpdate,
   type SystemProxyInfo,
 } from './desktop'
-import { message } from './errors'
+import { rawMessage } from './errors'
 import {
   defaultGlobalProxy,
   filterProxyNodes,
@@ -177,7 +177,7 @@ export async function testGlobalProxy(update: ProxyUpdate): Promise<number> {
   } catch (e) {
     if (update.type === 'node' && update.nodeId) {
       mergeTestResults([
-        { id: update.nodeId, latencyMs: -1, error: message(e), testedAt: new Date().toISOString() },
+        { id: update.nodeId, latencyMs: -1, error: rawMessage(e), testedAt: new Date().toISOString() },
       ])
     }
     throw e

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   commandPreview,
   filterSnippets,
+  hasForbiddenControl,
   maxSnippetLength,
   normalizeCommand,
   prepareSnippetInput,
@@ -28,6 +29,9 @@ test('snippets allow single-line and multi-line scripts while blocking control c
   for (const text of [null, 0, '', '  ', 'x\x03', 'a\u2028b', 'a\x1b[A', 'a\x00b']) {
     assert.equal(validCommand(text), false)
   }
+  assert.equal(hasForbiddenControl('   \t\r\n  '), false)
+  assert.equal(hasForbiddenControl('echo ok\x03'), true)
+  assert.equal(hasForbiddenControl('echo \x1b[31m'), true)
 })
 
 test('groups, multi-term filtering and multiline previews work together', () => {

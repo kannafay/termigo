@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, watchEffect } from 'vue'
+import { computed, shallowRef, useTemplateRef, watchEffect } from 'vue'
 import { TooltipContent, TooltipPortal, TooltipRoot, TooltipTrigger } from 'reka-ui'
 import { useCoveredByDialog, useOverlayZIndex } from './dialogLayer'
 
@@ -9,12 +9,34 @@ const props = defineProps<{
   sideOffset?: number
   disabled?: boolean
   topmost?: boolean
+  whenTruncated?: boolean
 }>()
 const open = shallowRef(false)
+const triggerRef = useTemplateRef<{ $el?: unknown }>('triggerRef')
 const covered = useCoveredByDialog()
 const overlayZ = useOverlayZIndex(6)
 const suppressed = computed(() => props.disabled || (!props.topmost && covered.value))
 const zIndex = computed(() => (props.topmost ? 210 : overlayZ.value))
+
+function isTruncated() {
+  const el = triggerRef.value?.$el
+  if (!(el instanceof HTMLElement)) return true
+  const targets = el.matches('.truncate')
+    ? [el]
+    : Array.from(el.querySelectorAll<HTMLElement>('.truncate'))
+  const candidates = targets.length ? targets : [el]
+  return candidates.some(
+    (node) => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1,
+  )
+}
+
+function onOpenChange(next: boolean) {
+  if (next && props.whenTruncated && !isTruncated()) {
+    open.value = false
+    return
+  }
+  open.value = next
+}
 
 // A WebView hidden in the tray may never receive pointerleave.
 watchEffect((onCleanup) => {
@@ -29,8 +51,8 @@ watchEffect((onCleanup) => {
 </script>
 
 <template>
-  <TooltipRoot v-model:open="open" :disabled="suppressed">
-    <TooltipTrigger as-child>
+  <TooltipRoot :open="open" :disabled="suppressed" @update:open="onOpenChange">
+    <TooltipTrigger ref="triggerRef" as-child>
       <slot />
     </TooltipTrigger>
     <TooltipPortal>

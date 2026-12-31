@@ -17,6 +17,8 @@ import { useLocalList } from '../composables/useLocalList'
 import {
   commandPreview,
   filterSnippets,
+  hasForbiddenControl,
+  maxSnippetLength,
   normalizeCommand,
   prepareSnippetInput,
   snippetGroups,
@@ -112,9 +114,19 @@ function reject(field: 'name' | 'group' | 'command', text: string) {
 
 function checkPaste(event: ClipboardEvent) {
   const text = event.clipboardData?.getData('text/plain')
-  if (text && !validCommand(text)) {
+  if (!text) return
+  if (hasForbiddenControl(text)) {
     event.preventDefault()
     reject('command', t('命令中包含不支持的控制字符'))
+    return
+  }
+  const el = commandField.value
+  const normalized = normalizeCommand(text)
+  const current = normalizeCommand(command.value)
+  const selected = el ? el.selectionEnd - el.selectionStart : 0
+  if (current.length - selected + normalized.length > maxSnippetLength) {
+    event.preventDefault()
+    reject('command', t('命令长度不能超过 {0} 个字符', maxSnippetLength))
   }
 }
 
@@ -136,6 +148,8 @@ function submit() {
     return reject('name', t('片段名称已存在'))
   if (!validGroup(trimmedGroup))
     return reject('group', t('分组名称不能超过 40 个字符且不能包含控制字符'))
+  if (normalized.length > maxSnippetLength)
+    return reject('command', t('命令长度不能超过 {0} 个字符', maxSnippetLength))
   if (!validCommand(normalized)) return reject('command', t('请输入命令或脚本，且不要包含控制字符'))
   const item: Snippet = {
     name: trimmedName,
@@ -261,108 +275,118 @@ function onSearchKeydown(event: KeyboardEvent) {
       </div>
     </form>
     <div v-else-if="entries.length" class="palette">
-      <div class="search-field input-group">
-        <label>
-          <Search :size="15" />
-          <input
-            ref="searchField"
-            v-model="query"
-            data-autofocus
-            :placeholder="t('搜索片段名称、分组或命令')"
-            :aria-label="t('搜索片段名称、分组或命令')"
-            autocomplete="off"
-            spellcheck="false"
-            @keydown="onSearchKeydown"
-          />
-        </label>
-        <button
-          v-if="query"
-          type="button"
-          class="icon-btn"
-          :aria-label="t('清除搜索')"
-          @click="(query = ''), searchField?.focus()"
-        >
-          <X :size="14" />
-        </button>
-      </div>
-      <div v-if="groups.length" class="group-bar" role="tablist" :aria-label="t('分组')">
-        <button
-          type="button"
-          role="tab"
-          class="group-pill"
-          :aria-selected="activeGroup === ''"
-          @click="activeGroup = ''"
-        >
-          {{ t('全部') }}
-        </button>
-        <button
-          v-for="name in groups"
-          :key="name"
-          type="button"
-          role="tab"
-          class="group-pill"
-          :aria-selected="activeGroup === name"
-          @click="activeGroup = name"
-        >
-          {{ name }}
-        </button>
-        <button
-          v-if="hasUngrouped"
-          type="button"
-          role="tab"
-          class="group-pill"
-          :aria-selected="activeGroup === ungroupedFilter"
-          @click="activeGroup = ungroupedFilter"
-        >
-          {{ t('未分组') }}
-        </button>
-      </div>
-      <ScrollArea v-if="previews.length" class="snippet-scroll" fade padding="2px">
-        <div ref="listEl" class="snippet-list">
-          <div
-            v-for="({ item, preview }, index) in previews"
-            :key="item.name"
-            class="snippet"
-            :class="{ active: index === activeIndex }"
-            @pointerenter="activeIndex = index"
-          >
-            <AppTooltip :text="item.command" side="right">
-              <button
-                type="button"
-                class="insert"
-                :aria-label="item.autoRun ? t('执行 {0}', item.name) : t('插入 {0}', item.name)"
-                @click="apply(item)"
-              >
-                <span class="snippet-head">
-                  <span class="snippet-name truncate">{{ item.name }}</span>
-                  <span v-if="item.group" class="tag truncate">{{ item.group }}</span>
-                  <span v-if="preview.extraLines" class="tag">{{ t('+{0} 行', preview.extraLines) }}</span>
-                  <CornerDownLeft v-if="item.autoRun" class="autorun-icon" :size="13" aria-hidden="true" />
-                </span>
-                <code class="snippet-code truncate">{{ preview.firstLine }}</code>
-              </button>
-            </AppTooltip>
-            <AppTooltip :text="item.autoRun ? t('仅填入，不执行') : t('立即执行')">
-              <button
-                type="button"
-                class="icon-btn"
-                :aria-label="item.autoRun ? t('插入 {0}', item.name) : t('执行 {0}', item.name)"
-                @click="apply(item, !item.autoRun)"
-              >
-                <TextCursorInput v-if="item.autoRun" :size="15" />
-                <Play v-else :size="14" />
-              </button>
-            </AppTooltip>
-            <button type="button" class="icon-btn" :aria-label="t('编辑 {0}', item.name)" @click="edit(item)">
-              <Pencil />
+      <div class="palette-card">
+        <div class="palette-head">
+          <div class="search-box">
+            <Search :size="14" class="search-icon" aria-hidden="true" />
+            <input
+              ref="searchField"
+              v-model="query"
+              type="text"
+              class="search-input"
+              data-autofocus
+              :placeholder="t('搜索片段名称、分组或命令')"
+              :aria-label="t('搜索片段名称、分组或命令')"
+              autocomplete="off"
+              spellcheck="false"
+              @keydown="onSearchKeydown"
+            />
+            <button
+              v-if="query"
+              type="button"
+              class="search-clear"
+              :aria-label="t('清除搜索')"
+              @click="(query = ''), searchField?.focus()"
+            >
+              <X :size="13" aria-hidden="true" />
             </button>
-            <button type="button" class="icon-btn remove" :aria-label="t('删除 {0}', item.name)" @click="confirm(item)">
-              <Trash2 />
+          </div>
+          <div v-if="groups.length" class="group-bar" role="tablist" :aria-label="t('分组')">
+            <button
+              type="button"
+              role="tab"
+              class="group-pill"
+              :aria-selected="activeGroup === ''"
+              @click="activeGroup = ''"
+            >
+              {{ t('全部') }}
+            </button>
+            <button
+              v-for="name in groups"
+              :key="name"
+              type="button"
+              role="tab"
+              class="group-pill"
+              :aria-selected="activeGroup === name"
+              @click="activeGroup = name"
+            >
+              {{ name }}
+            </button>
+            <button
+              v-if="hasUngrouped"
+              type="button"
+              role="tab"
+              class="group-pill"
+              :aria-selected="activeGroup === ungroupedFilter"
+              @click="activeGroup = ungroupedFilter"
+            >
+              {{ t('未分组') }}
             </button>
           </div>
         </div>
-      </ScrollArea>
-      <p v-else class="empty" role="status">{{ t('未找到匹配的命令片段') }}</p>
+        <ScrollArea v-if="previews.length" class="snippet-scroll" fade padding="0">
+          <div ref="listEl" class="snippet-list">
+            <div
+              v-for="({ item, preview }, index) in previews"
+              :key="item.name"
+              class="snippet"
+              :class="{ active: index === activeIndex }"
+              @pointerenter="activeIndex = index"
+            >
+              <AppTooltip :text="item.command" side="top" :when-truncated="!preview.extraLines">
+                <button
+                  type="button"
+                  class="insert"
+                  :aria-label="item.autoRun ? t('执行 {0}', item.name) : t('插入 {0}', item.name)"
+                  @click="apply(item)"
+                >
+                  <span class="snippet-head">
+                    <span class="snippet-name truncate">{{ item.name }}</span>
+                    <span v-if="item.group" class="tag truncate">{{ item.group }}</span>
+                    <span v-if="preview.extraLines" class="tag">{{ t('+{0} 行', preview.extraLines) }}</span>
+                    <CornerDownLeft v-if="item.autoRun" class="autorun-icon" :size="13" aria-hidden="true" />
+                  </span>
+                  <code class="snippet-code truncate">{{ preview.firstLine }}</code>
+                </button>
+              </AppTooltip>
+              <div class="snippet-actions">
+                <AppTooltip :text="item.autoRun ? t('仅填入，不执行') : t('立即执行')">
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    :aria-label="item.autoRun ? t('插入 {0}', item.name) : t('执行 {0}', item.name)"
+                    @click="apply(item, !item.autoRun)"
+                  >
+                    <TextCursorInput v-if="item.autoRun" :size="15" />
+                    <Play v-else :size="14" />
+                  </button>
+                </AppTooltip>
+                <AppTooltip :text="t('编辑')">
+                  <button type="button" class="icon-btn" :aria-label="t('编辑 {0}', item.name)" @click="edit(item)">
+                    <Pencil :size="14" />
+                  </button>
+                </AppTooltip>
+                <AppTooltip :text="t('删除')">
+                  <button type="button" class="icon-btn remove" :aria-label="t('删除 {0}', item.name)" @click="confirm(item)">
+                    <Trash2 :size="14" />
+                  </button>
+                </AppTooltip>
+              </div>
+            </div>
+          </div>
+        </ScrollArea>
+        <p v-else class="empty" role="status">{{ t('未找到匹配的命令片段') }}</p>
+      </div>
       <div class="actions palette-actions">
         <small class="palette-hint">{{ t('Enter 触发，Shift+Enter 切换是否自动执行') }}</small>
         <button type="button" class="button primary" @click="edit(null)"><Plus />{{ t('新建片段') }}</button>
@@ -384,26 +408,63 @@ function onSearchKeydown(event: KeyboardEvent) {
 <style scoped>
 .palette {
   display: grid;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
-.search-field {
+.palette-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  background: var(--group-surface);
+  overflow: hidden;
+}
+.palette-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--group-divider);
+}
+.search-box {
+  position: relative;
   display: flex;
   align-items: center;
-  height: var(--control-height);
-  padding: 0 4px 0 11px;
-  gap: 8px;
-  background: var(--field-surface);
-  border: 1px solid var(--input-border);
-  border-radius: var(--control-radius);
-  color: var(--muted);
 }
-.search-field:focus-within {
+.search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.search-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 28px 0 30px;
+  border: 1px solid var(--input-border);
+  border-radius: 7px;
+  background: var(--field-surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+.search-input:focus-visible {
+  outline: none;
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
 }
-.search-field input {
+.search-clear {
+  position: absolute;
+  right: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.search-clear:hover {
+  background: var(--hover);
   color: var(--ink);
-  font-size: 13px;
 }
 .group-bar {
   display: flex;
@@ -411,13 +472,12 @@ function onSearchKeydown(event: KeyboardEvent) {
   gap: 6px;
 }
 .group-pill {
-  height: 26px;
-  padding: 0 10px;
+  height: 24px;
+  padding: 0 9px;
   border-radius: 6px;
   font-size: 12px;
   color: var(--muted);
-  background: var(--field-surface);
-  border: 1px solid var(--separator);
+  background: var(--hover);
   max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -425,31 +485,36 @@ function onSearchKeydown(event: KeyboardEvent) {
 }
 .group-pill:hover {
   color: var(--ink);
-  border-color: var(--input-border);
 }
 .group-pill[aria-selected='true'] {
   color: var(--accent);
   background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .snippet-scroll {
-  max-height: min(320px, 46vh);
-  border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  max-height: min(440px, 56vh);
 }
 .snippet-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  padding: 4px;
-  gap: 2px;
 }
 .snippet {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
-  border-radius: 7px;
-  padding-right: 6px;
+  gap: 6px;
+  min-width: 0;
+  padding-inline-end: 10px;
+}
+.snippet + .snippet::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 0;
+  border-top: 1px solid var(--group-divider);
+  pointer-events: none;
 }
 .snippet:hover,
 .snippet.active {
@@ -458,13 +523,19 @@ function onSearchKeydown(event: KeyboardEvent) {
 .snippet.active {
   box-shadow: inset 2px 0 var(--accent);
 }
+.snippet-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
 .insert {
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: 3px;
-  padding: 8px 10px;
-  border-radius: inherit;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 9px 6px 9px 14px;
   text-align: left;
 }
 .snippet-head {
@@ -474,20 +545,20 @@ function onSearchKeydown(event: KeyboardEvent) {
   min-width: 0;
 }
 .snippet-name {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   color: var(--ink);
 }
 .tag {
   flex: none;
   max-width: 110px;
-  padding: 0 6px;
-  border-radius: 5px;
-  font-size: 11px;
-  line-height: 18px;
-  color: var(--muted);
-  background: var(--key-surface);
-  border: 1px solid var(--separator);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--label);
+  background: var(--hover);
 }
 .autorun-icon {
   flex: none;
@@ -496,8 +567,8 @@ function onSearchKeydown(event: KeyboardEvent) {
 .command-area {
   width: 100%;
   min-width: 0;
-  min-height: 92px;
-  max-height: 220px;
+  min-height: 96px;
+  max-height: 60vh;
   resize: vertical;
   padding: 9px 12px;
   border: 1px solid var(--input-border);

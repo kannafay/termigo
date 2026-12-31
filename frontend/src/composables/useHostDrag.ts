@@ -1,4 +1,4 @@
-import { onBeforeUnmount, readonly, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, readonly, shallowRef } from 'vue'
 import type { Host } from '../desktop'
 import {
   computeGroupReorder,
@@ -11,10 +11,11 @@ export type DragGhost =
   | { kind: 'group'; group: string; count: number; x: number; y: number; width: number }
   | { kind: 'host'; host: Host; x: number; y: number; width: number }
 
-export interface DropLine {
-  top: number
-  left: number
-  width: number
+export interface ExternalHostDrag {
+  canDrop: () => boolean
+  move: (host: Host, point: { x: number; y: number }) => boolean
+  drop: (host: Host, point: { x: number; y: number }) => boolean
+  end: () => void
 }
 
 interface HostDragOptions {
@@ -26,6 +27,7 @@ interface HostDragOptions {
   expandGroup: (group: string) => void
   onReorderGroups: (groups: string[]) => void
   onReorderHosts: (order: HostOrderEntry[]) => void
+  externalDrag?: () => ExternalHostDrag | undefined
 }
 
 type PendingDrag =
@@ -48,6 +50,7 @@ type PendingDrag =
       kind: 'host'
       pointerId: number
       host: Host
+      allowReorder: boolean
       startX: number
       startY: number
       x: number
@@ -61,7 +64,7 @@ type PendingDrag =
 
 const dragThreshold = 5
 const scrollEdge = 36
-const hoverExpandDelay = 450
+const hoverExpandDelay = 380
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value))
@@ -71,17 +74,66 @@ function findViewport(library: HTMLElement): HTMLElement | null {
   return library.closest<HTMLElement>('[data-overlayscrollbars-viewport]') ?? library.parentElement
 }
 
+function transformOffset(el: HTMLElement) {
+  const transform = getComputedStyle(el).transform
+  if (!transform || transform === 'none') return { x: 0, y: 0 }
+  const m = new DOMMatrixReadOnly(transform)
+  return { x: m.m41, y: m.m42 }
+}
+
+function layoutRect(el: HTMLElement) {
+  const rect = el.getBoundingClientRect()
+  const self = transformOffset(el)
+  const parentSection = el.matches('section[data-group-section]')
+    ? null
+    : el.closest<HTMLElement>('section[data-group-section]')
+  const parent = parentSection ? transformOffset(parentSection) : { x: 0, y: 0 }
+  const ox = self.x + parent.x
+  const oy = self.y + parent.y
+  return {
+    top: rect.top - oy,
+    bottom: rect.bottom - oy,
+    height: rect.height,
+    left: rect.left - ox,
+    width: rect.width,
+  }
+}
+
+function applyHostOrder(source: readonly Host[], order: HostOrderEntry[]): Host[] {
+  const byId = new Map(source.map((item) => [item.id, item]))
+  const next: Host[] = []
+  const seen = new Set<string>()
+  for (const entry of order) {
+    const existing = byId.get(entry.id)
+    if (!existing || seen.has(entry.id)) continue
+    seen.add(entry.id)
+    next.push(existing.group === entry.group ? existing : { ...existing, group: entry.group })
+  }
+  for (const existing of source) {
+    if (!seen.has(existing.id)) next.push(existing)
+  }
+  return next
+}
+
+function sameStringList(a: readonly string[], b: readonly string[]) {
+  return a.length === b.length && a.every((v, i) => v === b[i])
+}
+
+function sameHostOrder(a: readonly Host[], b: readonly Host[]) {
+  return a.length === b.length && a.every((h, i) => h.id === b[i]!.id && h.group === b[i]!.group)
+}
+
 export function useHostDrag(options: HostDragOptions) {
   const dragging = shallowRef(false)
   const draggedGroup = shallowRef<string | null>(null)
   const draggedHostId = shallowRef<string | null>(null)
   const dropIntoGroup = shallowRef<string | null>(null)
-  const dropLine = shallowRef<DropLine | null>(null)
+  const liveGroups = shallowRef<string[] | null>(null)
+  const liveHosts = shallowRef<Host[] | null>(null)
   const ghost = shallowRef<DragGhost | null>(null)
 
+  const flipAnimations = new WeakMap<HTMLElement, Animation>()
   let pending: PendingDrag | undefined
-  let nextGroups: string[] | null = null
-  let nextHosts: HostOrderEntry[] | null = null
   let frame = 0
   let suppressClick = false
   let expandTimer: number | undefined
@@ -107,205 +159,364 @@ export function useHostDrag(options: HostDragOptions) {
     }, hoverExpandDelay)
   }
 
-  function updateGroupTarget(state: Extract<PendingDrag, { kind: 'group' }>) {
-    nextHosts = null
-    dropIntoGroup.value = null
-    const libRect = state.library.getBoundingClientRect()
-    const sections = Array.from(state.library.querySelectorAll<HTMLElement>('section[data-group-section]')).filter(
-      (section) => !!section.dataset.groupSection,
-    )
-    if (sections.length < 2) {
-      nextGroups = null
-      dropLine.value = null
+  function runFlip(
+    library: HTMLElement,
+    targets: { selector: string; attr: 'groupSection' | 'hostId' }[],
+    mutate: () => void,
+  ) {
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduced) {
+      mutate()
       return
     }
-    let targetIndex = sections.length
-    for (let i = 0; i < sections.length; i++) {
-      const rect = sections[i]!.getBoundingClientRect()
+    // Always measure sections before nested host items so parent transforms are accounted for once.
+    const orderedTargets = [...targets].sort((a, b) =>
+      a.attr === b.attr ? 0 : a.attr === 'groupSection' ? -1 : 1,
+    )
+    const snapshots = orderedTargets.map(({ selector, attr }) => {
+      const before = new Map<string, { top: number; left: number }>()
+      for (const el of library.querySelectorAll<HTMLElement>(selector)) {
+        const key = el.dataset[attr]
+        if (key === undefined) continue
+        const rect = el.getBoundingClientRect()
+        before.set(key, { top: rect.top, left: rect.left })
+      }
+      return { selector, attr, before }
+    })
+    mutate()
+    void nextTick(() => {
+      const matched = snapshots.map((snap) => ({
+        ...snap,
+        elements: Array.from(library.querySelectorAll<HTMLElement>(snap.selector)),
+      }))
+      // Cancel existing FLIP transforms before measuring so after-rects reflect pure target layout.
+      for (const { elements } of matched) {
+        for (const el of elements) {
+          const running = flipAnimations.get(el)
+          if (running) {
+            running.cancel()
+            flipAnimations.delete(el)
+          }
+        }
+      }
+      const sectionDeltas = new Map<HTMLElement, { dx: number; dy: number }>()
+      const pendingAnims: { el: HTMLElement; dx: number; dy: number }[] = []
+      for (const { attr, before, elements } of matched) {
+        for (const el of elements) {
+          const key = el.dataset[attr]
+          if (key === undefined) continue
+          const prev = before.get(key)
+          if (!prev) continue
+          const after = el.getBoundingClientRect()
+          let dx = prev.left - after.left
+          let dy = prev.top - after.top
+          if (attr === 'hostId') {
+            const parent = el.closest<HTMLElement>('section[data-group-section]')
+            const parentDelta = parent ? sectionDeltas.get(parent) : undefined
+            if (parentDelta) {
+              dx -= parentDelta.dx
+              dy -= parentDelta.dy
+            }
+          }
+          if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue
+          if (attr === 'groupSection') sectionDeltas.set(el, { dx, dy })
+          pendingAnims.push({ el, dx, dy })
+        }
+      }
+      for (const { el, dx, dy } of pendingAnims) {
+        const anim = el.animate(
+          [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
+          { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        )
+        flipAnimations.set(el, anim)
+        const cleanup = () => {
+          if (flipAnimations.get(el) === anim) flipAnimations.delete(el)
+        }
+        anim.addEventListener('finish', cleanup, { once: true })
+        anim.addEventListener('cancel', cleanup, { once: true })
+      }
+    })
+  }
+
+  function insideLibraryX(library: HTMLElement, x: number) {
+    const rect = library.getBoundingClientRect()
+    return x >= rect.left - 24 && x <= rect.right + 24
+  }
+
+  function updateGroupTarget(state: Extract<PendingDrag, { kind: 'group' }>) {
+    dropIntoGroup.value = null
+    if (!insideLibraryX(state.library, state.x)) {
+      if (liveGroups.value) {
+        runFlip(
+          state.library,
+          [{ selector: 'section[data-group-section]', attr: 'groupSection' }],
+          () => {
+            liveGroups.value = null
+          },
+        )
+      }
+      return
+    }
+    const currentGroups = liveGroups.value ?? [...options.groups()]
+    const sections = Array.from(
+      state.library.querySelectorAll<HTMLElement>('section[data-group-section]'),
+    ).filter((section) => !!section.dataset.groupSection)
+    if (sections.length < 2) return
+
+    const from = sections.findIndex((s) => s.dataset.groupSection === state.group)
+    if (from < 0) return
+
+    let targetIndex = -1
+    for (let i = 0; i < from; i++) {
+      const rect = layoutRect(sections[i]!)
       if (state.y < rect.top + rect.height / 2) {
         targetIndex = i
         break
       }
     }
-    const candidate = computeGroupReorder(options.groups(), state.group, targetIndex)
-    nextGroups = candidate
-    if (!candidate) {
-      dropLine.value = null
-      return
+    if (targetIndex < 0) {
+      for (let i = sections.length - 1; i > from; i--) {
+        const rect = layoutRect(sections[i]!)
+        if (state.y > rect.top + rect.height / 2) {
+          targetIndex = i + 1
+          break
+        }
+      }
     }
-    let lineTop: number
-    if (targetIndex === 0) {
-      lineTop = sections[0]!.getBoundingClientRect().top - libRect.top - 1
-    } else if (targetIndex >= sections.length) {
-      lineTop = sections[sections.length - 1]!.getBoundingClientRect().bottom - libRect.top + 1
-    } else {
-      const prev = sections[targetIndex - 1]!.getBoundingClientRect()
-      const curr = sections[targetIndex]!.getBoundingClientRect()
-      lineTop = (prev.bottom + curr.top) / 2 - libRect.top
-    }
-    dropLine.value = { top: lineTop, left: 4, width: Math.max(24, libRect.width - 8) }
+    if (targetIndex < 0) return
+
+    const candidate = computeGroupReorder(currentGroups, state.group, targetIndex)
+    if (!candidate) return
+    runFlip(
+      state.library,
+      [{ selector: 'section[data-group-section]', attr: 'groupSection' }],
+      () => {
+        liveGroups.value = candidate
+      },
+    )
+  }
+
+  function commitLiveHostOrder(
+    library: HTMLElement,
+    currentHosts: readonly Host[],
+    order: HostOrderEntry[],
+  ) {
+    const next = applyHostOrder(currentHosts, order)
+    if (sameHostOrder(currentHosts, next)) return
+    runFlip(
+      library,
+      [
+        { selector: 'section[data-group-section]', attr: 'groupSection' },
+        { selector: '.host-item[data-host-id]', attr: 'hostId' },
+      ],
+      () => {
+        liveHosts.value = next
+      },
+    )
   }
 
   function updateHostTarget(state: Extract<PendingDrag, { kind: 'host' }>) {
-    nextGroups = null
-    const libRect = state.library.getBoundingClientRect()
+    const external = options.externalDrag?.()
+    if (external?.canDrop() && external.move(state.host, { x: state.x, y: state.y })) {
+      clearExpandTimer()
+      dropIntoGroup.value = null
+      if (liveHosts.value) {
+        runFlip(
+          state.library,
+          [
+            { selector: 'section[data-group-section]', attr: 'groupSection' },
+            { selector: '.host-item[data-host-id]', attr: 'hostId' },
+          ],
+          () => {
+            liveHosts.value = null
+          },
+        )
+      }
+      return
+    }
+    if (!state.allowReorder || !insideLibraryX(state.library, state.x)) {
+      clearExpandTimer()
+      dropIntoGroup.value = null
+      if (liveHosts.value) {
+        runFlip(
+          state.library,
+          [
+            { selector: 'section[data-group-section]', attr: 'groupSection' },
+            { selector: '.host-item[data-host-id]', attr: 'hostId' },
+          ],
+          () => {
+            liveHosts.value = null
+          },
+        )
+      }
+      return
+    }
+
+    const currentHosts = liveHosts.value ?? [...options.hosts()]
+    const currentHost = currentHosts.find((h) => h.id === state.host.id) ?? state.host
     const inFavorites = options.view() === 'favorites'
 
     if (inFavorites) {
       clearExpandTimer()
       dropIntoGroup.value = null
       const rows = Array.from(state.library.querySelectorAll<HTMLElement>('.host-item[data-host-id]'))
-      if (rows.length < 2) {
-        nextHosts = null
-        dropLine.value = null
-        return
+      if (rows.length < 2) return
+      const from = rows.findIndex((r) => r.dataset.hostId === state.host.id)
+      if (from < 0) return
+
+      let target: HostDropTarget | undefined
+      for (let i = 0; i < from; i++) {
+        const rect = layoutRect(rows[i]!)
+        if (state.y < rect.top + rect.height / 2) {
+          target = { kind: 'before', hostId: rows[i]!.dataset.hostId!, group: '' }
+          break
+        }
       }
-      const hit = closestRow(rows, state.y)
-      if (!hit) {
-        nextHosts = null
-        dropLine.value = null
-        return
-      }
-      const target: HostDropTarget = {
-        kind: hit.before ? 'before' : 'after',
-        hostId: hit.id,
-        group: '',
-      }
-      const candidate = computeHostReorder(options.hosts(), state.host.id, target, true)
-      nextHosts = candidate
-      dropLine.value = candidate
-        ? {
-            top: (hit.before ? hit.rect.top - 1 : hit.rect.bottom + 1) - libRect.top,
-            left: 6,
-            width: Math.max(24, libRect.width - 12),
+      if (!target) {
+        for (let i = rows.length - 1; i > from; i--) {
+          const rect = layoutRect(rows[i]!)
+          if (state.y > rect.top + rect.height / 2) {
+            target = { kind: 'after', hostId: rows[i]!.dataset.hostId!, group: '' }
+            break
           }
-        : null
+        }
+      }
+      if (!target) return
+      const candidate = computeHostReorder(currentHosts, state.host.id, target, true)
+      if (candidate) commitLiveHostOrder(state.library, currentHosts, candidate)
       return
     }
 
     const sections = Array.from(state.library.querySelectorAll<HTMLElement>('section[data-group-section]'))
     let hoveredSection: HTMLElement | undefined
     for (const section of sections) {
-      const rect = section.getBoundingClientRect()
+      const rect = layoutRect(section)
       if (state.y >= rect.top - 2 && state.y <= rect.bottom + 2) {
         hoveredSection = section
         break
       }
     }
 
-    // Dragging a grouped host into the open space below all folders moves it out to root (ungrouped).
+    // Dragging a grouped host into the open space below all folders moves it live to root (ungrouped).
     const hasUngrouped = sections.some((section) => section.dataset.groupSection === '')
     if (!hoveredSection && sections.length) {
-      const lastRect = sections[sections.length - 1]!.getBoundingClientRect()
-      if (!hasUngrouped && state.host.group !== '' && state.y > lastRect.bottom + 6) {
+      const lastRect = layoutRect(sections[sections.length - 1]!)
+      if (!hasUngrouped && currentHost.group !== '' && state.y > lastRect.bottom + 6) {
         clearExpandTimer()
-        const target: HostDropTarget = { kind: 'into-group', group: '', position: 'end' }
-        const candidate = computeHostReorder(options.hosts(), state.host.id, target, false)
-        nextHosts = candidate
         dropIntoGroup.value = null
-        dropLine.value = candidate
-          ? {
-              top: lastRect.bottom - libRect.top + 4,
-              left: 6,
-              width: Math.max(24, libRect.width - 12),
-            }
-          : null
+        const candidate = computeHostReorder(
+          currentHosts,
+          state.host.id,
+          { kind: 'into-group', group: '', position: 'end' },
+          false,
+        )
+        if (candidate) commitLiveHostOrder(state.library, currentHosts, candidate)
         return
       }
       hoveredSection =
-        state.y < sections[0]!.getBoundingClientRect().top ? sections[0] : sections[sections.length - 1]
+        state.y < layoutRect(sections[0]!).top ? sections[0] : sections[sections.length - 1]
     }
 
-    if (hoveredSection) {
-      const group = hoveredSection.dataset.groupSection ?? ''
-      const header = hoveredSection.querySelector<HTMLElement>('.group-header')
-      const headerRect = header?.getBoundingClientRect()
-      const folded = !!group && options.isGroupFolded(group)
-      const visibleRows = folded
-        ? []
-        : Array.from(hoveredSection.querySelectorAll<HTMLElement>('.host-item[data-host-id]'))
-
-      if (folded && headerRect && state.y >= headerRect.top - 2 && state.y <= headerRect.bottom + 4) {
-        const target: HostDropTarget = { kind: 'into-group', group, position: 'end' }
-        const candidate = computeHostReorder(options.hosts(), state.host.id, target, false)
-        nextHosts = candidate
-        dropLine.value = null
-        dropIntoGroup.value = candidate ? group : null
-        scheduleExpand(group)
-        return
-      }
-
+    if (!hoveredSection) {
       clearExpandTimer()
+      dropIntoGroup.value = null
+      return
+    }
 
-      if (!visibleRows.length) {
-        const target: HostDropTarget = { kind: 'into-group', group, position: 'end' }
-        const candidate = computeHostReorder(options.hosts(), state.host.id, target, false)
-        nextHosts = candidate
-        dropLine.value = null
-        dropIntoGroup.value = candidate ? group : null
-        return
-      }
+    const group = hoveredSection.dataset.groupSection ?? ''
+    const header = hoveredSection.querySelector<HTMLElement>('.group-header')
+    const headerRect = header ? layoutRect(header) : undefined
+    const folded = !!group && options.isGroupFolded(group)
+    const visibleRows = folded
+      ? []
+      : Array.from(hoveredSection.querySelectorAll<HTMLElement>('.host-item[data-host-id]'))
 
-      if (headerRect && state.y >= headerRect.top && state.y <= headerRect.bottom) {
-        const target: HostDropTarget = { kind: 'into-group', group, position: 'start' }
-        const candidate = computeHostReorder(options.hosts(), state.host.id, target, false)
-        nextHosts = candidate
-        dropIntoGroup.value = null
-        dropLine.value = candidate
-          ? {
-              top: headerRect.bottom - libRect.top,
-              left: 16,
-              width: Math.max(24, libRect.width - 22),
-            }
-          : null
-        return
-      }
-
-      const hit = closestRow(visibleRows, state.y)
-      if (hit) {
-        const target: HostDropTarget = {
-          kind: hit.before ? 'before' : 'after',
-          hostId: hit.id,
-          group,
-        }
-        const candidate = computeHostReorder(options.hosts(), state.host.id, target, false)
-        nextHosts = candidate
-        dropIntoGroup.value = null
-        dropLine.value = candidate
-          ? {
-              top: (hit.before ? hit.rect.top - 1 : hit.rect.bottom + 1) - libRect.top,
-              left: Math.max(6, hit.rect.left - libRect.left + 4),
-              width: Math.max(24, hit.rect.width - 8),
-            }
-          : null
-        return
-      }
+    // Passing over a folded group highlights it and auto-expands on pause;
+    // releasing directly on it drops the host inside.
+    if (folded && headerRect && state.y >= headerRect.top - 2 && state.y <= headerRect.bottom + 4) {
+      dropIntoGroup.value = currentHost.group !== group ? group : null
+      scheduleExpand(group)
+      return
     }
 
     clearExpandTimer()
-    nextHosts = null
     dropIntoGroup.value = null
-    dropLine.value = null
-  }
 
-  function closestRow(rows: HTMLElement[], clientY: number) {
-    let best: { id: string; rect: DOMRect; distance: number; before: boolean } | undefined
-    for (const row of rows) {
-      const id = row.dataset.hostId
-      if (!id) continue
-      const rect = row.getBoundingClientRect()
-      const mid = rect.top + rect.height / 2
-      const distance = clientY >= rect.top && clientY <= rect.bottom ? 0 : Math.abs(clientY - mid)
-      if (!best || distance < best.distance) {
-        best = { id, rect, distance, before: clientY < mid }
+    // Expanded empty group: move host live right into it.
+    if (!visibleRows.length) {
+      if (currentHost.group !== group) {
+        const candidate = computeHostReorder(
+          currentHosts,
+          state.host.id,
+          { kind: 'into-group', group, position: 'end' },
+          false,
+        )
+        if (candidate) commitLiveHostOrder(state.library, currentHosts, candidate)
+      }
+      return
+    }
+
+    // Hovering an expanded group header: move host live to top of that group.
+    if (headerRect && state.y >= headerRect.top && state.y <= headerRect.bottom) {
+      const candidate = computeHostReorder(
+        currentHosts,
+        state.host.id,
+        { kind: 'into-group', group, position: 'start' },
+        false,
+      )
+      if (candidate) commitLiveHostOrder(state.library, currentHosts, candidate)
+      return
+    }
+
+    const from = visibleRows.findIndex((r) => r.dataset.hostId === state.host.id)
+    let target: HostDropTarget | undefined
+    if (from >= 0) {
+      for (let i = 0; i < from; i++) {
+        const rect = layoutRect(visibleRows[i]!)
+        if (state.y < rect.top + rect.height / 2) {
+          target = { kind: 'before', hostId: visibleRows[i]!.dataset.hostId!, group }
+          break
+        }
+      }
+      if (!target) {
+        for (let i = visibleRows.length - 1; i > from; i--) {
+          const rect = layoutRect(visibleRows[i]!)
+          if (state.y > rect.top + rect.height / 2) {
+            target = { kind: 'after', hostId: visibleRows[i]!.dataset.hostId!, group }
+            break
+          }
+        }
+      }
+    } else {
+      let best: { id: string; rect: ReturnType<typeof layoutRect>; distance: number } | undefined
+      for (const row of visibleRows) {
+        const id = row.dataset.hostId
+        if (!id) continue
+        const rect = layoutRect(row)
+        const mid = rect.top + rect.height / 2
+        const distance = state.y >= rect.top && state.y <= rect.bottom ? 0 : Math.abs(state.y - mid)
+        if (!best || distance < best.distance) best = { id, rect, distance }
+      }
+      if (best) {
+        target = {
+          kind: state.y < best.rect.top + best.rect.height / 2 ? 'before' : 'after',
+          hostId: best.id,
+          group,
+        }
       }
     }
-    return best
+
+    if (!target) return
+    const candidate = computeHostReorder(currentHosts, state.host.id, target, false)
+    if (candidate) commitLiveHostOrder(state.library, currentHosts, candidate)
   }
 
   function updateGhost(state: PendingDrag) {
-    const x = state.x - state.offsetX
-    const y = state.y - state.offsetY
+    const x = clamp(state.x - state.offsetX, 4, Math.max(4, window.innerWidth - state.width - 4))
+    const y = clamp(state.y - state.offsetY, 4, Math.max(4, window.innerHeight - 44))
     if (state.kind === 'group') {
       ghost.value = { kind: 'group', group: state.group, count: state.count, x, y, width: state.width }
     } else {
@@ -361,12 +572,12 @@ export function useHostDrag(options: HostDragOptions) {
 
   function finish(commit: boolean) {
     if (!pending) return
+    const current = pending
     const wasDragging = dragging.value
-    const groupOrder = nextGroups
-    const hostOrder = nextHosts
+    const finalGroups = liveGroups.value
+    const finalHosts = liveHosts.value
+    const foldedDrop = dropIntoGroup.value
     pending = undefined
-    nextGroups = null
-    nextHosts = null
     clearExpandTimer()
     cancelAnimationFrame(frame)
     frame = 0
@@ -379,13 +590,63 @@ export function useHostDrag(options: HostDragOptions) {
     draggedGroup.value = null
     draggedHostId.value = null
     dropIntoGroup.value = null
-    dropLine.value = null
     ghost.value = null
-    if (!wasDragging) return
-    if (commit) {
-      if (groupOrder) options.onReorderGroups(groupOrder)
-      else if (hostOrder) options.onReorderHosts(hostOrder)
+
+    const external = options.externalDrag?.()
+    if (!wasDragging) {
+      liveGroups.value = null
+      liveHosts.value = null
+      external?.end()
+      return
     }
+
+    let handledExternally = false
+    if (commit && current.kind === 'host' && external?.canDrop()) {
+      handledExternally = external.drop(current.host, { x: current.x, y: current.y })
+    }
+    external?.end()
+
+    if (commit && !handledExternally) {
+      if (current.kind === 'group') {
+        if (finalGroups && !sameStringList(finalGroups, options.groups())) {
+          options.onReorderGroups(finalGroups)
+        }
+      } else {
+        let hostOrder: HostOrderEntry[] | null = null
+        if (foldedDrop) {
+          const base = finalHosts ?? options.hosts()
+          hostOrder = computeHostReorder(
+            base,
+            current.host.id,
+            { kind: 'into-group', group: foldedDrop, position: 'end' },
+            false,
+          )
+        } else if (finalHosts && !sameHostOrder(finalHosts, options.hosts())) {
+          hostOrder = finalHosts.map((h) => ({ id: h.id, group: h.group }))
+        }
+        if (hostOrder) options.onReorderHosts(hostOrder)
+      }
+      liveGroups.value = null
+      liveHosts.value = null
+    } else if (finalGroups || finalHosts) {
+      runFlip(
+        current.library,
+        current.kind === 'group'
+          ? [{ selector: 'section[data-group-section]', attr: 'groupSection' }]
+          : [
+              { selector: '.host-item[data-host-id]', attr: 'hostId' },
+              { selector: 'section[data-group-section]', attr: 'groupSection' },
+            ],
+        () => {
+          liveGroups.value = null
+          liveHosts.value = null
+        },
+      )
+    } else {
+      liveGroups.value = null
+      liveHosts.value = null
+    }
+
     // Reset click suppression on next macrotask if the browser did not emit a click.
     window.setTimeout(() => {
       suppressClick = false
@@ -450,20 +711,26 @@ export function useHostDrag(options: HostDragOptions) {
   }
 
   function startHostDrag(event: PointerEvent, host: Host) {
-    if (!event.isPrimary || event.button !== 0 || pending || !options.enabled()) return
+    if (!event.isPrimary || event.button !== 0 || pending) return
+    const canReorder =
+      options.enabled() &&
+      (options.view() === 'favorites'
+        ? options.hosts().filter((h) => h.favorite).length >= 2
+        : options.hosts().length >= 2 || options.groups().length >= 1)
+    const canExternal = !!options.externalDrag?.()?.canDrop()
+    if (!canReorder && !canExternal) return
     const target = event.target as Element | null
     if (!target || target.closest('.icon-btn, .more, [role="menu"]')) return
     const row = event.currentTarget as HTMLElement
     const library = row.closest<HTMLElement>('.library')
     if (!library) return
-    if (options.view() === 'favorites' && options.hosts().filter((h) => h.favorite).length < 2) return
-    if (options.view() === 'hosts' && options.hosts().length < 2 && options.groups().length < 1) return
     suppressClick = false
     const rect = row.getBoundingClientRect()
     pending = {
       kind: 'host',
       pointerId: event.pointerId,
       host,
+      allowReorder: canReorder,
       startX: event.clientX,
       startY: event.clientY,
       x: event.clientX,
@@ -491,8 +758,9 @@ export function useHostDrag(options: HostDragOptions) {
     draggedGroup: readonly(draggedGroup),
     draggedHostId: readonly(draggedHostId),
     dropIntoGroup: readonly(dropIntoGroup),
-    dropLine: readonly(dropLine),
-    ghost: readonly(ghost),
+    liveGroups: computed(() => liveGroups.value),
+    liveHosts: computed(() => liveHosts.value),
+    ghost: computed(() => ghost.value),
     startGroupDrag,
     startHostDrag,
     afterDrag,

@@ -22,6 +22,9 @@ func (h Host) validSecretMetadata() bool {
 	if !h.HasSecret {
 		return h.KeyFingerprint == ""
 	}
+	if h.KeyID != "" {
+		return false
+	}
 	if h.Auth == AuthPassword {
 		return h.KeyFingerprint == "" && h.IdentityFile == ""
 	}
@@ -135,6 +138,22 @@ func (s *Service) updateCredential(old record, h Host, edit CredentialEdit) (rec
 		}
 	default:
 		return record{}, errors.New("无效的凭据操作")
+	}
+	if r.Auth == AuthKey && r.KeyID != "" {
+		ok, err := s.hasSSHKeyLocked(r.KeyID)
+		if err != nil {
+			return record{}, err
+		}
+		if !ok {
+			return record{}, errors.New("所选 SSH 密钥已不存在")
+		}
+		r.HasSecret = false
+		r.KeyFingerprint = ""
+		r.IdentityFile = ""
+		r.Box = nil
+		r.Password = ""
+		r.PrivateKey = ""
+		return r, nil
 	}
 	if r.Auth == AuthKey && !r.HasSecret && r.IdentityFile == "" {
 		return record{}, errors.New("请选择私钥文件")
@@ -283,6 +302,15 @@ func AuthMethods(s *Service, h Host) []ssh.AuthMethod {
 				return []string{pw}, nil
 			}),
 		}
+	}
+	if h.Auth == AuthKey && h.KeyID != "" {
+		return []ssh.AuthMethod{ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+			signer, err := s.sshKeySigner(h.KeyID)
+			if err != nil {
+				return nil, err
+			}
+			return []ssh.Signer{signer}, nil
+		})}
 	}
 	return []ssh.AuthMethod{ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
 		data, err := s.credential(h)

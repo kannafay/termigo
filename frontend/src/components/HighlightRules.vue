@@ -10,6 +10,7 @@ import {
   highlightPalette,
   highlightRules,
   highlightsEnabled,
+  isUnsafeHighlightRegex,
   maxHighlightRules,
   maxPatternLength,
   resetHighlightRules,
@@ -21,6 +22,7 @@ import {
 import AppCheckbox from './ui/AppCheckbox.vue'
 import AppDialog from './ui/AppDialog.vue'
 import AppSwitch from './ui/AppSwitch.vue'
+import AppTooltip from './ui/AppTooltip.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 
@@ -73,6 +75,10 @@ watch(
   },
 )
 
+watch([regex, caseSensitive], () => {
+  issue.value = ''
+})
+
 function openEditor(rule: HighlightRule | null) {
   editing.value = rule
   pattern.value = rule?.pattern ?? ''
@@ -92,6 +98,11 @@ function submit() {
   }
   if (value.length > maxPatternLength) {
     issue.value = t('匹配内容不能超过 {0} 个字符', maxPatternLength)
+    patternField.value?.focus()
+    return
+  }
+  if (regex.value && isUnsafeHighlightRegex(value)) {
+    issue.value = t('正则表达式包含可能导致卡顿的嵌套量词')
     patternField.value?.focus()
     return
   }
@@ -195,41 +206,49 @@ function confirmReset() {
         <span class="master-label">{{ t('启用关键词高亮') }}</span>
         <AppSwitch v-model="enabledModel" :aria-label="t('启用关键词高亮')" />
       </div>
-      <ScrollArea v-if="highlightRules.length" class="rules-scroll" fade padding="2px">
-        <div class="rules-list">
-          <div v-for="rule in highlightRules" :key="rule.id" class="rule-row" :class="{ muted: !rule.enabled }">
-            <span
-              class="sample"
-              :style="highlightPalette(activeTheme, rule.color)"
-            >
-              {{ rule.pattern }}
-            </span>
-            <span v-if="rule.regex" class="badge">{{ t('正则') }}</span>
-            <span v-if="rule.caseSensitive" class="badge">Aa</span>
-            <AppSwitch
-              :model-value="rule.enabled"
-              :aria-label="t('启用规则 {0}', rule.pattern)"
-              @update:model-value="toggleRule(rule.id, $event)"
-            />
-            <button
-              type="button"
-              class="icon-btn"
-              :aria-label="t('编辑 {0}', rule.pattern)"
-              @click="openEditor(rule)"
-            >
-              <Pencil />
-            </button>
-            <button
-              type="button"
-              class="icon-btn remove"
-              :aria-label="t('删除 {0}', rule.pattern)"
-              @click="removeRule(rule.id)"
-            >
-              <Trash2 />
-            </button>
+      <div v-if="highlightRules.length" class="rules-card">
+        <ScrollArea class="rules-scroll" fade padding="0">
+          <div class="rules-list">
+            <div v-for="rule in highlightRules" :key="rule.id" class="rule-row" :class="{ muted: !rule.enabled }">
+              <span
+                class="sample"
+                :style="highlightPalette(activeTheme, rule.color)"
+              >
+                {{ rule.pattern }}
+              </span>
+              <span v-if="rule.regex" class="badge">{{ t('正则') }}</span>
+              <span v-if="rule.caseSensitive" class="badge">Aa</span>
+              <div class="rule-actions">
+                <AppSwitch
+                  :model-value="rule.enabled"
+                  :aria-label="t('启用规则 {0}', rule.pattern)"
+                  @update:model-value="toggleRule(rule.id, $event)"
+                />
+                <AppTooltip :text="t('编辑')">
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    :aria-label="t('编辑 {0}', rule.pattern)"
+                    @click="openEditor(rule)"
+                  >
+                    <Pencil :size="14" />
+                  </button>
+                </AppTooltip>
+                <AppTooltip :text="t('删除')">
+                  <button
+                    type="button"
+                    class="icon-btn remove"
+                    :aria-label="t('删除 {0}', rule.pattern)"
+                    @click="removeRule(rule.id)"
+                  >
+                    <Trash2 :size="14" />
+                  </button>
+                </AppTooltip>
+              </div>
+            </div>
           </div>
-        </div>
-      </ScrollArea>
+        </ScrollArea>
+      </div>
       <p v-else class="empty" role="status">{{ t('暂无高亮规则') }}</p>
       <div class="actions footer-actions">
         <button type="button" class="text-action reset-btn" @click="resetting = true">
@@ -262,6 +281,7 @@ function confirmReset() {
 <style scoped>
 .rules-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 .master-row {
@@ -271,38 +291,55 @@ function confirmReset() {
   min-height: 46px;
   padding: 6px 14px;
   border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  background: var(--group-surface);
 }
 .master-label {
   font-size: 13.5px;
   color: var(--ink);
   font-weight: 500;
 }
-.rules-scroll {
-  max-height: min(300px, 44vh);
+.rules-card {
   border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  background: var(--group-surface);
+  overflow: hidden;
+}
+.rules-scroll {
+  max-height: min(400px, 54vh);
 }
 .rules-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  padding: 4px;
-  gap: 2px;
 }
 .rule-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 6px 6px 8px;
-  border-radius: 7px;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px 8px 14px;
+}
+.rule-row + .rule-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 0;
+  border-top: 1px solid var(--group-divider);
+  pointer-events: none;
 }
 .rule-row:hover {
   background: var(--hover);
 }
 .rule-row.muted .sample {
   opacity: 0.45;
+}
+.rule-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .sample {
   flex: 1;
@@ -316,13 +353,13 @@ function confirmReset() {
 }
 .badge {
   flex: none;
-  padding: 0 5px;
+  padding: 1px 6px;
   border-radius: 4px;
-  font-size: 11px;
-  line-height: 18px;
-  color: var(--muted);
-  background: var(--key-surface);
-  border: 1px solid var(--separator);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--label);
+  background: var(--hover);
 }
 .mono {
   font-family: var(--mono);

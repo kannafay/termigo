@@ -128,12 +128,15 @@ func (m *trayMenu) open() {
 		// The icon can be inside the overflow flyout, far from the taskbar edge.
 		if ok {
 			point := application.Point{X: x, Y: y}
-			screen := m.app.Screen.ScreenNearestPhysicalPoint(point)
-			bounds := trayMenuBounds(point, screen)
-			popup.SetPhysicalBounds(bounds)
-			application.InvokeSync(func() {
-				enabled = m.glass.prepare(uintptr(popup.NativeWindow()), bounds, screen.ScaleFactor)
-			})
+			if screen := m.app.Screen.ScreenNearestPhysicalPoint(point); screen != nil {
+				bounds := trayMenuBounds(point, screen)
+				popup.SetPhysicalBounds(bounds)
+				application.InvokeSync(func() {
+					enabled = m.glass.prepare(uintptr(popup.NativeWindow()), bounds, screen.ScaleFactor)
+				})
+			} else if err := m.tray.PositionWindow(popup, 0); err != nil {
+				popup.Center()
+			}
 		} else if err := m.tray.PositionWindow(popup, 0); err != nil {
 			popup.Center()
 		}

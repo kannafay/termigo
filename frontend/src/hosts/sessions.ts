@@ -5,6 +5,7 @@ export type TabSummaryInput = {
   key: number
   kind: 'terminal' | 'sftp' | 'editor'
   host: Host | null
+  hosts?: readonly Host[]
   title: string
   panes?: number
 }
@@ -17,6 +18,20 @@ export type HostSessionItem = {
   panes: number
 }
 
+function tabHostIds(tab: Pick<TabSummaryInput, 'host' | 'hosts'>): string[] {
+  const ids = new Set<string>()
+  if (tab.hosts !== undefined) {
+    for (const item of tab.hosts) {
+      const id = item.id?.trim()
+      if (id) ids.add(id)
+    }
+    return [...ids]
+  }
+  const primary = tab.host?.id?.trim()
+  if (primary) ids.add(primary)
+  return [...ids]
+}
+
 // Group currently open tabs by saved host ID for sidebar inline session lists.
 export function groupTabsByHost(
   tabs: readonly TabSummaryInput[],
@@ -24,14 +39,14 @@ export function groupTabsByHost(
 ): Record<string, HostSessionItem[]> {
   const byHost = new Map<string, TabSummaryInput[]>()
   for (const tab of tabs) {
-    const id = tab.host?.id?.trim()
-    if (!id) continue
-    let list = byHost.get(id)
-    if (!list) {
-      list = []
-      byHost.set(id, list)
+    for (const id of tabHostIds(tab)) {
+      let list = byHost.get(id)
+      if (!list) {
+        list = []
+        byHost.set(id, list)
+      }
+      list.push(tab)
     }
-    list.push(tab)
   }
 
   const result: Record<string, HostSessionItem[]> = {}
@@ -66,13 +81,13 @@ export function groupTabsByHost(
 // Prefers terminal tabs first; if already focused on one of this host's tabs,
 // cycles to the next open tab for that host.
 export function pickHostTabToActivate(
-  tabs: readonly Pick<TabSummaryInput, 'key' | 'kind' | 'host'>[],
+  tabs: readonly Pick<TabSummaryInput, 'key' | 'kind' | 'host' | 'hosts'>[],
   hostId: string,
   activeKey: number,
 ): number | null {
   const id = hostId.trim()
   if (!id) return null
-  const matches = tabs.filter((tab) => tab.host?.id === id)
+  const matches = tabs.filter((tab) => tabHostIds(tab).includes(id))
   if (!matches.length) return null
   const currentIdx = matches.findIndex((tab) => tab.key === activeKey)
   if (currentIdx >= 0) {

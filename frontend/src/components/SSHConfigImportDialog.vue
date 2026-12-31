@@ -27,22 +27,30 @@ const selectedList = computed(() =>
   importable.value.filter((entry) => selected.has(entry.alias)).map((entry) => entry.alias),
 )
 
+let scanGen = 0
+
 watch(
   () => props.open,
   (open) => {
+    scanGen++
+    scanning.value = false
     if (!open) return
     error.value = ''
     targetGroup.value = ''
+    preview.value = undefined
+    selected.clear()
     void scan(false)
   },
 )
 
 async function scan(pickFile: boolean) {
   if (scanning.value || busy.value) return
+  const gen = ++scanGen
   scanning.value = true
   error.value = ''
   try {
     const result = await Hosts.PreviewSSHConfig(pickFile, language.value === 'en')
+    if (gen !== scanGen || !props.open) return
     if (result.cancelled) return
     preview.value = result
     selected.clear()
@@ -50,14 +58,14 @@ async function scan(pickFile: boolean) {
       if (!entry.duplicate) selected.add(entry.alias)
     }
   } catch (e) {
-    error.value = e
+    if (gen === scanGen && props.open) error.value = e
   } finally {
-    scanning.value = false
+    if (gen === scanGen) scanning.value = false
   }
 }
 
 function toggle(entry: SSHConfigEntry, value?: boolean) {
-  if (entry.duplicate) return
+  if (entry.duplicate || busy.value) return
   const next = value ?? !selected.has(entry.alias)
   if (next) selected.add(entry.alias)
   else selected.delete(entry.alias)
@@ -101,7 +109,7 @@ async function confirmImport() {
   >
     <div class="ssh-import">
       <div class="source-bar">
-        <AppTooltip v-if="preview?.source" :text="preview.source" side="top">
+        <AppTooltip v-if="preview?.source" :text="preview.source" side="top" when-truncated>
           <span class="source-path truncate">{{ preview.source }}</span>
         </AppTooltip>
         <span v-else class="source-path truncate">~/.ssh/config</span>
@@ -152,44 +160,46 @@ async function confirmImport() {
           </div>
         </div>
 
-        <ScrollArea class="entries-scroll" fade>
-          <div class="entries" role="group" :aria-label="t('发现的 SSH 主机')">
-            <div
-              v-for="entry in entries"
-              :key="entry.alias"
-              class="entry"
-              :class="{ duplicate: entry.duplicate, checked: selected.has(entry.alias) }"
-              @click="toggle(entry)"
-            >
-              <AppCheckbox
-                :model-value="selected.has(entry.alias)"
-                :disabled="entry.duplicate || busy"
-                :aria-label="entry.alias"
-                @click.stop
-                @update:model-value="toggle(entry, $event)"
-              />
-              <div class="entry-main">
-                <div class="entry-top">
-                  <span class="entry-alias truncate">{{ entry.alias }}</span>
-                  <span v-if="entry.duplicate" class="pill muted">{{ t('已存在') }}</span>
-                  <span v-if="entry.host.auth === 'key'" class="pill">
-                    <KeyRound :size="11" aria-hidden="true" />
-                    {{ t('私钥') }}
-                  </span>
-                  <span v-if="entry.jumpAliases?.length" class="pill">
-                    <Network :size="11" aria-hidden="true" />
-                    {{ entry.jumpAliases.join(' → ') }}
-                  </span>
-                  <span v-if="entry.host.forwards?.length" class="pill">
-                    {{ t('转发 ×{0}', entry.host.forwards.length) }}
-                  </span>
-                  <span v-if="entry.host.agentForward" class="pill">Agent</span>
+        <div class="entries-card">
+          <ScrollArea class="entries-scroll" fade padding="0">
+            <div class="entries" role="group" :aria-label="t('发现的 SSH 主机')">
+              <div
+                v-for="entry in entries"
+                :key="entry.alias"
+                class="entry"
+                :class="{ duplicate: entry.duplicate, checked: selected.has(entry.alias) }"
+                @click="toggle(entry)"
+              >
+                <AppCheckbox
+                  :model-value="selected.has(entry.alias)"
+                  :disabled="entry.duplicate || busy"
+                  :aria-label="entry.alias"
+                  @click.stop
+                  @update:model-value="toggle(entry, $event)"
+                />
+                <div class="entry-main">
+                  <div class="entry-top">
+                    <span class="entry-alias truncate">{{ entry.alias }}</span>
+                    <span v-if="entry.duplicate" class="pill muted">{{ t('已存在') }}</span>
+                    <span v-if="entry.host.auth === 'key'" class="pill">
+                      <KeyRound :size="11" aria-hidden="true" />
+                      {{ t('私钥') }}
+                    </span>
+                    <span v-if="entry.jumpAliases?.length" class="pill">
+                      <Network :size="11" aria-hidden="true" />
+                      {{ entry.jumpAliases.join(' → ') }}
+                    </span>
+                    <span v-if="entry.host.forwards?.length" class="pill">
+                      {{ t('转发 ×{0}', entry.host.forwards.length) }}
+                    </span>
+                    <span v-if="entry.host.agentForward" class="pill">Agent</span>
+                  </div>
+                  <span class="entry-target truncate">{{ formatTarget(entry.host) }}</span>
                 </div>
-                <span class="entry-target truncate">{{ formatTarget(entry.host) }}</span>
               </div>
             </div>
-          </div>
-        </ScrollArea>
+          </ScrollArea>
+        </div>
       </template>
     </div>
 
@@ -213,6 +223,7 @@ async function confirmImport() {
 <style scoped>
 .ssh-import {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 .source-bar {
@@ -220,22 +231,15 @@ async function confirmImport() {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 10px 8px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--separator);
-  background: var(--surface-card);
+  padding: 8px 10px 8px 14px;
+  border-radius: 10px;
+  background: var(--group-surface);
 }
 .source-path {
   flex: 1;
   min-width: 0;
   font: 12px/1.4 var(--mono);
   color: var(--muted);
-}
-.compact-btn {
-  height: 30px;
-  padding-inline: 10px;
-  font-size: 12.5px;
-  flex-shrink: 0;
 }
 .controls {
   display: flex;
@@ -268,31 +272,43 @@ async function confirmImport() {
 .text-btn:disabled {
   opacity: 0.4;
 }
-.entries-scroll {
-  max-height: min(260px, 42vh);
-  border: 1px solid var(--separator);
+.entries-card {
   border-radius: 10px;
-  background: var(--surface-card);
+  background: var(--group-surface);
+  overflow: hidden;
+}
+.entries-scroll {
+  max-height: min(380px, 54vh);
 }
 .entries {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  padding: 4px;
-  gap: 2px;
 }
 .entry {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px 6px 6px;
-  border-radius: 7px;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 14px;
   cursor: pointer;
 }
-.entry:hover:not(.duplicate) {
+.entry + .entry::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 0;
+  border-top: 1px solid var(--group-divider);
+  pointer-events: none;
+}
+.entry:hover:not(.duplicate, .checked) {
   background: var(--hover);
 }
 .entry.checked {
-  background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
+  background: var(--accent-soft);
 }
 .entry.duplicate {
   opacity: 0.55;
@@ -302,6 +318,7 @@ async function confirmImport() {
   flex: 1;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 .entry-top {
@@ -309,26 +326,32 @@ async function confirmImport() {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
 }
 .entry-alias {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   color: var(--ink);
 }
+.entry.checked .entry-alias {
+  color: var(--accent);
+}
 .entry-target {
-  font: 12px/1.35 var(--mono);
+  font: 11.5px/1.35 var(--mono);
   color: var(--muted);
 }
 .pill {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 3px;
   height: 19px;
   padding: 0 6px;
-  border-radius: 999px;
-  background: var(--highlight);
+  border-radius: 4px;
+  background: var(--accent-soft);
   color: var(--accent);
-  font-size: 11px;
+  font-size: 10.5px;
+  font-weight: 500;
   line-height: 1;
 }
 .pill.muted {
@@ -340,8 +363,8 @@ async function confirmImport() {
   justify-items: center;
   gap: 10px;
   padding: 28px 16px;
-  border: 1px dashed var(--border);
   border-radius: 10px;
+  background: var(--group-surface);
   color: var(--muted);
   font-size: 13px;
 }

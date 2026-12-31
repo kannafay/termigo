@@ -6,6 +6,7 @@ import (
 	"net"
 
 	"github.com/kannafay/termigo/internal/config"
+	"github.com/kannafay/termigo/internal/files"
 	"github.com/kannafay/termigo/internal/host"
 )
 
@@ -27,8 +28,22 @@ func New(book *host.Service, directory string) *Service {
 	return &Service{
 		connections:     c,
 		terminalService: terminalService{sessions: c},
-		fileService:     fileService{sessions: c},
+		fileService: fileService{
+			sessions:     c,
+			localWatcher: files.NewLocalFileWatcher(),
+		},
 	}
+}
+
+//wails:ignore
+func (s *Service) SetLocalFileChanged(fn func(watchID, dir, name string)) {
+	s.fileService.onLocalFileChanged = fn
+}
+
+//wails:ignore
+func (s *Service) Shutdown() {
+	s.fileService.closeWatcher()
+	s.connections.Shutdown()
 }
 
 //wails:ignore

@@ -268,22 +268,64 @@ export function sanitizeSplitSnapshot(input: unknown, maxPanes = 16): SplitSnaps
   return walk(input, 0) ?? 0
 }
 
+export function sanitizeKeyedSplitSnapshot(input: unknown, maxPanes = 17): SplitSnapshot {
+  const seen = new Set<number>()
+  function walk(node: unknown, depth: number): SplitSnapshot | null {
+    if (typeof node === 'number' && Number.isInteger(node) && node >= FILES_PANE_KEY) {
+      if (seen.has(node) || seen.size >= maxPanes) return null
+      seen.add(node)
+      return node
+    }
+    if (!node || typeof node !== 'object' || depth >= 6) return null
+    const candidate = node as Record<string, unknown>
+    const axis = candidate.axis === 'x' || candidate.axis === 'y' ? candidate.axis : null
+    const rawRatio = typeof candidate.ratio === 'number' && Number.isFinite(candidate.ratio) ? candidate.ratio : 0.5
+    if (!axis) return null
+    const first = walk(candidate.first, depth + 1)
+    const second = walk(candidate.second, depth + 1)
+    if (first === null || second === null) return first ?? second
+    const ratio = Math.round(Math.min(0.85, Math.max(0.15, rawRatio)) * 1000) / 1000
+    return { axis, ratio, first, second }
+  }
+  return walk(input, 0) ?? 0
+}
+
 export function countSplitPanes(node: SplitSnapshot | undefined): number {
   if (node === undefined || typeof node === 'number') return 1
   return countSplitPanes(node.first) + countSplitPanes(node.second)
 }
 
-export function createPaneLayout(initial?: SplitSnapshot) {
-  let next = 1
+export function createPaneLayout(
+  initial?: SplitSnapshot,
+  options?: { preserveKeys?: boolean; focusedKey?: number },
+) {
+  const preserveKeys = !!options?.preserveKeys
+  const sanitized =
+    initial !== undefined
+      ? preserveKeys
+        ? sanitizeKeyedSplitSnapshot(initial)
+        : sanitizeSplitSnapshot(initial)
+      : undefined
+  // Keep 0..N-1 sequential leaf keys intact when !preserveKeys so preset paneTargets map 1:1.
+  let next = preserveKeys ? 1 : sanitized !== undefined ? countSplitPanes(sanitized) : 1
+  const initialLeafKeys: number[] = []
   function hydrate(node: SplitSnapshot): Section {
-    if (typeof node === 'number') return node === 0 ? 0 : next++
+    if (typeof node === 'number') {
+      if (preserveKeys && node >= 0 && node >= next) next = node + 1
+      if (node >= 0) initialLeafKeys.push(node)
+      return node
+    }
     const first = hydrate(node.first)
     const second = hydrate(node.second)
     return { key: next++, axis: node.axis, ratio: node.ratio, first, second }
   }
-  const initialRoot = initial !== undefined ? hydrate(sanitizeSplitSnapshot(initial)) : 0
+  const initialRoot = sanitized !== undefined ? hydrate(sanitized) : 0
+  const defaultCurrent =
+    options?.focusedKey !== undefined && initialLeafKeys.includes(options.focusedKey)
+      ? options.focusedKey
+      : (initialLeafKeys[0] ?? 0)
   const root = ref<Section>(initialRoot)
-  const current = shallowRef(0)
+  const current = shallowRef(defaultCurrent)
   const bounds = shallowRef({ x: 0, y: 0, width: 0, height: 0 })
   const preview = shallowRef<{ key: number; size: number }>()
 
@@ -323,11 +365,100 @@ export function createPaneLayout(initial?: SplitSnapshot) {
     return !!pane && pane[extent] >= terminalMin[extent] * 2 + gap
   }
 
-  function split(axis: Axis, key = current.value) {
-    if (key < 0 || !canSplit(axis, key)) return
+  function split(axis: Axis, key = current.value): number | undefined {
+    if (key < 0 || !canSplit(axis, key)) return undefined
     const id = next++
     root.value = replace(root.value, key, { key: id, axis, ratio: 0.5, first: key, second: id })!
     current.value = id
+    return id
+  }
+
+  function canSplitAt(targetKey: number | null, position: DockEdge): boolean {
+    const axis: Axis = position === 'left' || position === 'right' ? 'x' : 'y'
+    const extent = axis === 'x' ? 'width' : 'height'
+    if (targetKey === null) {
+      const currentMin = measure(root.value)[extent]
+      return bounds.value[extent] >= currentMin + gap + terminalMin[extent]
+    }
+    return targetKey >= 0 && canSplit(axis, targetKey)
+  }
+
+  function splitAt(targetKey: number | null, position: DockEdge): number | undefined {
+    if (!canSplitAt(targetKey, position)) return undefined
+    const id = next++
+    preview.value = undefined
+    if (targetKey === null) {
+      root.value = wrapAtEdge(root.value, id, position, () => next++, 0.42)
+      current.value = id
+      return id
+    }
+    const axis: Axis = position === 'left' || position === 'right' ? 'x' : 'y'
+    const first = position === 'left' || position === 'top' ? id : targetKey
+    const second = position === 'left' || position === 'top' ? targetKey : id
+    root.value = replace(root.value, targetKey, { key: next++, axis, ratio: 0.5, first, second })!
+    current.value = id
+    return id
+  }
+
+  function resolveExternalDrop(point: { x: number; y: number }): PaneDropTarget | null {
+    const panes = geometry.value.panes
+    if (!panes.length) return null
+    if (panes.length >= 2) {
+      const edge = outerEdgeHit(point, bounds.value)
+      if (edge && canSplitAt(null, edge)) {
+        return {
+          targetKey: null,
+          position: edge,
+          preview: outerPreview(edge, bounds.value, false),
+        }
+      }
+    }
+    const target = panes.find(
+      (p) =>
+        p.key >= 0 &&
+        point.x >= p.x &&
+        point.x <= p.x + p.width &&
+        point.y >= p.y &&
+        point.y <= p.y + p.height,
+    )
+    if (!target || target.width <= 0 || target.height <= 0) return null
+    const nx = (point.x - target.x) / target.width
+    const ny = (point.y - target.y) / target.height
+    const candidates: Array<{ pos: DockEdge; dist: number }> = [
+      { pos: 'left', dist: nx },
+      { pos: 'right', dist: 1 - nx },
+      { pos: 'top', dist: ny },
+      { pos: 'bottom', dist: 1 - ny },
+    ]
+    candidates.sort((a, b) => a.dist - b.dist)
+    const chosen = candidates.find((item) => canSplitAt(target.key, item.pos))
+    if (!chosen) return null
+    const inner = insetPreview(target)
+    let previewRect = inner
+    if (chosen.pos === 'left') previewRect = { ...inner, width: Math.round(inner.width / 2) }
+    else if (chosen.pos === 'right') {
+      const w = Math.round(inner.width / 2)
+      previewRect = { ...inner, x: inner.x + inner.width - w, width: w }
+    } else if (chosen.pos === 'top') previewRect = { ...inner, height: Math.round(inner.height / 2) }
+    else {
+      const h = Math.round(inner.height / 2)
+      previewRect = { ...inner, y: inner.y + inner.height - h, height: h }
+    }
+    return { targetKey: target.key, position: chosen.pos, preview: previewRect }
+  }
+
+  function leafKeys(): number[] {
+    const keys: number[] = []
+    function walk(node: Section) {
+      if (typeof node === 'number') {
+        if (node >= 0) keys.push(node)
+        return
+      }
+      walk(node.first)
+      walk(node.second)
+    }
+    walk(root.value)
+    return keys
   }
 
   function close(key: number) {
@@ -387,6 +518,15 @@ export function createPaneLayout(initial?: SplitSnapshot) {
     return terminalOnly === null ? 0 : encode(terminalOnly)
   }
 
+  function snapshotWithKeys(): SplitSnapshot {
+    function encode(node: Section): SplitSnapshot {
+      if (typeof node === 'number') return node
+      const ratio = Math.round(Math.min(0.85, Math.max(0.15, node.ratio)) * 1000) / 1000
+      return { axis: node.axis, ratio, first: encode(node.first), second: encode(node.second) }
+    }
+    return encode(root.value)
+  }
+
   return reactive({
     current,
     bounds,
@@ -398,11 +538,16 @@ export function createPaneLayout(initial?: SplitSnapshot) {
     detachPane,
     canSplit,
     split,
+    canSplitAt,
+    splitAt,
+    resolveExternalDrop,
+    leafKeys,
     close,
     resize,
     resolveDrop,
     movePane,
     snapshot,
+    snapshotWithKeys,
   })
 }
 

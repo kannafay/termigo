@@ -22,6 +22,30 @@ type Forward struct {
 	Disabled   bool   `json:"disabled,omitempty"`
 }
 
+// ValidateForward normalizes and checks a single forwarding rule.
+func ValidateForward(input Forward) (Forward, error) {
+	r := input
+	switch r.Direction {
+	case ForwardLocal, ForwardRemote:
+		r.Address = cleanAddress(r.Address)
+		switch {
+		case r.ListenPort < 1 || r.ListenPort > 65535 || r.Port < 1 || r.Port > 65535:
+			return Forward{}, fmt.Errorf("转发规则的端口须在 1 到 65535 之间")
+		case !validAddress(r.Address):
+			return Forward{}, fmt.Errorf("转发规则的目标地址无效")
+		}
+	case ForwardDynamic:
+		if r.ListenPort < 1 || r.ListenPort > 65535 {
+			return Forward{}, fmt.Errorf("转发规则的端口须在 1 到 65535 之间")
+		}
+		r.Address = ""
+		r.Port = 0
+	default:
+		return Forward{}, fmt.Errorf("转发规则的方向无效")
+	}
+	return r, nil
+}
+
 func normalizeForwards(input []Forward) ([]Forward, error) {
 	rules := slices.Clone(input)
 	type listener struct {

@@ -4,7 +4,7 @@ import type { Tab } from './useTabs'
 
 export type ExitAction = 'quit' | 'restart' | 'update'
 export type EditStatus = { dirty: number; saving: boolean }
-export type ExternalImpact = { open?: number; dirty?: number; saving?: number }
+export type ExternalImpact = { open?: number; tabs?: number; dirty?: number; saving?: number; transfers?: number }
 
 // Report unsaved edits and saving state to tab close protection.
 export function watchEdits(
@@ -21,7 +21,7 @@ export function watchEdits(
 // Count work owned by the affected tabs, even when several tabs share one connection.
 export function closeImpact(tabs: readonly Tab[], busy = false, external?: ExternalImpact) {
   let dirty = external?.dirty ?? 0
-  let transfers = 0
+  let transfers = external?.transfers ?? 0
   let blocked = busy || (external?.saving ?? 0) > 0
   for (const tab of tabs) {
     const activity = tab.activity

@@ -32,7 +32,7 @@ func Compare(
 	localDir, localName, remoteDir, remoteName string,
 	activity func(),
 ) (FileDiff, error) {
-	if !validName(localName) || !validName(remoteName) ||
+	if !validName(localName) || !(remoteFolder{}).valid(remoteName) ||
 		!isValidLocalDir(localDir) ||
 		!path.IsAbs(remoteDir) || strings.ContainsRune(remoteDir, 0) {
 		return FileDiff{}, errors.New("无效的文件路径或文件名")

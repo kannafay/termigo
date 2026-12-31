@@ -36,7 +36,7 @@ func (s *terminalService) connect(ctx context.Context, h *host.Host, jumps []hos
 	if h == nil {
 		return s.openLocal(login.Shell, cols, rows)
 	}
-	if !h.HasSecret && len(jumps) == 0 {
+	if !h.UsesStoredCredential() && len(jumps) == 0 {
 		p, _, err := s.sessions.effectiveProxy(*h, login.ProxyPassword)
 		if err != nil {
 			return nil, err
@@ -49,7 +49,7 @@ func (s *terminalService) connect(ctx context.Context, h *host.Host, jumps []hos
 	if err != nil {
 		return nil, err
 	}
-	if h.HasSecret {
+	if h.UsesStoredCredential() {
 		return s.openSecure(ctx, conn, *h, cols, rows, login.Confirmed)
 	}
 	return s.openRelay(conn, h, cols, rows)
@@ -105,7 +105,7 @@ func (s *terminalService) command(target *host.Host, localPort int) (string, []s
 		return filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), []string{"-NoLogo", "-NoProfile"}, nil
 	}
 	h := *target
-	if h.HasSecret {
+	if h.UsesStoredCredential() {
 		return "", nil, errors.New("主机已保存凭据，请从主机库重新打开")
 	}
 	ssh := filepath.Join(system, "OpenSSH", "ssh.exe")
@@ -153,6 +153,7 @@ func (s *terminalService) command(target *host.Host, localPort int) (string, []s
 type ReadResult struct {
 	Data         string `json:"data"`
 	Disconnected bool   `json:"disconnected,omitempty"`
+	Handoff      bool   `json:"handoff,omitempty"`
 }
 
 // An empty chunk is EOF. Only a lost, authenticated SSH transport permits retry.
@@ -161,8 +162,28 @@ func (s *terminalService) Read(ctx context.Context, id string) (ReadResult, erro
 	if t == nil {
 		return ReadResult{}, nil
 	}
+	sig, stashed, hasStashed := t.prepareRead()
+	if hasStashed {
+		return ReadResult{Data: stashed}, nil
+	}
 	select {
+	case <-sig:
+		return ReadResult{Handoff: true}, nil
+	default:
+	}
+	select {
+	case <-sig:
+		return ReadResult{Handoff: true}, nil
 	case data, ok := <-t.out:
+		// If handoff raced with buffered output, preserve the chunk for the target window.
+		select {
+		case <-sig:
+			if ok && data != "" {
+				t.stashUnread(data)
+			}
+			return ReadResult{Handoff: true}, nil
+		default:
+		}
 		// Closing out publishes the exit reason after all buffered output.
 		return ReadResult{Data: data, Disconnected: !ok && t.disconnected}, nil
 	case <-ctx.Done():
@@ -200,6 +221,50 @@ func (s *terminalService) Resize(id string, cols, rows int) error {
 	return t.console.Resize(clamp(cols), clamp(rows))
 }
 
+func (s *terminalService) ListForwards(id string) ([]LiveForward, error) {
+	t := s.sessions.terminal(id)
+	if t == nil {
+		return nil, errors.New("会话已关闭")
+	}
+	if t.forwards == nil {
+		return nil, errors.New("当前会话不支持运行时端口转发管理")
+	}
+	return t.forwards.list(), nil
+}
+
+func (s *terminalService) AddForward(id string, rule host.Forward) (LiveForward, error) {
+	t := s.sessions.terminal(id)
+	if t == nil {
+		return LiveForward{}, errors.New("会话已关闭")
+	}
+	if t.forwards == nil {
+		return LiveForward{}, errors.New("当前会话不支持运行时端口转发管理")
+	}
+	return t.forwards.add(rule)
+}
+
+func (s *terminalService) ToggleForward(id, ruleID string, active bool) (LiveForward, error) {
+	t := s.sessions.terminal(id)
+	if t == nil {
+		return LiveForward{}, errors.New("会话已关闭")
+	}
+	if t.forwards == nil {
+		return LiveForward{}, errors.New("当前会话不支持运行时端口转发管理")
+	}
+	return t.forwards.toggle(ruleID, active)
+}
+
+func (s *terminalService) RemoveForward(id, ruleID string) error {
+	t := s.sessions.terminal(id)
+	if t == nil {
+		return errors.New("会话已关闭")
+	}
+	if t.forwards == nil {
+		return errors.New("当前会话不支持运行时端口转发管理")
+	}
+	return t.forwards.remove(ruleID)
+}
+
 func clamp(n int) int { return max(2, min(n, 1000)) }
 
 type console interface {
@@ -210,6 +275,7 @@ type console interface {
 type terminal struct {
 	console      console
 	sshClient    *ssh.Client
+	forwards     *forwardManager
 	local        bool
 	wslPath      string
 	wslDistro    string
@@ -217,6 +283,9 @@ type terminal struct {
 	out          chan string
 	cancel       chan struct{}
 	done         chan struct{}
+	readMu       sync.Mutex
+	readCancel   chan struct{}
+	unread       []string
 	inputMu      sync.Mutex
 	monitorMu    sync.Mutex
 	monitorState monitorState
@@ -229,8 +298,39 @@ type terminal struct {
 
 func newTerminal(c console, kill func() error) *terminal {
 	return &terminal{
-		console: c, kill: kill, out: make(chan string, 16),
-		cancel: make(chan struct{}), done: make(chan struct{}),
+		console:    c,
+		kill:       kill,
+		out:        make(chan string, 64),
+		cancel:     make(chan struct{}),
+		done:       make(chan struct{}),
+		readCancel: make(chan struct{}),
+	}
+}
+
+func (t *terminal) prepareRead() (<-chan struct{}, string, bool) {
+	t.readMu.Lock()
+	defer t.readMu.Unlock()
+	if len(t.unread) > 0 {
+		data := t.unread[0]
+		t.unread = t.unread[1:]
+		return t.readCancel, data, true
+	}
+	return t.readCancel, "", false
+}
+
+func (t *terminal) stashUnread(data string) {
+	t.readMu.Lock()
+	t.unread = append(t.unread, data)
+	t.readMu.Unlock()
+}
+
+func (t *terminal) handoffRead() {
+	t.readMu.Lock()
+	old := t.readCancel
+	t.readCancel = make(chan struct{})
+	t.readMu.Unlock()
+	if old != nil {
+		close(old)
 	}
 }
 

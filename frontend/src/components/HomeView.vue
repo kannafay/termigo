@@ -6,8 +6,8 @@ import { ArrowRight, ChevronDown, FolderOpen, History, Plus, SquareTerminal, Ter
 import type { Host } from '../desktop'
 import { message, rawMessage } from '../errors'
 import { parseTarget } from '../composables/useHosts'
-import { defaultLocalShell, localShells } from '../terminal/shells'
-import { shellIcon } from './shellIcon'
+import { localShells } from '../terminal/shells'
+import { buildLocalShellMenuActions } from './shellIcon'
 import ActionMenu from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 import ScrollArea from './ui/ScrollArea.vue'
@@ -19,14 +19,7 @@ const emit = defineEmits<{
   local: [shell?: string]
   recent: []
 }>()
-const shellActions = computed(() =>
-  localShells.value.map((shell) => ({
-    label: shell.name,
-    icon: shellIcon(shell.id, shell.name),
-    checked: shell.id === defaultLocalShell.value.id,
-    run: () => emit('local', shell.id),
-  })),
-)
+const shellActions = computed(() => buildLocalShellMenuActions((shellId) => emit('local', shellId)))
 const quick = useTemplateRef('quick')
 const target = shallowRef('')
 const error = shallowRef('')
@@ -156,7 +149,7 @@ defineExpose({ focus: () => quick.value?.focus(), create })
   container-type: inline-size;
   display: grid;
   grid-template-columns: min(544px, 86%);
-  grid-template-rows: 11fr auto 9fr;
+  grid-template-rows: 10.2fr auto 9.8fr;
   justify-content: center;
   text-align: center;
 }
@@ -168,7 +161,7 @@ defineExpose({ focus: () => quick.value?.focus(), create })
   flex-direction: column;
   justify-content: flex-end;
   min-height: 0;
-  padding-top: 8vh;
+  padding-top: 6vh;
 }
 .art {
   height: min(25vh, 200px);
@@ -247,11 +240,14 @@ h1 {
 }
 .shortcuts {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 18px;
+  row-gap: 4px;
+  column-gap: 10px;
 }
 .local-action {
+  flex: none;
   display: inline-flex;
   align-items: center;
   height: var(--control-height);
@@ -261,10 +257,12 @@ h1 {
   background: var(--hover);
 }
 .shortcuts .text-action {
+  flex: none;
   height: var(--control-height);
   border-radius: var(--control-radius);
   padding-inline: 10px;
   color: var(--action-ink);
+  white-space: nowrap;
 }
 .shortcuts .text-action svg {
   color: var(--action-icon);
@@ -302,8 +300,9 @@ h1 {
   max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-@container (max-width: 550px) {
+@container (max-width: 600px) {
   .shortcuts kbd {
     display: none;
   }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { language, t } from '../i18n.ts'
-import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, shallowRef, useTemplateRef, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, onUnmounted, shallowRef, useTemplateRef, watch, watchEffect } from 'vue'
 import {
   Activity,
   CircleDot,
@@ -13,6 +13,7 @@ import {
   GripVertical,
   Highlighter,
   LoaderCircle,
+  Network,
   Radio,
   RotateCw,
   Search,
@@ -20,24 +21,27 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-vue-next'
-import { Clipboard } from '@wailsio/runtime'
+import { Browser, Clipboard, System } from '@wailsio/runtime'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { Sessions, type Host, type Login, type OpenResult } from '../desktop'
+import { Sessions, type Host, type Login, type OpenResult, type TerminalPaneTransfer } from '../desktop'
 import { message, rawMessage } from '../errors'
 import { toast } from '../toast'
 import { findProxyNode, globalProxy, isLocalTargetHost, systemProxy } from '../proxy'
 import { shortcutLabel, type ShortcutId } from '../shortcuts'
 import { activeTheme } from '../appearance'
 import { terminalFont, terminalColors } from '../terminal/preferences'
-import { extractTerminalText } from '../terminal/buffer'
+import { extractTerminalText, serializeTerminalBuffer } from '../terminal/buffer'
 import { attachTerminalHighlights, highlightRules, highlightsEnabled } from '../terminal/highlights'
 import { useReconnect } from '../composables/useReconnect'
 import { beginSession } from '../composables/sessionAttempt'
 import { useBroadcastContext } from '../composables/useBroadcast'
+import { sidebarFolding } from '../composables/sidebarMotion'
 import { useHostStatus } from '../composables/useHostStatus'
+import { useWindowSession } from '../composables/windowSession'
 import { formatTarget } from '../composables/useHosts'
+import { hostIconColorStyle } from '../hosts/appearance'
 import { mergeLogin } from '../hosts/jumpChain'
 import { dismissPasswordPrompt, isPasswordPromptDismissed } from '../hosts/passwordPrompt'
 import { bindTerminalInput, selectText } from '../terminal/input'
@@ -57,16 +61,27 @@ import {
   type PromptShellKind,
 } from '../terminal/cwd'
 import { serverMonitorEnabled, toggleServerMonitor } from '../terminal/monitor'
+import { stabilizeTerminalCellMetrics } from '../terminal/cellMetrics'
+import { createTerminalLinkProvider } from '../terminal/links'
+import {
+  commandNotifyEnabled,
+  createCommandNotifier,
+  notifyCommandComplete,
+  requestNotificationPermissionIfNeeded,
+} from '../terminal/notify'
 import { createTerminalResizer } from '../terminal/resize'
 import { ScrollbarAddon } from '../terminal/scrollbar'
+import { hostIconComponent } from './hostAppearance'
+import { shellIcon } from './shellIcon'
 import ActionMenu, { type Action } from './ui/ActionMenu.vue'
 import AppTooltip from './ui/AppTooltip.vue'
-import TerminalSearch from './TerminalSearch.vue'
-import CommandSnippets from './CommandSnippets.vue'
-import HighlightRules from './HighlightRules.vue'
-import SavePasswordDialog from './SavePasswordDialog.vue'
-import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
+
+const TerminalSearch = defineAsyncComponent(() => import('./TerminalSearch.vue'))
+const CommandSnippets = defineAsyncComponent(() => import('./CommandSnippets.vue'))
+const HighlightRules = defineAsyncComponent(() => import('./HighlightRules.vue'))
+const SavePasswordDialog = defineAsyncComponent(() => import('./SavePasswordDialog.vue'))
+const SessionLogin = defineAsyncComponent(() => import('./SessionLogin.vue'))
 
 const props = defineProps<{
   tabKey: number
@@ -74,10 +89,12 @@ const props = defineProps<{
   paneIndex?: number
   paneCount: number
   showHeader?: boolean
+  mixedHosts?: boolean
   title: string
   host: Host | null
   shell?: string
   initialPath?: string
+  adopted?: TerminalPaneTransfer
   active: boolean
   focused: boolean
   dragging?: boolean
@@ -89,18 +106,30 @@ const emit = defineEmits<{
   close: []
   connected: [host: Host]
   openSftp: [host: Host, path: string]
+  openForwards: []
   hostsUpdated: [hosts: Host[]]
   paneDragStart: [point: { x: number; y: number }]
   paneDragMove: [point: { x: number; y: number }]
   paneDragEnd: [point: { x: number; y: number }]
   paneDragCancel: []
-  state: [info: { sessionId: string; connected: boolean; canMonitor: boolean; cwd: string; wslDistro: string }]
+  state: [info: { sessionId: string; connected: boolean; canMonitor: boolean; canForward: boolean; cwd: string; wslDistro: string }]
 }>()
 const broadcast = useBroadcastContext()
 const hostStatus = useHostStatus()
+const windowSession = useWindowSession()
 const paneId = `${props.tabKey}:${props.paneKey}`
 const statusKey = `terminal:${paneId}`
 const targetDetail = computed(() => (props.host ? formatTarget(props.host) : ''))
+const paneHeadIcon = computed(() =>
+  props.host
+    ? props.host.icon
+      ? hostIconComponent(props.host.icon)
+      : SquareTerminal
+    : shellIcon(props.shell, props.title),
+)
+const paneHeadIconStyle = computed(() =>
+  props.host ? hostIconColorStyle(props.host.color, props.host.icon) : undefined,
+)
 const broadcasting = computed(() => broadcast.isTargetActive(paneId))
 let unregisterBroadcast: (() => void) | undefined
 const surface = useTemplateRef('surface')
@@ -109,7 +138,13 @@ const searching = shallowRef(false)
 const hasSelection = shallowRef(false)
 let rectangular = false
 
+function onSurfacePointerDown(event: PointerEvent) {
+  if ((event.target as Element | null)?.closest('.terminal-scroll')) return
+  searching.value = false
+}
+
 function startSelection(event: MouseEvent) {
+  if ((event.target as Element | null)?.closest('.terminal-scroll')) return
   rectangular = event.altKey
   // Let xterm finish its native drag (including auto-scroll) before refining it.
   window.addEventListener('mouseup', finishSelection, { once: true })
@@ -133,7 +168,7 @@ let connecting: ReturnType<typeof beginSession> | undefined
 let lastJump: Login['jump']
 let lastJumps: Login['jumps']
 const { seconds, pending, schedule, reset, stop } = useReconnect(
-  () => props.autoReconnect && !!props.host?.hasSecret,
+  () => props.autoReconnect && !!(props.host?.hasSecret || props.host?.keyId),
   () => void start(true),
   () => {
     ended.value = '已取消自动重连'
@@ -141,20 +176,41 @@ const { seconds, pending, schedule, reset, stop } = useReconnect(
   },
 )
 const logPath = shallowRef('')
+const hoveredLink = shallowRef('')
 const highlightOpen = shallowRef(false)
+const highlightMounted = shallowRef(false)
+const snippetsMounted = shallowRef(false)
+const loginMounted = shallowRef(false)
+const savePasswordMounted = shallowRef(false)
+watch(highlightOpen, (open) => {
+  if (open) highlightMounted.value = true
+})
+watch(prompt, (value) => {
+  if (value) loginMounted.value = true
+})
+watch(pendingSavePassword, (value) => {
+  if (value) savePasswordMounted.value = true
+})
 let terminal: Terminal
 let fit: FitAddon
 let observer: ResizeObserver
 const id = shallowRef('')
 const canMonitor = shallowRef(false)
+const canForward = shallowRef(false)
 const wslDistro = shallowRef('')
 const currentCwd = shallowRef(props.initialPath ?? '')
 const snippetSession = shallowRef('')
+watch(snippetSession, (value) => {
+  if (value) snippetsMounted.value = true
+})
 let input: ReturnType<typeof bindTerminalInput>
 let highlighter: ReturnType<typeof attachTerminalHighlights> | undefined
+let linkDisposable: { dispose(): void } | undefined
+let commandNotifier: ReturnType<typeof createCommandNotifier> | undefined
 let startupRunner: ReturnType<typeof createStartupRunner> | undefined
 let passwordCapture: ReturnType<typeof createPasswordCapture> | undefined
-let sessionConpty = !props.host?.hasSecret
+let sessionConpty = props.adopted?.conpty ?? !(props.host?.hasSecret || props.host?.keyId)
+let pendingAdopted: TerminalPaneTransfer | undefined = props.adopted?.sessionId ? props.adopted : undefined
 let running = false
 let pendingStart = false
 let disposed = false
@@ -221,13 +277,24 @@ function isConptyModeInitOnly(bytes: Uint8Array): boolean {
   return /^(?:\x1b\[\?[0-9;]*[hl])+$/.test(text)
 }
 
+// FitAddon.fit() calls _renderService.clear() before terminal.resize(), which
+// empties every xterm 6 DOM row for a full paint frame and causes a visible
+// flicker/shake on every resize (e.g. toggling the monitor bar). Resize directly
+// via proposeDimensions() so existing rows stay painted until refreshed in place.
+function resizeToFit() {
+  const dims = fit.proposeDimensions()
+  if (!dims || Number.isNaN(dims.cols) || Number.isNaN(dims.rows)) return
+  if (terminal.cols === dims.cols && terminal.rows === dims.rows) return
+  terminal.resize(dims.cols, dims.rows)
+}
+
 // xterm drops its selection on a row-count change. Anchor the selection to the
 // logical line so resizes (e.g. toggling the monitor bar) do not silently clear
 // selected text or make the search addon jump to the last hit.
 function fitPane() {
   const range = terminal.getSelectionPosition()
   const buffer = terminal.buffer.active
-  if (!range || buffer.type !== 'normal') return fit.fit()
+  if (!range || buffer.type !== 'normal') return resizeToFit()
   const { start, end } = range
   const text = terminal.getSelection()
   let line = start.y
@@ -236,7 +303,7 @@ function fitPane() {
   const length = (end.y - start.y) * terminal.cols + end.x - start.x
   const anchor = terminal.registerMarker(line - buffer.baseY - buffer.cursorY)
   try {
-    fit.fit()
+    resizeToFit()
     if (anchor.isDisposed || terminal.getSelection() === text) return
     const row = anchor.line + Math.floor(offset / terminal.cols)
     if (!buffer.getLine(row)) return
@@ -382,6 +449,15 @@ function actions(): Action[] {
           },
         ]
       : []),
+    ...(canForward.value
+      ? [
+          {
+            label: t('端口转发'),
+            icon: Network,
+            run: () => emit('openForwards'),
+          },
+        ]
+      : []),
     ...(props.host
       ? [
           {
@@ -398,9 +474,17 @@ function actions(): Action[] {
 function fail(error: unknown) {
   if (!disposed && !ended.value) ended.value = rawMessage(error)
 }
+function closeSession(sid: string) {
+  if (!sid) return
+  if (windowSession) windowSession.release(sid)
+  else void Sessions.Close(sid).catch(fail)
+}
+
 function finish() {
   const old = id.value
   clearPromptScan()
+  commandNotifier?.reset()
+  hoveredLink.value = ''
   startupRunner?.cancel()
   startupRunner = undefined
   passwordCapture?.cancel()
@@ -409,17 +493,18 @@ function finish() {
   snippetSession.value = ''
   logPath.value = ''
   canMonitor.value = false
+  canForward.value = false
   wslDistro.value = ''
   id.value = ''
   resizer.resetSession()
-  if (old) void Sessions.Close(old).catch(fail)
+  closeSession(old)
 }
 
 function handleIOError(key: string, e: unknown) {
   if (id.value !== key) return
   // A transport failure can race a resize or keystroke. Let Read drain the
   // authenticated session and report the final exit reason in that case.
-  if (props.host?.hasSecret) return warn(rawMessage(e))
+  if (props.host?.hasSecret || props.host?.keyId) return warn(rawMessage(e))
   fail(e)
   finish()
 }
@@ -442,9 +527,22 @@ function writeSession(key: string, text: string) {
     .catch((e) => handleIOError(key, e))
 }
 
+function openTerminalUrl(url: string) {
+  hoveredLink.value = ''
+  if (System.IsDesktop()) {
+    void Browser.OpenURL(url).catch((e) => warn(rawMessage(e)))
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
+}
+
 function send(key: string, text: string) {
   startupRunner?.onUserInput()
   passwordCapture?.onInput(text)
+  if (commandNotifyEnabled.value && (text.includes('\r') || text.includes('\n'))) {
+    requestNotificationPermissionIfNeeded()
+  }
+  commandNotifier?.onUserInput(text, terminal.buffer.active.type === 'alternate')
   broadcast.dispatch(paneId, text, () => writeSession(key, text))
 }
 
@@ -468,7 +566,36 @@ function onPasswordSaved(updated: Host[]) {
   void nextTick(focusActivePane)
 }
 
-const isConnecting = computed(() => !!props.host && !ended.value && !prompt.value && (opening.value || awaitingOutput.value))
+const localStarting = shallowRef(false)
+let localStartingTimer: ReturnType<typeof setTimeout> | undefined
+
+function clearLocalStartingTimer() {
+  if (localStartingTimer !== undefined) {
+    clearTimeout(localStartingTimer)
+    localStartingTimer = undefined
+  }
+}
+
+watch(
+  () => !props.host && !ended.value && (opening.value || awaitingOutput.value),
+  (waiting) => {
+    clearLocalStartingTimer()
+    if (!waiting) {
+      localStarting.value = false
+      return
+    }
+    localStartingTimer = setTimeout(() => {
+      localStartingTimer = undefined
+      if (!disposed && !props.host && !ended.value && (opening.value || awaitingOutput.value)) {
+        localStarting.value = true
+      }
+    }, 250)
+  },
+)
+
+const isConnecting = computed(
+  () => (!!props.host && !ended.value && !prompt.value && (opening.value || awaitingOutput.value)) || localStarting.value,
+)
 const waitingAuth = computed(() => !!props.host && !ended.value && !!prompt.value)
 const statusVisible = computed(() => !!(ended.value || pending.value || isConnecting.value || waitingAuth.value))
 
@@ -488,7 +615,7 @@ watchEffect(() => {
 })
 const connectingText = computed(() => {
   const host = props.host
-  if (!host) return ''
+  if (!host) return t('正在启动 {0}…', props.title)
   const target = targetDetail.value
   if (host.jumpIds?.length || host.jumpId) return t('正在通过跳板机连接 {0}…', target)
   if (host.proxy?.type === 'node') {
@@ -568,7 +695,7 @@ async function start(automatic = false) {
   pendingStart = false
   if (!automatic) reset()
   running = true
-  const nextConpty = !props.host?.hasSecret
+  const nextConpty = !(props.host?.hasSecret || props.host?.keyId)
   if (nextConpty !== sessionConpty) {
     sessionConpty = nextConpty
     terminal.options.windowsPty = nextConpty ? { backend: 'conpty' } : undefined
@@ -579,7 +706,7 @@ async function start(automatic = false) {
   prompt.value = undefined
   ended.value = ''
   resizer.cancel()
-  fit.fit()
+  resizeToFit()
   const openCols = terminal.cols
   const openRows = terminal.rows
   const origin = document.activeElement
@@ -596,7 +723,7 @@ async function start(automatic = false) {
     const result = await connecting.result
     connecting = undefined
     opening.value = false
-    if (disposed || ended.value || (automatic && !pending.value)) {
+    if (disposed || pendingStart || ended.value || (automatic && !pending.value)) {
       if (result.id) await Sessions.Close(result.id)
       return
     }
@@ -616,17 +743,21 @@ async function start(automatic = false) {
     lastJump = result.jump
     lastJumps = result.jumps?.length ? result.jumps : undefined
     const key = result.id
+    windowSession?.register(key)
     hasOscCwd = false
     clearPromptScan()
     currentCwd.value = props.initialPath ?? ''
     canMonitor.value = !!result.canMonitor
+    canForward.value = !!result.canForward
     wslDistro.value = result.wslDistro ?? ''
     id.value = key
-    if (props.host) awaitingOutput.value = true
+    awaitingOutput.value = true
     if (key && props.host) emit('connected', props.host)
     const connectedAt = performance.now()
     searching.value = false
     hasSelection.value = false
+    hoveredLink.value = ''
+    commandNotifier?.reset()
     terminal.reset()
     resizer.resetSession(key, openCols, openRows)
     resizer.expectRepaint()
@@ -639,6 +770,7 @@ async function start(automatic = false) {
     const shouldCapturePassword =
       !!props.host?.id &&
       !props.host.hasSecret &&
+      !props.host.keyId &&
       props.host.auth !== 'key' &&
       !passwordSavedThisPane &&
       !isPasswordPromptDismissed(props.host.id)
@@ -647,7 +779,7 @@ async function start(automatic = false) {
     startupRunner = startupCommand
       ? createStartupRunner({
           command: startupCommand,
-          authenticated: !props.host || !!props.host.hasSecret,
+          authenticated: !props.host || !!(props.host.hasSecret || props.host.keyId),
           send: (payload) => {
             if (!disposed && id.value === key) writeSession(key, payload)
           },
@@ -671,8 +803,9 @@ async function start(automatic = false) {
       : undefined
     if (document.activeElement === origin || document.activeElement === document.body) focusActivePane()
     while (!disposed) {
-      const { data, disconnected } = await Sessions.Read(key)
+      const { data, disconnected, handoff } = await Sessions.Read(key)
       if (disposed || key !== id.value) return
+      if (handoff) return
       if (!data) {
         awaitingOutput.value = false
         passwordCapture?.cancel()
@@ -684,10 +817,12 @@ async function start(automatic = false) {
         }
         return
       }
-      awaitingOutput.value = false
       const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+      const modeInitOnly = isConptyModeInitOnly(bytes)
+      if (!modeInitOnly) awaitingOutput.value = false
       await new Promise<void>((resolve) => terminal.write(bytes, resolve))
-      if (!isConptyModeInitOnly(bytes)) resizer.onOutput()
+      if (!modeInitOnly) resizer.onOutput()
+      commandNotifier?.onOutput(terminal.buffer.active.type === 'alternate')
       schedulePromptCwdScan()
       if (outputDecoder && (startupRunner || passwordCapture)) {
         const text = outputDecoder.decode(bytes, { stream: true })
@@ -712,6 +847,98 @@ async function start(automatic = false) {
   }
 }
 
+async function adopt(saved: TerminalPaneTransfer) {
+  const key = saved.sessionId ?? ''
+  if (!key || disposed) {
+    void start()
+    return
+  }
+  running = true
+  ended.value = ''
+  opening.value = false
+  awaitingOutput.value = false
+  hasOscCwd = false
+  clearPromptScan()
+  currentCwd.value = saved.cwd || props.initialPath || ''
+  canMonitor.value = !!saved.canMonitor
+  canForward.value = !!saved.canForward
+  wslDistro.value = saved.wslDistro || ''
+  logPath.value = saved.logPath || ''
+  id.value = key
+  const connectedAt = performance.now()
+  try {
+    resizeToFit()
+    if (saved.snapshot) {
+      await new Promise<void>((resolve) => terminal.write(saved.snapshot!, resolve))
+    }
+    pendingAdopted = undefined
+    resizer.resetSession(key, 0, 0)
+    resizer.immediate()
+    if (props.active && props.focused) focusActivePane()
+    while (!disposed) {
+      const { data, disconnected, handoff } = await Sessions.Read(key)
+      if (disposed || key !== id.value) return
+      if (handoff) return
+      if (!data) {
+        ended.value = disconnected ? '连接已中断' : '会话已结束'
+        if (disconnected) {
+          if (performance.now() - connectedAt >= 30000) reset()
+          schedule()
+        }
+        return
+      }
+      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+      await new Promise<void>((resolve) => terminal.write(bytes, resolve))
+      if (!isConptyModeInitOnly(bytes)) resizer.onOutput()
+      commandNotifier?.onOutput(terminal.buffer.active.type === 'alternate')
+      schedulePromptCwdScan()
+    }
+  } catch (e) {
+    fail(e)
+  } finally {
+    opening.value = false
+    awaitingOutput.value = false
+    pending.value = false
+    connecting = undefined
+    finish()
+    running = false
+    if (pendingStart && !disposed) {
+      pendingStart = false
+      void start(false)
+    }
+  }
+}
+
+function getTransferPayload(): TerminalPaneTransfer {
+  if (pendingAdopted) {
+    return {
+      ...pendingAdopted,
+      paneKey: props.paneKey,
+      host: props.host ?? undefined,
+      shell: props.host ? undefined : props.shell,
+      skipForwards: props.skipForwards,
+    }
+  }
+  const snap = terminal ? serializeTerminalBuffer(terminal) : undefined
+  return {
+    paneKey: props.paneKey,
+    host: props.host ?? undefined,
+    shell: props.host ? undefined : props.shell,
+    sessionId: id.value,
+    snapshot: snap?.snapshot || '',
+    altScreen: snap?.altScreen || false,
+    cursorX: snap?.cursorX || 0,
+    cursorY: snap?.cursorY || 0,
+    cwd: currentCwd.value,
+    canMonitor: canMonitor.value,
+    canForward: canForward.value,
+    wslDistro: wslDistro.value,
+    logPath: logPath.value,
+    conpty: sessionConpty,
+    skipForwards: props.skipForwards,
+  }
+}
+
 watch(terminalColors, (colors) => {
   terminal.options.theme = colors
 })
@@ -724,6 +951,7 @@ function connectionKey(host: Host | null): string {
     user: host.user,
     auth: host.auth,
     hasSecret: !!host.hasSecret,
+    keyId: host.keyId ?? '',
     keyFingerprint: host.keyFingerprint ?? '',
     identityFile: host.identityFile ?? '',
     agentForward: !!host.agentForward,
@@ -742,11 +970,15 @@ watch(
     // Host connection settings changed while this tab is open: clear stale
     // login/jump state and cancel automatic reconnect so a manual reconnect
     // cleanly uses the updated settings without reusing an old challenge.
+    const wasWaiting = !!prompt.value
     prompt.value = undefined
     login = {}
     lastJump = undefined
     lastJumps = undefined
     stop()
+    if (wasWaiting && !id.value && !running && !ended.value) {
+      ended.value = '已取消连接'
+    }
   },
 )
 
@@ -760,20 +992,28 @@ function changeDirectory(path: string): 'ok' | 'disconnected' | 'unsupported' {
 }
 
 watch(
-  [id, canMonitor, currentCwd, wslDistro],
-  ([sessionId, monitor, cwd, distro]) => {
-    emit('state', { sessionId, connected: !!sessionId, canMonitor: monitor, cwd, wslDistro: distro })
+  [id, canMonitor, canForward, currentCwd, wslDistro],
+  ([sessionId, monitor, forward, cwd, distro]) => {
+    emit('state', { sessionId, connected: !!sessionId, canMonitor: monitor, canForward: forward, cwd, wslDistro: distro })
   },
   { immediate: true },
 )
 
 defineExpose({
   focus: focusActivePane,
+  fitNow: () => resizer.immediate(),
   search,
   openSnippets: () => {
     if (id.value) openSnippets()
   },
+  pasteSnippet: (text: string, execute = false) => {
+    if (disposed || !id.value) return false
+    terminal.focus()
+    input.paste(text, execute)
+    return true
+  },
   changeDirectory,
+  getTransferPayload,
 })
 onMounted(() => {
   terminal = new Terminal({
@@ -790,6 +1030,7 @@ onMounted(() => {
   fit = new FitAddon()
   terminal.loadAddon(fit)
   terminal.open(surface.value!)
+  stabilizeTerminalCellMetrics(terminal as never)
   terminal.loadAddon(new ScrollbarAddon())
   terminal.parser.registerOscHandler(7, (data) => {
     const dir = props.host || wslDistro.value ? parseOsc7Path(data) : parseWindowsOsc7Path(data, props.shell)
@@ -825,6 +1066,30 @@ onMounted(() => {
     () => (highlightsEnabled.value ? highlightRules.value : []),
     () => activeTheme.value,
   )
+  linkDisposable = terminal.registerLinkProvider(
+    createTerminalLinkProvider(terminal, {
+      onOpen: openTerminalUrl,
+      onHover: (url) => {
+        hoveredLink.value = url
+      },
+      onLeave: () => {
+        hoveredLink.value = ''
+      },
+    }),
+  )
+  terminal.onScroll(() => {
+    if (hoveredLink.value) hoveredLink.value = ''
+  })
+  commandNotifier = createCommandNotifier({
+    isEnabled: () => commandNotifyEnabled.value,
+    isBackground: () =>
+      !props.active || !props.focused || (typeof document !== 'undefined' && document.hidden),
+    onNotify: (durationMs, exitCode) => notifyCommandComplete(props.title, durationMs, exitCode),
+  })
+  terminal.parser.registerOscHandler(133, (data) => {
+    commandNotifier?.onOsc133(data)
+    return false
+  })
   input = bindTerminalInput(terminal, {
     session: () => id.value,
     send,
@@ -839,11 +1104,18 @@ onMounted(() => {
     },
     split: (direction) => {
       const action = props.paneActions().find((item) => item.command === direction)
-      if (action && !action.disabled) action.run()
+      if (action && !action.disabled) action.run?.()
     },
   })
   terminal.onSelectionChange(() => (hasSelection.value = terminal.hasSelection()))
-  observer = new ResizeObserver(resizer.schedule)
+  observer = new ResizeObserver(() => {
+    if (!props.active) return
+    if (sidebarFolding.value) {
+      deferredFit = true
+      return
+    }
+    resizer.schedule()
+  })
   observer.observe(surface.value!)
   unregisterBroadcast = broadcast.register({
     id: paneId,
@@ -854,25 +1126,53 @@ onMounted(() => {
     ready: () => !!id.value && !disposed,
     write: (text) => {
       const key = id.value
-      if (key) writeSession(key, text)
+      if (!key) return
+      startupRunner?.onUserInput()
+      writeSession(key, text)
+    },
+    paste: (rawText) => {
+      const key = id.value
+      if (!key || !rawText) return
+      startupRunner?.onUserInput()
+      const payload = terminal.modes.bracketedPasteMode ? `\x1b[200~${rawText}\x1b[201~` : rawText
+      writeSession(key, payload)
     },
   })
   focusActivePane()
-  void start()
+  if (props.adopted?.sessionId) void adopt(props.adopted)
+  else void start()
 })
 watch([() => props.title, targetDetail], ([title, detail]) => {
   broadcast.updateTarget(paneId, { title, detail })
 })
+let deferredFit = false
 watch(
   () => props.active,
   (active) => {
     resizer.cancel()
-    if (!active) return
+    if (!active) {
+      hoveredLink.value = ''
+      return
+    }
+    if (sidebarFolding.value) {
+      deferredFit = true
+      return
+    }
+    deferredFit = false
     // Fit the incoming tab before its first paint.
     resizer.immediate()
   },
   { flush: 'post' },
 )
+watch(sidebarFolding, (folding) => {
+  if (folding) {
+    resizer.cancel()
+    return
+  }
+  if (!deferredFit) return
+  deferredFit = false
+  if (props.active) resizer.immediate()
+})
 watch(
   () => props.active && props.focused,
   (focused) => {
@@ -955,9 +1255,13 @@ watch(
 
 onBeforeUnmount(() => {
   disposed = true
+  clearLocalStartingTimer()
   cancelPaneDrag()
   hostStatus?.clear(statusKey)
   unregisterBroadcast?.()
+  linkDisposable?.dispose()
+  commandNotifier?.dispose()
+  hoveredLink.value = ''
   highlighter?.dispose()
   input?.dispose()
   window.removeEventListener('mouseup', finishSelection)
@@ -991,8 +1295,16 @@ onUnmounted(() => terminal?.dispose())
       <div class="pane-head-title">
         <GripVertical :size="12" class="pane-grip" aria-hidden="true" />
         <span class="pane-dot" :data-connected="id && !ended ? '' : undefined" aria-hidden="true" />
+        <component
+          :is="paneHeadIcon"
+          v-if="mixedHosts"
+          :size="12"
+          class="pane-host-icon"
+          :style="paneHeadIconStyle"
+          aria-hidden="true"
+        />
         <span class="pane-name truncate">
-          {{ paneCount > 1 ? t('分屏 {0}', paneIndex ?? paneKey + 1) : t('终端') }}
+          {{ mixedHosts ? title : paneCount > 1 ? t('分屏 {0}', paneIndex ?? paneKey + 1) : t('终端') }}
         </span>
         <span v-if="currentCwd" class="pane-cwd truncate">{{ currentCwd }}</span>
       </div>
@@ -1012,11 +1324,15 @@ onUnmounted(() => terminal?.dispose())
         <div
           ref="surface"
           class="surface"
-          @pointerdown.left="searching = false"
+          @pointerdown.left="onSurfacePointerDown"
           @mousedown.capture.left="startSelection"
         />
       </ActionMenu>
       <TerminalSearch v-if="searching" ref="searchBox" :terminal="terminal" @close="closeSearch" />
+      <div v-if="hoveredLink" class="link-hint popup popup-surface" data-state="open" aria-hidden="true">
+        <span class="link-hint-key">{{ t('Ctrl + 点击打开') }}</span>
+        <span class="link-hint-url truncate">{{ hoveredLink }}</span>
+      </div>
       <div v-if="logPath" class="log-pill popup popup-surface" data-state="open" role="status">
         <AppTooltip :text="logPath" side="top">
           <span class="log-status">
@@ -1027,8 +1343,8 @@ onUnmounted(() => terminal?.dispose())
         <button type="button" class="log-stop" @click="stopLog">{{ t('停止') }}</button>
       </div>
     </div>
-    <CommandSnippets :open="!!snippetSession" @close="snippetSession = ''" @insert="insertSnippet" />
-    <HighlightRules :open="highlightOpen" @close="highlightOpen = false" />
+    <CommandSnippets v-if="snippetsMounted" :open="!!snippetSession" @close="snippetSession = ''" @insert="insertSnippet" />
+    <HighlightRules v-if="highlightMounted" :open="highlightOpen" @close="highlightOpen = false" />
     <div v-if="statusVisible" class="ended" role="status">
       <div class="ended-message">
         <LoaderCircle v-if="pending || isConnecting" :size="14" class="status-spin loading-spin" aria-hidden="true" />
@@ -1056,7 +1372,7 @@ onUnmounted(() => terminal?.dispose())
       </div>
     </div>
     <SessionLogin
-      v-if="host"
+      v-if="host && loginMounted"
       :open="active && focused && !!prompt"
       :host="host"
       :prompt="prompt"
@@ -1064,7 +1380,7 @@ onUnmounted(() => terminal?.dispose())
       @close="cancelLogin"
     />
     <SavePasswordDialog
-      v-if="host"
+      v-if="host && savePasswordMounted"
       :open="active && focused && !!pendingSavePassword && !prompt"
       :host="host"
       :secret="pendingSavePassword"
@@ -1132,6 +1448,10 @@ onUnmounted(() => terminal?.dispose())
 .pane-dot[data-connected] {
   background: var(--status-connected);
 }
+.pane-host-icon {
+  flex: none;
+  color: var(--muted);
+}
 .pane-name {
   font-weight: 540;
   white-space: nowrap;
@@ -1188,6 +1508,29 @@ onUnmounted(() => terminal?.dispose())
    rectangle fills unused columns and rows even while the mouse is moving. */
 .surface :deep(.xterm-selection) {
   display: none;
+}
+.link-hint {
+  position: absolute;
+  bottom: 8px;
+  left: 18px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(440px, calc(100% - 140px));
+  padding: 4px 10px;
+  font-size: 12px;
+  pointer-events: none;
+}
+.link-hint-key {
+  flex: none;
+  color: var(--accent);
+  font-weight: 500;
+}
+.link-hint-url {
+  color: var(--muted);
+  font: 11.5px/1.3 var(--mono);
+  min-width: 0;
 }
 .log-pill {
   position: absolute;

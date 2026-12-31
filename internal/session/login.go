@@ -69,6 +69,7 @@ type OpenResult struct {
 	JumpIndex   int         `json:"jumpIndex,omitempty"`
 	Fingerprint string      `json:"fingerprint"`
 	CanMonitor  bool        `json:"canMonitor,omitempty"`
+	CanForward  bool        `json:"canForward,omitempty"`
 	WslDistro   string      `json:"wslDistro,omitempty"`
 }
 
@@ -90,7 +91,7 @@ func (s *sshConnector) resolve(target *host.Host) (*host.Host, error) {
 		return nil, err
 	}
 	if h.ID == "" {
-		if h.HasSecret {
+		if h.UsesStoredCredential() {
 			return nil, host.ErrNotFound
 		}
 		return &h, nil
@@ -109,7 +110,7 @@ func (s *sshConnector) resolve(target *host.Host) (*host.Host, error) {
 // to a pending login or a reconnect from an existing tab.
 func sameConnection(a, b host.Host) bool {
 	return a.ID == b.ID && a.Address == b.Address && a.Port == b.Port && a.User == b.User &&
-		a.Auth == b.Auth && a.HasSecret == b.HasSecret && a.KeyFingerprint == b.KeyFingerprint &&
+		a.Auth == b.Auth && a.HasSecret == b.HasSecret && a.KeyID == b.KeyID && a.KeyFingerprint == b.KeyFingerprint &&
 		a.IdentityFile == b.IdentityFile && a.AgentForward == b.AgentForward && a.Proxy == b.Proxy &&
 		a.StartupCommand == b.StartupCommand &&
 		slices.Equal(a.JumpChain(), b.JumpChain()) && slices.Equal(a.Forwards, b.Forwards)
@@ -117,11 +118,11 @@ func sameConnection(a, b host.Host) bool {
 
 func secretHostIDs(target *host.Host, jumps []host.Host) []string {
 	var ids []string
-	if target != nil && target.HasSecret && target.ID != "" {
+	if target != nil && target.UsesStoredCredential() && target.ID != "" {
 		ids = append(ids, target.ID)
 	}
 	for _, hop := range jumps {
-		if hop.HasSecret && hop.ID != "" {
+		if hop.UsesStoredCredential() && hop.ID != "" {
 			ids = append(ids, hop.ID)
 		}
 	}
@@ -177,14 +178,16 @@ func (s *sshConnector) login(ctx context.Context, target *host.Host, login Login
 		return nil, result, err
 	}
 	canMonitor := false
+	canForward := false
 	wslDistro := ""
 	if term, ok := t.(*terminal); ok {
 		if term.sshClient != nil || term.local {
 			canMonitor = true
 		}
+		canForward = term.forwards != nil
 		wslDistro = term.wslDistro
 	}
-	return t, OpenResult{Jump: jumpAt(jumps, 0), Jumps: jumps, CanMonitor: canMonitor, WslDistro: wslDistro}, nil
+	return t, OpenResult{Jump: jumpAt(jumps, 0), Jumps: jumps, CanMonitor: canMonitor, CanForward: canForward, WslDistro: wslDistro}, nil
 }
 
 func loginFailure(ctx context.Context, jumps []host.Host, err error) (OpenResult, error) {

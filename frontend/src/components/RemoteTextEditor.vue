@@ -57,7 +57,7 @@ watch(
   >
     <div ref="panel" class="text-editor" data-autofocus tabindex="-1" @focus.self="focus" @keydown.capture="saveByKey">
       <div class="tools">
-        <AppTooltip :text="path"
+        <AppTooltip :text="path" when-truncated
           ><bdi class="truncate">{{ path }}</bdi></AppTooltip
         >
         <EditorTools :file="file" tooltip-side="bottom" @reload="focus(); request(file, 'reload')" />

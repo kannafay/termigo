@@ -131,8 +131,9 @@ func Transfer(ctx context.Context, client *sftp.Client, req TransferRequest, met
 	if err != nil {
 		// Keep a resumable single-file partial on mid-copy network/transport failure
 		// so a retry or reconnect can continue from the written offset. Always remove
-		// staging files on explicit cancellation, source mutation, or publish failure.
-		if !resumable || copied || errors.Is(err, context.Canceled) || errors.Is(err, errSourceChanged) || errors.Is(err, errSourceSizeChanged) {
+		// staging files when 0 bytes were written, on explicit cancellation, source
+		// mutation, or publish failure.
+		if !resumable || copied || t.meter.bytes.Load() == 0 || errors.Is(err, context.Canceled) || errors.Is(err, errSourceChanged) || errors.Is(err, errSourceSizeChanged) {
 			t.rollback()
 		}
 		return TransferResult{}, err
@@ -152,13 +153,19 @@ func resumePartName(req TransferRequest, source fs.FileInfo) string {
 	return fmt.Sprintf(".termigo-resume-%x.part", h.Sum(nil)[:8])
 }
 
+func (t *transfer) touch() {
+	if t.activity != nil {
+		t.activity()
+	}
+}
+
 func (t *transfer) destination(ctx context.Context, req TransferRequest, directory bool) (TransferResult, fs.FileInfo, error) {
 	name := req.Name
 	for n := 1; ; n++ {
 		if err := ctx.Err(); err != nil {
 			return TransferResult{}, nil, err
 		}
-		t.activity()
+		t.touch()
 		var target fs.FileInfo
 		var err error
 		if t.upload {
@@ -281,7 +288,7 @@ func (t *transfer) publish(ctx context.Context, dir, tmp, name string, size int6
 // transport can leave a remote .part, but never requires deleting a target.
 func (t *transfer) rollback() {
 	for i := len(t.created) - 1; i >= 0; i-- {
-		t.activity()
+		t.touch()
 		item := t.created[i]
 		if !t.upload {
 			_ = t.local.Remove(item.name)

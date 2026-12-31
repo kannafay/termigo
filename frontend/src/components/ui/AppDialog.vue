@@ -105,7 +105,7 @@ function requestClose(open: boolean) {
       >
         <div class="heading" :class="{ 'rail-head': flush && !!railHeader }">
           <DialogTitle class="title">
-            <component :is="icon" v-if="icon" :size="17" aria-hidden="true" />
+            <component :is="icon" v-if="icon" :size="flush && railHeader ? 16 : 17" aria-hidden="true" />
             {{ title }}
           </DialogTitle>
           <span v-if="flush && railHeader" class="rail-heading">
@@ -234,7 +234,8 @@ function requestClose(open: boolean) {
 .dialog.flush .heading.rail-head .title {
   width: var(--dialog-rail-width);
   flex: none;
-  padding-inline: 22px 12px;
+  padding-inline: 20px 12px;
+  font-size: 16px;
 }
 .rail-heading {
   display: flex;

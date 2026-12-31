@@ -2,9 +2,9 @@ import { t } from './i18n.ts'
 import { computed, shallowRef, watch } from 'vue'
 
 export const themeOptions = [
-  { value: 'dark', get label() { return t('深色') } },
-  { value: 'light', get label() { return t('浅色') } },
   { value: 'system', get label() { return t('跟随系统') } },
+  { value: 'light', get label() { return t('浅色') } },
+  { value: 'dark', get label() { return t('深色') } },
 ] as const
 type ThemeMode = (typeof themeOptions)[number]['value']
 export type Theme = Exclude<ThemeMode, 'system'>

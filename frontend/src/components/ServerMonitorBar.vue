@@ -3,10 +3,12 @@ import { t } from '../i18n.ts'
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { Activity, ArrowDownUp, ChevronUp, Cpu, Gauge, HardDrive, MemoryStick, RefreshCw, X } from 'lucide-vue-next'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
-import { Sessions, type ServerMetrics } from '../desktop'
+import { Sessions, type DiskMetric, type NetMetric, type ServerMetrics } from '../desktop'
 import { message, rawMessage } from '../errors'
-import { formatBytePair, formatRate, formatUptime, metricSeverity } from '../terminal/monitor'
+import { formatBytePair, formatCompactBytes, formatRate, formatUptime, metricSeverity } from '../terminal/monitor'
+import { sidebarFolding } from '../composables/sidebarMotion'
 import AppTooltip from './ui/AppTooltip.vue'
+import ScrollArea from './ui/ScrollArea.vue'
 
 const props = defineProps<{ sessionId: string; active: boolean; local?: boolean; wsl?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -25,6 +27,7 @@ let hoverCloseTimer: number | undefined
 let timer: number | undefined
 let disposed = false
 let generation = 0
+let activeRun = 0
 let sampleCount = 0
 
 function clearHoverTimers() {
@@ -82,8 +85,16 @@ function stopPolling() {
 
 async function poll(manual = false) {
   if (disposed || !props.active || !props.sessionId) return
+  if (activeRun === generation && activeRun > 0) {
+    if (manual) {
+      manualRefreshing.value = true
+      error.value = ''
+    }
+    return
+  }
   stopPolling()
   const run = ++generation
+  activeRun = run
   const sid = props.sessionId
   if (manual) {
     manualRefreshing.value = true
@@ -106,19 +117,45 @@ async function poll(manual = false) {
       timer = window.setTimeout(() => void poll(), 5000)
     }
   } finally {
+    if (activeRun === run) activeRun = 0
     if (run === generation) manualRefreshing.value = false
   }
 }
 
 let observer: ResizeObserver | undefined
+let needsMeasure = false
+
+function measureBar() {
+  const w = barEl.value?.clientWidth
+  if (w) barWidth.value = w
+  needsMeasure = false
+}
+
 onMounted(() => {
   if (!barEl.value) return
-  barWidth.value = barEl.value.clientWidth || 900
+  if (props.active && !sidebarFolding.value) measureBar()
+  else needsMeasure = true
   observer = new ResizeObserver(() => {
-    if (barEl.value?.clientWidth) barWidth.value = barEl.value.clientWidth
+    if (!props.active || sidebarFolding.value) {
+      needsMeasure = true
+      return
+    }
+    measureBar()
   })
   observer.observe(barEl.value)
 })
+
+watch(
+  [() => props.active, sidebarFolding],
+  ([active, folding]) => {
+    if (!active) {
+      needsMeasure = true
+      return
+    }
+    if (!folding && needsMeasure) measureBar()
+  },
+  { flush: 'post' },
+)
 
 watch(
   [() => props.sessionId, () => props.active],
@@ -138,6 +175,8 @@ watch(
     }
     stopPolling()
     generation++
+    activeRun = 0
+    manualRefreshing.value = false
     if (sid && active) void poll()
   },
   { immediate: true },
@@ -146,18 +185,33 @@ watch(
 onBeforeUnmount(() => {
   disposed = true
   generation++
+  activeRun = 0
+  manualRefreshing.value = false
   stopPolling()
   clearHoverTimers()
   observer?.disconnect()
 })
 
+function clampPct(v: number | undefined): number {
+  if (v === undefined || !Number.isFinite(v)) return 0
+  return Math.max(0, Math.min(100, v))
+}
+
+function diskTag(d: DiskMetric): string {
+  return d.label || d.filesystem || ''
+}
+
+function diskTitle(d: DiskMetric): string {
+  return d.label ? `${d.mount} ${d.label}` : d.mount
+}
+
 const cpuText = computed(() => {
   const v = metrics.value?.cpuPercent
   return v === undefined || v < 0 ? '—' : `${Math.round(v)}%`
 })
-const cpuPct = computed(() => Math.max(0, Math.min(100, metrics.value?.cpuPercent ?? 0)))
-const memPct = computed(() => Math.max(0, Math.min(100, metrics.value?.memPercent ?? 0)))
-const diskPct = computed(() => Math.max(0, Math.min(100, metrics.value?.diskPercent ?? 0)))
+const cpuPct = computed(() => clampPct(metrics.value?.cpuPercent))
+const memPct = computed(() => clampPct(metrics.value?.memPercent))
+const diskPct = computed(() => clampPct(metrics.value?.diskPercent))
 const uptimeText = computed(() => formatUptime(metrics.value?.uptimeSeconds ?? 0))
 const hasLoad = computed(() => (metrics.value?.load1 ?? -1) >= 0)
 const diskLabelText = computed(() =>
@@ -166,6 +220,113 @@ const diskLabelText = computed(() =>
 const monitorTitle = computed(() =>
   props.local ? (props.wsl ? t('WSL 资源') : t('本机资源')) : t('服务器资源'),
 )
+
+const procsText = computed(() => {
+  const m = metrics.value
+  if (!m?.procsTotal) return ''
+  if (m.procsRunning && m.procsRunning > 0) return t('{0}/{1} 任务', m.procsRunning, m.procsTotal)
+  return t('{0} 进程', m.procsTotal)
+})
+
+const cpuBreakdown = computed<string[]>(() => {
+  const m = metrics.value
+  if (!m || m.cpuUserPercent < 0 || m.cpuSysPercent < 0) return []
+  const parts = [
+    t('用户 {0}%', m.cpuUserPercent.toFixed(1)),
+    t('系统 {0}%', m.cpuSysPercent.toFixed(1)),
+  ]
+  if (m.cpuIOWaitPercent > 0) parts.push(`I/O ${m.cpuIOWaitPercent.toFixed(1)}%`)
+  return parts
+})
+
+const cpuTooltip = computed(() => {
+  const m = metrics.value
+  const head = m?.cpuCores
+    ? `${t('CPU 使用率：{0}', cpuText.value)} · ${t('{0} 核', m.cpuCores)}`
+    : t('CPU 使用率：{0}', cpuText.value)
+  return cpuBreakdown.value.length ? `${head}\n${cpuBreakdown.value.join(' · ')}` : head
+})
+
+const memMetaParts = computed<string[]>(() => {
+  const m = metrics.value
+  if (!m) return []
+  const parts: string[] = []
+  if (m.memAvail && m.memAvail > 0) parts.push(t('可用 {0}', formatCompactBytes(m.memAvail)))
+  if (m.memCached && m.memCached > 0) parts.push(t('缓存 {0}', formatCompactBytes(m.memCached)))
+  return parts
+})
+
+const hasSwap = computed(() => (metrics.value?.swapTotal ?? 0) > 0)
+const swapPct = computed(() => clampPct(metrics.value?.swapPercent))
+const swapLabel = computed(() => (metrics.value?.swapKind === 'commit' ? t('虚拟内存') : t('交换内存')))
+
+const memTooltip = computed(() => {
+  const m = metrics.value
+  if (!m || m.memTotal <= 0) return ''
+  const lines = [t('内存：{0} ({1}%)', formatBytePair(m.memUsed, m.memTotal), m.memPercent.toFixed(1))]
+  if (hasSwap.value && m.swapTotal) {
+    lines.push(t('{0}：{1} ({2}%)', swapLabel.value, formatBytePair(m.swapUsed ?? 0, m.swapTotal), (m.swapPercent ?? 0).toFixed(1)))
+  }
+  return lines.join('\n')
+})
+
+const disksList = computed<DiskMetric[]>(() => {
+  const m = metrics.value
+  if (!m) return []
+  if (m.disks && m.disks.length > 0) return m.disks
+  if (m.diskTotal > 0) {
+    return [{
+      mount: m.diskLabel || '/',
+      used: m.diskUsed,
+      total: m.diskTotal,
+      percent: m.diskPercent,
+    }]
+  }
+  return []
+})
+
+const singleDisk = computed(() => (disksList.value.length === 1 ? disksList.value[0] : undefined))
+
+const diskTooltip = computed(() => {
+  const list = disksList.value
+  if (!list.length) return ''
+  if (list.length === 1) {
+    const d = list[0]!
+    const name = d.label ? diskTitle(d) : diskLabelText.value
+    return t('{0}：{1} ({2}%)', name, formatBytePair(d.used, d.total), d.percent.toFixed(1))
+  }
+  return list
+    .map((d) => t('{0}：{1} ({2}%)', diskTitle(d), formatBytePair(d.used, d.total), d.percent.toFixed(1)))
+    .join('\n')
+})
+
+const hasNetTotals = computed(() => {
+  const m = metrics.value
+  return Boolean(m && ((m.netRxTotal ?? 0) > 0 || (m.netTxTotal ?? 0) > 0))
+})
+
+const netInterfaces = computed<NetMetric[]>(() => {
+  const list = metrics.value?.netInterfaces
+  if (!list?.length) return []
+  const active = list.filter(
+    (item) => item.rxPerSec > 0 || item.txPerSec > 0 || (item.rxTotal ?? 0) > 0 || (item.txTotal ?? 0) > 0,
+  )
+  return (active.length ? active : list).slice(0, 4)
+})
+
+const singleNetInterface = computed(() =>
+  netInterfaces.value.length === 1 ? netInterfaces.value[0] : undefined,
+)
+
+const netStacked = computed(() => hasNetTotals.value || netInterfaces.value.length > 1)
+
+const netTooltip = computed(() => {
+  const m = metrics.value
+  if (!m || m.netRxPerSec < 0) return ''
+  const head = t('网络：下行 {0} · 上行 {1}', formatRate(m.netRxPerSec), formatRate(m.netTxPerSec))
+  if (!hasNetTotals.value) return head
+  return `${head}\n${t('累计：下行 {0} · 上行 {1}', formatCompactBytes(m.netRxTotal ?? 0), formatCompactBytes(m.netTxTotal ?? 0))}`
+})
 
 const showMeters = computed(() => barWidth.value >= 380)
 const showDisk = computed(() => barWidth.value >= 340)
@@ -176,7 +337,7 @@ const hiddenCount = computed(() => {
   const m = metrics.value
   if (!m) return 0
   let hidden = 0
-  if (m.diskTotal > 0 && !showDisk.value) hidden++
+  if (disksList.value.length > 0 && !showDisk.value) hidden++
   if (m.netRxPerSec >= 0 && !showNet.value) hidden++
   if (hasLoad.value && !showLoad.value) hidden++
   return hidden
@@ -190,7 +351,7 @@ const hiddenCount = computed(() => {
       <span class="m-error truncate">{{ message(error) }}</span>
     </template>
     <template v-else-if="metrics">
-      <AppTooltip :text="t('CPU 使用率：{0}', cpuText)" side="top">
+      <AppTooltip :text="cpuTooltip" side="top">
         <span class="metric" :data-level="metrics.cpuPercent >= 0 ? metricSeverity(metrics.cpuPercent) : 'normal'">
           <Cpu :size="13" class="m-icon" aria-hidden="true" />
           <span class="m-val">{{ cpuText }}</span>
@@ -198,11 +359,7 @@ const hiddenCount = computed(() => {
         </span>
       </AppTooltip>
 
-      <AppTooltip
-        v-if="metrics.memTotal > 0"
-        :text="t('内存：{0} ({1}%)', formatBytePair(metrics.memUsed, metrics.memTotal), metrics.memPercent.toFixed(1))"
-        side="top"
-      >
+      <AppTooltip v-if="metrics.memTotal > 0" :text="memTooltip" side="top">
         <span class="metric" :data-level="metricSeverity(metrics.memPercent)">
           <MemoryStick :size="13" class="m-icon" aria-hidden="true" />
           <span class="m-val">{{ formatBytePair(metrics.memUsed, metrics.memTotal) }}</span>
@@ -210,11 +367,7 @@ const hiddenCount = computed(() => {
         </span>
       </AppTooltip>
 
-      <AppTooltip
-        v-if="metrics.diskTotal > 0 && showDisk"
-        :text="t('{0}：{1} ({2}%)', diskLabelText, formatBytePair(metrics.diskUsed, metrics.diskTotal), metrics.diskPercent.toFixed(1))"
-        side="top"
-      >
+      <AppTooltip v-if="disksList.length > 0 && showDisk" :text="diskTooltip" side="top">
         <span class="metric" :data-level="metricSeverity(metrics.diskPercent)">
           <HardDrive :size="13" class="m-icon" aria-hidden="true" />
           <span class="m-val">{{ Math.round(metrics.diskPercent) }}%</span>
@@ -222,11 +375,7 @@ const hiddenCount = computed(() => {
         </span>
       </AppTooltip>
 
-      <AppTooltip
-        v-if="metrics.netRxPerSec >= 0 && showNet"
-        :text="t('网络：下行 {0} · 上行 {1}', formatRate(metrics.netRxPerSec), formatRate(metrics.netTxPerSec))"
-        side="top"
-      >
+      <AppTooltip v-if="metrics.netRxPerSec >= 0 && showNet" :text="netTooltip" side="top">
         <span class="metric net">
           <ArrowDownUp :size="13" class="m-icon" aria-hidden="true" />
           <span class="m-val">↓{{ formatRate(metrics.netRxPerSec) }} ↑{{ formatRate(metrics.netTxPerSec) }}</span>
@@ -286,18 +435,30 @@ const hiddenCount = computed(() => {
             <div class="pop-body">
               <div class="pop-head">
                 <span class="pop-title">{{ monitorTitle }}</span>
-                <span v-if="uptimeText" class="pop-uptime">{{ t('运行 {0}', uptimeText) }}</span>
+                <span v-if="procsText || uptimeText" class="pop-head-meta">
+                  <span v-if="procsText">{{ procsText }}</span>
+                  <span v-if="procsText && uptimeText" class="pop-dot" aria-hidden="true">·</span>
+                  <span v-if="uptimeText">{{ t('运行 {0}', uptimeText) }}</span>
+                </span>
               </div>
               <div class="pop-card">
                 <div class="pop-row stacked" :data-level="metrics.cpuPercent >= 0 ? metricSeverity(metrics.cpuPercent) : 'normal'">
                   <div class="pop-line">
-                    <span class="pop-label"><Cpu :size="13" aria-hidden="true" />CPU</span>
+                    <span class="pop-label">
+                      <Cpu :size="13" aria-hidden="true" />
+                      <span>CPU</span>
+                      <span v-if="metrics.cpuCores" class="pop-tag">{{ t('{0} 核', metrics.cpuCores) }}</span>
+                    </span>
                     <span class="pop-val">{{ cpuText }}</span>
                   </div>
                   <span class="pop-meter" aria-hidden="true">
                     <span class="fill" :style="{ width: cpuPct + '%', minWidth: cpuPct > 0 ? '4px' : '0' }" />
                   </span>
+                  <div v-if="cpuBreakdown.length" class="pop-meta-line">
+                    <span v-for="part in cpuBreakdown" :key="part">{{ part }}</span>
+                  </div>
                 </div>
+
                 <div v-if="metrics.memTotal > 0" class="pop-row stacked" :data-level="metricSeverity(metrics.memPercent)">
                   <div class="pop-line">
                     <span class="pop-label"><MemoryStick :size="13" aria-hidden="true" />{{ t('内存') }}</span>
@@ -309,26 +470,134 @@ const hiddenCount = computed(() => {
                   <span class="pop-meter" aria-hidden="true">
                     <span class="fill" :style="{ width: memPct + '%', minWidth: memPct > 0 ? '4px' : '0' }" />
                   </span>
+                  <div v-if="memMetaParts.length" class="pop-meta-line">
+                    <span v-for="part in memMetaParts" :key="part">{{ part }}</span>
+                  </div>
+                  <div v-if="hasSwap && metrics.swapTotal" class="pop-subrow" :data-level="metricSeverity(swapPct)">
+                    <div class="pop-line">
+                      <span class="pop-sub-label">{{ swapLabel }}</span>
+                      <span class="pop-right">
+                        <span class="pop-val dim">{{ formatBytePair(metrics.swapUsed ?? 0, metrics.swapTotal) }}</span>
+                        <span class="pop-sub">{{ Math.round(swapPct) }}%</span>
+                      </span>
+                    </div>
+                    <span class="pop-meter slim" aria-hidden="true">
+                      <span class="fill" :style="{ width: swapPct + '%', minWidth: swapPct > 0 ? '3px' : '0' }" />
+                    </span>
+                  </div>
                 </div>
-                <div v-if="metrics.diskTotal > 0" class="pop-row stacked" :data-level="metricSeverity(metrics.diskPercent)">
+
+                <div v-if="singleDisk" class="pop-row stacked" :data-level="metricSeverity(singleDisk.percent)">
                   <div class="pop-line">
-                    <span class="pop-label"><HardDrive :size="13" aria-hidden="true" />{{ diskLabelText }}</span>
+                    <span class="pop-label min-w-0">
+                      <HardDrive :size="13" aria-hidden="true" />
+                      <span class="truncate">{{ diskLabelText }}</span>
+                      <span v-if="diskTag(singleDisk)" class="pop-tag truncate">{{ diskTag(singleDisk) }}</span>
+                    </span>
                     <span class="pop-right">
-                      <span class="pop-val">{{ formatBytePair(metrics.diskUsed, metrics.diskTotal) }}</span>
-                      <span class="pop-sub">{{ Math.round(metrics.diskPercent) }}%</span>
+                      <span class="pop-val">{{ formatBytePair(singleDisk.used, singleDisk.total) }}</span>
+                      <span class="pop-sub">{{ Math.round(singleDisk.percent) }}%</span>
                     </span>
                   </div>
                   <span class="pop-meter" aria-hidden="true">
-                    <span class="fill" :style="{ width: diskPct + '%', minWidth: diskPct > 0 ? '4px' : '0' }" />
+                    <span class="fill" :style="{ width: clampPct(singleDisk.percent) + '%', minWidth: singleDisk.percent > 0 ? '4px' : '0' }" />
                   </span>
                 </div>
-                <div v-if="metrics.netRxPerSec >= 0" class="pop-row">
-                  <span class="pop-label"><ArrowDownUp :size="13" aria-hidden="true" />{{ t('网络') }}</span>
-                  <span class="pop-net">
-                    <span class="pop-val">↓{{ formatRate(metrics.netRxPerSec) }}</span>
-                    <span class="pop-val">↑{{ formatRate(metrics.netTxPerSec) }}</span>
-                  </span>
+
+                <div v-else-if="disksList.length > 1" class="pop-row stacked pop-disks">
+                  <div class="pop-line">
+                    <span class="pop-label">
+                      <HardDrive :size="13" aria-hidden="true" />
+                      <span>{{ t('磁盘') }}</span>
+                      <span class="pop-tag">{{ disksList.length }}</span>
+                    </span>
+                  </div>
+                  <ScrollArea v-if="disksList.length > 4" class="pop-disk-scroll" fade padding="0 8px 0 0">
+                    <div class="pop-disk-list">
+                      <div
+                        v-for="disk in disksList"
+                        :key="disk.mount"
+                        class="pop-disk-item"
+                        :data-level="metricSeverity(disk.percent)"
+                      >
+                        <div class="pop-line">
+                          <AppTooltip :text="diskTitle(disk)" side="top" when-truncated>
+                            <span class="pop-disk-name">
+                              <span class="pop-disk-mount truncate">{{ disk.mount }}</span>
+                              <span v-if="diskTag(disk)" class="pop-tag truncate">{{ diskTag(disk) }}</span>
+                            </span>
+                          </AppTooltip>
+                          <span class="pop-right">
+                            <span class="pop-val">{{ formatBytePair(disk.used, disk.total) }}</span>
+                            <span class="pop-sub">{{ Math.round(disk.percent) }}%</span>
+                          </span>
+                        </div>
+                        <span class="pop-meter slim" aria-hidden="true">
+                          <span class="fill" :style="{ width: clampPct(disk.percent) + '%', minWidth: disk.percent > 0 ? '3px' : '0' }" />
+                        </span>
+                      </div>
+                    </div>
+                  </ScrollArea>
+                  <div v-else class="pop-disk-list">
+                    <div
+                      v-for="disk in disksList"
+                      :key="disk.mount"
+                      class="pop-disk-item"
+                      :data-level="metricSeverity(disk.percent)"
+                    >
+                      <div class="pop-line">
+                        <AppTooltip :text="diskTitle(disk)" side="top" when-truncated>
+                          <span class="pop-disk-name">
+                            <span class="pop-disk-mount truncate">{{ disk.mount }}</span>
+                            <span v-if="diskTag(disk)" class="pop-tag truncate">{{ diskTag(disk) }}</span>
+                          </span>
+                        </AppTooltip>
+                        <span class="pop-right">
+                          <span class="pop-val">{{ formatBytePair(disk.used, disk.total) }}</span>
+                          <span class="pop-sub">{{ Math.round(disk.percent) }}%</span>
+                        </span>
+                      </div>
+                      <span class="pop-meter slim" aria-hidden="true">
+                        <span class="fill" :style="{ width: clampPct(disk.percent) + '%', minWidth: disk.percent > 0 ? '3px' : '0' }" />
+                      </span>
+                    </div>
+                  </div>
                 </div>
+
+                <div v-if="metrics.netRxPerSec >= 0" class="pop-row" :class="{ stacked: netStacked }">
+                  <div class="pop-line">
+                    <span class="pop-label min-w-0">
+                      <ArrowDownUp :size="13" aria-hidden="true" />
+                      <span>{{ t('网络') }}</span>
+                      <AppTooltip v-if="singleNetInterface" :text="singleNetInterface.name" side="top" when-truncated>
+                        <span class="pop-tag pop-net-tag truncate">{{ singleNetInterface.name }}</span>
+                      </AppTooltip>
+                    </span>
+                    <span class="pop-net">
+                      <span class="pop-val">↓{{ formatRate(metrics.netRxPerSec) }}</span>
+                      <span class="pop-val">↑{{ formatRate(metrics.netTxPerSec) }}</span>
+                    </span>
+                  </div>
+                  <div v-if="hasNetTotals" class="pop-meta-line split">
+                    <span>{{ t('累计') }}</span>
+                    <span class="pop-net">
+                      <span>↓{{ formatCompactBytes(metrics.netRxTotal ?? 0) }}</span>
+                      <span>↑{{ formatCompactBytes(metrics.netTxTotal ?? 0) }}</span>
+                    </span>
+                  </div>
+                  <div v-if="netInterfaces.length > 1" class="pop-ifaces">
+                    <div v-for="iface in netInterfaces" :key="iface.name" class="pop-iface-row">
+                      <AppTooltip :text="iface.name" side="top" when-truncated>
+                        <span class="pop-iface-name truncate">{{ iface.name }}</span>
+                      </AppTooltip>
+                      <span class="pop-net">
+                        <span class="pop-iface-val">↓{{ formatRate(iface.rxPerSec) }}</span>
+                        <span class="pop-iface-val">↑{{ formatRate(iface.txPerSec) }}</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
                 <div v-if="hasLoad" class="pop-row">
                   <span class="pop-label"><Gauge :size="13" aria-hidden="true" />{{ t('平均负载') }}</span>
                   <span class="pop-val">
@@ -418,6 +687,9 @@ const hiddenCount = computed(() => {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   overflow: hidden;
 }
+.pop-meter.slim {
+  height: 3px;
+}
 .fill {
   display: block;
   height: 100%;
@@ -425,15 +697,21 @@ const hiddenCount = computed(() => {
   background: var(--accent);
 }
 .metric[data-level='warn'] .fill,
-.pop-row[data-level='warn'] .fill {
+.pop-row[data-level='warn'] > .pop-meter .fill,
+.pop-subrow[data-level='warn'] .fill,
+.pop-disk-item[data-level='warn'] .fill {
   background: var(--broadcast);
 }
 .metric[data-level='high'] .fill,
-.pop-row[data-level='high'] .fill {
+.pop-row[data-level='high'] > .pop-meter .fill,
+.pop-subrow[data-level='high'] .fill,
+.pop-disk-item[data-level='high'] .fill {
   background: var(--error);
 }
 .metric[data-level='high'] .m-val,
-.pop-row[data-level='high'] .pop-val {
+.pop-row[data-level='high'] > .pop-line .pop-val,
+.pop-subrow[data-level='high'] .pop-val,
+.pop-disk-item[data-level='high'] .pop-val {
   color: var(--error);
 }
 .m-actions {
@@ -452,7 +730,7 @@ const hiddenCount = computed(() => {
   border-radius: 5px;
   color: var(--muted);
 }
-.m-btn:hover:not(:disabled) {
+.m-btn:not(.open):hover:not(:disabled) {
   background: var(--hover);
   color: var(--ink);
 }
@@ -483,7 +761,7 @@ const hiddenCount = computed(() => {
   --popup-scale: 0.96;
 }
 .pop-body {
-  width: 272px;
+  width: 316px;
   padding: 12px 14px 4px;
   display: grid;
 }
@@ -499,14 +777,24 @@ const hiddenCount = computed(() => {
   color: var(--ink);
   font-size: 12.5px;
   font-weight: 560;
+  white-space: nowrap;
 }
-.pop-uptime {
+.pop-head-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   color: var(--muted);
-  font: 11.5px/1 var(--mono);
+  font: 11px/1 var(--mono);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pop-dot {
+  opacity: 0.6;
 }
 .pop-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .pop-row {
   position: relative;
@@ -516,6 +804,7 @@ const hiddenCount = computed(() => {
   gap: 12px;
   min-height: 34px;
   padding: 8px 0;
+  min-width: 0;
 }
 .pop-row.stacked {
   flex-direction: column;
@@ -524,10 +813,12 @@ const hiddenCount = computed(() => {
   padding-block: 9px;
 }
 .pop-line {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-width: 0;
 }
 .pop-row + .pop-row::before {
   content: '';
@@ -551,23 +842,113 @@ const hiddenCount = computed(() => {
   color: var(--muted);
   flex-shrink: 0;
 }
+.pop-tag {
+  color: var(--muted);
+  font: 10.5px/1.2 var(--mono);
+  background: var(--group-surface);
+  border-radius: 4px;
+  padding: 1px 5px;
+  max-width: 96px;
+  flex-shrink: 0;
+}
+.pop-net-tag {
+  max-width: 108px;
+  flex-shrink: 1;
+}
+.pop-meta-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  font: 11px/1.25 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.pop-meta-line.split {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+.pop-subrow {
+  display: grid;
+  gap: 4px;
+  margin-top: 2px;
+}
+.pop-sub-label {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.pop-disk-scroll {
+  max-height: 176px;
+}
+.pop-disk-list {
+  display: grid;
+  gap: 8px;
+  padding-top: 2px;
+}
+.pop-disk-item {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.pop-disk-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.pop-disk-mount {
+  color: var(--ink);
+  font: 11.5px/1.2 var(--mono);
+}
+.pop-ifaces {
+  display: grid;
+  gap: 5px;
+  padding-top: 2px;
+}
+.pop-iface-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.pop-iface-name {
+  color: var(--muted);
+  font-size: 11px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.pop-iface-val {
+  color: var(--label);
+  font: 11px/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .pop-right {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex-shrink: 0;
 }
 .pop-net {
   display: inline-flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex-shrink: 0;
 }
 .pop-val {
   color: var(--ink);
   font: 11.5px/1.2 var(--mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.pop-val.dim {
+  color: var(--label);
+  font-size: 11px;
 }
 .pop-sub {
   color: var(--muted);

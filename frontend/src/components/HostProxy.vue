@@ -4,8 +4,10 @@ import { computed, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
 import { Check, Globe, LoaderCircle, Network, Radio, Search, Waypoints, X, Zap } from 'lucide-vue-next'
 import EndpointFields from './EndpointFields.vue'
 import JumpPicker from './JumpPicker.vue'
+import RouteTopology from './RouteTopology.vue'
 import { message, type Host, type ProxyNode } from '../desktop'
 import { hostJumpChain, validateJumpSelection, wouldCreateJumpCycle } from '../hosts/jumpChain'
+import { buildRouteTopology } from '../hosts/topology'
 import {
   filterProxyNodes,
   findProxyNode,
@@ -24,7 +26,6 @@ import {
 import { toast } from '../toast'
 import AppSelect, { type SelectOption } from './ui/AppSelect.vue'
 import AppTooltip from './ui/AppTooltip.vue'
-import ScrollArea from './ui/ScrollArea.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
 const props = defineProps<{ initial: Host; hosts: Host[] }>()
@@ -117,6 +118,28 @@ const filteredNodes = computed(() =>
 
 const missingBoundNode = computed(() => !!nodeId.value && !findProxyNode(nodeId.value))
 
+const currentProxyPreview = computed<Host['proxy']>(() => {
+  if (kind.value === 'direct' || kind.value === 'jump') return undefined
+  if (kind.value === 'global') return { type: 'global', address: '', port: 0, user: '' }
+  if (kind.value === 'node') return { type: 'node', address: '', port: 0, user: '', nodeId: nodeId.value }
+  return { type: kind.value, address: address.value, port: port.value, user: user.value }
+})
+
+const topologyHops = computed(() =>
+  buildRouteTopology({
+    targetLabel: props.initial.name,
+    targetAddress: props.initial.address,
+    targetPort: props.initial.port,
+    targetHost: props.initial.id ? props.initial : undefined,
+    mode: mode.value,
+    proxy: currentProxyPreview.value,
+    jumpIds: selected.value,
+    allHosts: props.hosts,
+    proxyNodes: proxyNodes.value,
+    globalProxyEndpoint: globalActiveEndpoint.value,
+  }),
+)
+
 function select(value: string) {
   if (value === 'custom') {
     if (kind.value === 'http' || kind.value === 'socks5') return
@@ -162,7 +185,7 @@ async function testNode(node: ProxyNode) {
     if (res.latencyMs > 0) {
       toast.success(t('「{0}」延迟 {1} ms', node.name, res.latencyMs))
     } else {
-      toast.error(res.error || t('节点测速失败'))
+      toast.error(res.error ? message(res.error) : t('节点测速失败'))
     }
   } catch (e) {
     toast.error(message(e))
@@ -248,6 +271,7 @@ defineExpose({ prepare })
         @update:model-value="select"
       />
     </div>
+    <RouteTopology v-if="topologyHops.length > 2 || (mode === 'jump' && selected.length > 0)" :hops="topologyHops" />
     <div v-if="kind === 'global'" class="global-summary">
       <div class="summary-head">
         <span class="summary-dot" :data-active="globalActiveEndpoint ? '' : undefined" aria-hidden="true" />
@@ -304,8 +328,7 @@ defineExpose({ prepare })
           <div v-if="!filteredNodes.length" class="empty-match">
             {{ t('没有匹配的代理节点') }}
           </div>
-          <ScrollArea v-else class="node-list-scroll" padding="0">
-            <div class="node-list" role="radiogroup" :aria-label="t('选择代理节点')">
+          <div v-else class="node-list" role="radiogroup" :aria-label="t('选择代理节点')">
               <div
                 v-for="node in filteredNodes"
                 :key="node.id"
@@ -344,7 +367,7 @@ defineExpose({ prepare })
                     </span>
                   </span>
                 </button>
-                <AppTooltip :text="node.lastError || t('点击测速')">
+                <AppTooltip :text="node.lastError ? message(node.lastError) : ''" :disabled="!node.lastError">
                   <button
                     type="button"
                     class="latency-pill"
@@ -358,7 +381,6 @@ defineExpose({ prepare })
                 </AppTooltip>
               </div>
             </div>
-          </ScrollArea>
       </div>
       <span v-if="issue === 'node'" class="warning" role="alert">{{ t('请选择一个代理节点') }}</span>
     </template>
@@ -378,41 +400,36 @@ defineExpose({ prepare })
       <span v-else-if="issue === 'limit'" class="warning" role="alert">{{ t('跳板链最多支持 8 级') }}</span>
       <span v-else-if="issue === 'missing'" class="warning" role="alert">{{ t('跳板机已不存在，请重新选择') }}</span>
     </template>
-    <ScrollArea v-else class="fields-scroll" padding="2px 24px 12px" fade>
-      <div class="fields">
-        <div class="endpoint-row">
-          <AppSelect
-            :model-value="manualProtocol"
-            :label="t('协议')"
-            :items="protocolOptions"
-            @update:model-value="selectProtocol"
-          />
-          <EndpointFields ref="endpoint" :label="t('代理地址')" v-model:address="address" v-model:port="port" />
-        </div>
-        <label>
-          {{ t('代理用户名') }}
-          <input
-            v-model.trim="user"
-            maxlength="255"
-            spellcheck="false"
-            :placeholder="t('无需认证时留空')"
-            :aria-invalid="issue === 'user'"
-            @input="issue = ''"
-          />
-          <span v-if="issue === 'user'" class="warning" role="alert">{{ t('请输入有效的代理用户名') }}</span>
-        </label>
+    <div v-else class="fields">
+      <div class="endpoint-row">
+        <AppSelect
+          :model-value="manualProtocol"
+          :label="t('协议')"
+          :items="protocolOptions"
+          @update:model-value="selectProtocol"
+        />
+        <EndpointFields ref="endpoint" :label="t('代理地址')" v-model:address="address" v-model:port="port" />
       </div>
-    </ScrollArea>
+      <label>
+        {{ t('代理用户名') }}
+        <input
+          v-model.trim="user"
+          maxlength="255"
+          spellcheck="false"
+          :placeholder="t('无需认证时留空')"
+          :aria-invalid="issue === 'user'"
+          @input="issue = ''"
+        />
+        <span v-if="issue === 'user'" class="warning" role="alert">{{ t('请输入有效的代理用户名') }}</span>
+      </label>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .proxy-panel {
-  height: 100%;
-  min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 10px 24px 12px;
 }
 .proxy-panel > .field,
 .proxy-panel > .warning,
@@ -474,8 +491,6 @@ defineExpose({ prepare })
   line-height: 1.45;
 }
 .node-picker {
-  flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   border-radius: 10px;
@@ -537,23 +552,15 @@ defineExpose({ prepare })
   width: 168px;
   flex: none;
 }
-.source-select :deep(.select-trigger.compact) {
-  height: 32px;
-  border-radius: 7px;
-  font-size: 12.5px;
-}
 .empty-match {
   padding: 20px 14px;
   text-align: center;
   color: var(--muted);
   font-size: 12.5px;
 }
-.node-list-scroll {
-  flex: 1;
-  min-height: 0;
-}
 .node-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .node-row {
   position: relative;
@@ -606,6 +613,7 @@ defineExpose({ prepare })
   flex: 1;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 .node-title-line {
@@ -688,11 +696,6 @@ defineExpose({ prepare })
   to {
     transform: rotate(360deg);
   }
-}
-.fields-scroll {
-  flex: 1;
-  min-height: 0;
-  margin: -2px -24px -12px;
 }
 .fields {
   display: grid;

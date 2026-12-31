@@ -57,6 +57,7 @@ func public(items []record) []Host {
 type Service struct {
 	mu                 sync.Mutex
 	path               string
+	keysPath           string
 	vaultPath          string
 	securityPath       string
 	autoVault          bool
@@ -72,6 +73,7 @@ type Service struct {
 func New(dir string) *Service {
 	return &Service{
 		path:         filepath.Join(dir, "hosts.json"),
+		keysPath:     filepath.Join(dir, "keys.json"),
 		vaultPath:    filepath.Join(dir, "vault.json"),
 		securityPath: filepath.Join(dir, "security.json"),
 	}
@@ -292,6 +294,9 @@ func (s *Service) ResetAll() error {
 	s.sshPreview = nil
 	s.sshPreviewToken = ""
 	if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("重置主机与凭据库失败")
+	}
+	if err := os.Remove(s.keysPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.New("重置主机与凭据库失败")
 	}
 	s.lockVault()

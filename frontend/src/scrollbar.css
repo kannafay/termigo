@@ -55,6 +55,7 @@
   inset: 0 0 0 auto;
   width: var(--scrollbar-space);
   cursor: default;
+  user-select: none;
 }
 .terminals[inert] .terminal-scroll {
   display: none;

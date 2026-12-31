@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
 const (
+	plainBackupFormat      = "termigo"
+	plainBackupVersion     = 2
 	encryptedBackupFormat  = "termigo-encrypted"
 	encryptedBackupVersion = 1
 	encryptedBackupAAD     = "termigo-encrypted/1"
@@ -22,6 +25,18 @@ type EncryptedBackupEnvelope struct {
 	KDF        string `json:"kdf"`
 	Salt       []byte `json:"salt"`
 	Ciphertext []byte `json:"ciphertext"`
+}
+
+type plainBackupHost struct {
+	Host   Host   `json:"host"`
+	Secret string `json:"secret,omitempty"`
+}
+
+type plainBackupEnvelope struct {
+	Format     string            `json:"format"`
+	Version    int               `json:"version"`
+	Hosts      []plainBackupHost `json:"hosts"`
+	ClientData json.RawMessage   `json:"clientData"`
 }
 
 type encryptedHost struct {
@@ -50,6 +65,181 @@ func validBackupPassphrase(passphrase string) error {
 	return nil
 }
 
+func (s *Service) exportBackupHostsLocked() ([]encryptedHost, error) {
+	items, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	var keys []sshKeyRecord
+	hasKeyRef := slices.ContainsFunc(items, func(r record) bool { return r.KeyID != "" })
+	if hasKeyRef {
+		keys, err = s.loadSSHKeysLocked()
+		if err != nil {
+			return nil, err
+		}
+	}
+	keyByID := make(map[string]sshKeyRecord, len(keys))
+	for _, k := range keys {
+		keyByID[k.ID] = k
+	}
+
+	hasEncryptedSecrets := false
+	for _, r := range items {
+		if r.isEncryptedSecret() {
+			hasEncryptedSecrets = true
+			break
+		}
+		if r.KeyID != "" {
+			if k, ok := keyByID[r.KeyID]; ok && k.isEncrypted() {
+				hasEncryptedSecrets = true
+				break
+			}
+		}
+	}
+	var vaultBox interface {
+		Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error)
+	}
+	if hasEncryptedSecrets {
+		if err := s.checkVault(); err != nil {
+			return nil, err
+		}
+		box, err := aead(s.key)
+		if err != nil {
+			return nil, err
+		}
+		vaultBox = box
+	}
+
+	exported := make([]encryptedHost, 0, len(items))
+	for _, r := range items {
+		h := r.Host
+		var secret []byte
+		if r.isPlainSecret() {
+			secret = r.plainSecretBytes()
+		} else if r.isEncryptedSecret() {
+			plain, err := vaultBox.Open(nil, nil, r.Box, binding(r.Host))
+			if err != nil {
+				for i := range exported {
+					clear(exported[i].Secret)
+				}
+				return nil, ErrInvalidCredential
+			}
+			secret = plain
+		} else if h.Auth == AuthKey && h.KeyID != "" {
+			k, ok := keyByID[h.KeyID]
+			if !ok {
+				h.KeyID = ""
+			} else {
+				var pemBytes []byte
+				if k.isPlain() {
+					pemBytes = []byte(k.PrivateKey)
+				} else {
+					plain, err := vaultBox.Open(nil, nil, k.Box, sshKeyBinding(k.ID, k.Fingerprint))
+					if err != nil {
+						for i := range exported {
+							clear(exported[i].Secret)
+						}
+						return nil, ErrInvalidCredential
+					}
+					pemBytes = plain
+				}
+				h.KeyID = ""
+				h.IdentityFile = ""
+				h.HasSecret = true
+				h.KeyFingerprint = k.Fingerprint
+				secret = pemBytes
+			}
+		} else if h.Auth == AuthKey {
+			// Machine-specific local key paths do not transfer across devices.
+			h.IdentityFile = ""
+		}
+		exported = append(exported, encryptedHost{Host: h, Secret: secret})
+	}
+	return exported, nil
+}
+
+// ExportBackup exports all hosts, saved credentials (plaintext), and WebView
+// clientData as a version 2 Termigo JSON backup.
+func (s *Service) ExportBackup(clientData string) (string, error) {
+	if len(clientData) > 4<<20 || !json.Valid([]byte(clientData)) {
+		return "", errors.New("配置数据无效")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	exported, err := s.exportBackupHostsLocked()
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		for i := range exported {
+			clear(exported[i].Secret)
+		}
+	}()
+
+	plainHosts := make([]plainBackupHost, 0, len(exported))
+	for _, entry := range exported {
+		plainHosts = append(plainHosts, plainBackupHost{
+			Host:   entry.Host,
+			Secret: string(entry.Secret),
+		})
+	}
+	env := plainBackupEnvelope{
+		Format:     plainBackupFormat,
+		Version:    plainBackupVersion,
+		Hosts:      plainHosts,
+		ClientData: json.RawMessage(clientData),
+	}
+	encoded, err := json.MarshalIndent(env, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return string(encoded) + "\n", nil
+}
+
+// PreviewBackup validates a version 2 plaintext backup without touching disk
+// or requiring the local vault to be unlocked.
+func (s *Service) PreviewBackup(data string) (EncryptedImportResult, error) {
+	return s.importPlainBackup(data, false)
+}
+
+// ImportBackup merges hosts and imports any saved credentials from a version 2
+// plaintext backup, sealing them if local credential encryption is enabled.
+func (s *Service) ImportBackup(data string) (EncryptedImportResult, error) {
+	return s.importPlainBackup(data, true)
+}
+
+func (s *Service) importPlainBackup(data string, apply bool) (EncryptedImportResult, error) {
+	if len(data) > 8<<20 {
+		return EncryptedImportResult{}, errors.New("备份文件不能超过 8 MiB")
+	}
+	var env plainBackupEnvelope
+	dec := json.NewDecoder(strings.NewReader(strings.TrimPrefix(data, "\uFEFF")))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&env) != nil || dec.Decode(new(any)) != io.EOF ||
+		env.Format != plainBackupFormat || env.Version != plainBackupVersion ||
+		env.Hosts == nil || len(env.ClientData) == 0 {
+		return EncryptedImportResult{}, errors.New("不支持的 Termigo 配置版本")
+	}
+	hosts := make([]encryptedHost, 0, len(env.Hosts))
+	for _, entry := range env.Hosts {
+		var secret []byte
+		if entry.Secret != "" {
+			secret = []byte(entry.Secret)
+		}
+		hosts = append(hosts, encryptedHost{Host: entry.Host, Secret: secret})
+	}
+	defer func() {
+		for i := range hosts {
+			clear(hosts[i].Secret)
+		}
+	}()
+	return s.mergeBackupPayload(encryptedPayload{
+		Hosts:      hosts,
+		ClientData: env.ClientData,
+	}, apply)
+}
+
 // ExportEncryptedBackup encrypts all hosts, vault-stored secrets (decrypted
 // inside Go and immediately cleared), and WebView clientData using Argon2id + AES-256-GCM.
 func (s *Service) ExportEncryptedBackup(passphrase string, clientData string) (string, error) {
@@ -62,56 +252,15 @@ func (s *Service) ExportEncryptedBackup(passphrase string, clientData string) (s
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	items, err := s.load()
+	exported, err := s.exportBackupHostsLocked()
 	if err != nil {
 		return "", err
 	}
-
-	hasEncryptedSecrets := false
-	for _, r := range items {
-		if r.isEncryptedSecret() {
-			hasEncryptedSecrets = true
-			break
-		}
-	}
-	var vaultBox interface {
-		Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error)
-	}
-	if hasEncryptedSecrets {
-		if err := s.checkVault(); err != nil {
-			return "", err
-		}
-		box, err := aead(s.key)
-		if err != nil {
-			return "", err
-		}
-		vaultBox = box
-	}
-
-	exported := make([]encryptedHost, 0, len(items))
 	defer func() {
 		for i := range exported {
 			clear(exported[i].Secret)
 		}
 	}()
-
-	for _, r := range items {
-		h := r.Host
-		var secret []byte
-		if r.isPlainSecret() {
-			secret = r.plainSecretBytes()
-		} else if r.isEncryptedSecret() {
-			plain, err := vaultBox.Open(nil, nil, r.Box, binding(r.Host))
-			if err != nil {
-				return "", ErrInvalidCredential
-			}
-			secret = plain
-		} else if h.Auth == AuthKey {
-			// Machine-specific local key paths do not transfer across devices.
-			h.IdentityFile = ""
-		}
-		exported = append(exported, encryptedHost{Host: h, Secret: secret})
-	}
 
 	plain, err := json.Marshal(encryptedPayload{
 		Hosts:      exported,
@@ -191,6 +340,10 @@ func (s *Service) importEncryptedBackup(data string, passphrase string, apply bo
 		}
 	}()
 
+	return s.mergeBackupPayload(payload, apply)
+}
+
+func (s *Service) mergeBackupPayload(payload encryptedPayload, apply bool) (EncryptedImportResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	items, err := s.load()
@@ -215,7 +368,7 @@ func (s *Service) importEncryptedBackup(data string, passphrase string, apply bo
 
 	for i, entry := range payload.Hosts {
 		h := entry.Host
-		if h.ID == "" || mapped[h.ID] != "" || h.IdentityFile != "" {
+		if h.ID == "" || mapped[h.ID] != "" || h.IdentityFile != "" || h.KeyID != "" {
 			return EncryptedImportResult{}, fmt.Errorf("配置中的第 %d 台主机无效", i+1)
 		}
 		if h.HasSecret != (len(entry.Secret) > 0) {
@@ -229,6 +382,9 @@ func (s *Service) importEncryptedBackup(data string, passphrase string, apply bo
 		if err != nil {
 			return EncryptedImportResult{}, err
 		}
+		if !h.validSecretMetadata() {
+			return EncryptedImportResult{}, fmt.Errorf("配置中的第 %d 台主机无效", i+1)
+		}
 		key := bookmarkOf(h)
 		if id := existing[key]; id != "" {
 			mapped[h.ID] = id
@@ -241,9 +397,6 @@ func (s *Service) importEncryptedBackup(data string, passphrase string, apply bo
 		h.ID = id
 		rec := record{Host: h}
 		if h.HasSecret {
-			if !h.validSecretMetadata() {
-				return EncryptedImportResult{}, fmt.Errorf("配置中的第 %d 台主机无效", i+1)
-			}
 			result.Secrets++
 			secretsToSeal = append(secretsToSeal, pendingSecret{index: len(items), secret: entry.Secret})
 		} else if requiresKey {

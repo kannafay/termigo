@@ -1,18 +1,24 @@
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef, type Component } from 'vue'
-import { Check, Ellipsis } from 'lucide-vue-next'
+import { Check, ChevronRight, Ellipsis } from 'lucide-vue-next'
 import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuPortal,
   ContextMenuRoot,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuPortal,
   DropdownMenuRoot,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from 'reka-ui'
 import AppTooltip from './AppTooltip.vue'
@@ -27,7 +33,8 @@ export type Action = {
   disabled?: boolean
   danger?: boolean
   separatorBefore?: boolean
-  run: () => void
+  children?: Action[]
+  run?: () => void
 }
 
 const props = defineProps<{
@@ -39,6 +46,7 @@ const props = defineProps<{
   standalone?: boolean
   nativeBackdrop?: boolean
   context?: boolean
+  contextDisabled?: boolean
 }>()
 const emit = defineEmits<{ closed: [] }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -66,7 +74,7 @@ function select(item: Action) {
   itemSelected = true
   // A dialog opened by this action must return to the button, not the disappearing menu item.
   trigger.value?.focus({ preventScroll: true })
-  item.run()
+  item.run?.()
 }
 
 function onCloseAutoFocus(event: Event) {
@@ -90,11 +98,16 @@ function onCloseAutoFocus(event: Event) {
 <template>
   <component :is="context ? ContextMenuRoot : DropdownMenuRoot" v-model:open="open" :modal="false">
     <!-- Reka cancels the native menu itself after checking the trigger event. -->
-    <ContextMenuTrigger v-if="context" as-child @contextmenu.stop="rememberTrigger">
+    <ContextMenuTrigger
+      v-if="context"
+      as-child
+      :disabled="contextDisabled"
+      @contextmenu="(e: MouseEvent) => { if (!contextDisabled) { e.stopPropagation(); rememberTrigger(e) } }"
+    >
       <slot :open="open" />
     </ContextMenuTrigger>
     <div v-else-if="standalone" ref="anchor" class="menu-anchor" aria-hidden="true" />
-    <AppTooltip v-else :text="tooltip ?? ''" :disabled="!tooltip || open" :side="tooltipSide ?? 'right'">
+    <AppTooltip v-else :text="tooltip ?? ''" :disabled="!tooltip || open" :side="tooltipSide ?? 'bottom'">
       <DropdownMenuTrigger as-child @pointerdown="rememberTrigger" @keydown="rememberTrigger">
         <slot name="trigger" :open="open">
           <button ref="trigger" type="button" class="icon-btn" :aria-label="label">
@@ -124,7 +137,52 @@ function onCloseAutoFocus(event: Event) {
               v-if="item.separatorBefore"
               class="separator"
             />
+            <component :is="context ? ContextMenuSub : DropdownMenuSub" v-if="item.children?.length">
+              <component
+                :is="context ? ContextMenuSubTrigger : DropdownMenuSubTrigger"
+                class="menu-item sub-trigger"
+                :disabled="item.disabled"
+              >
+                <component :is="item.icon" />
+                <span class="item-label">{{ item.label }}</span>
+                <ChevronRight class="item-arrow" :size="14" aria-hidden="true" />
+              </component>
+              <component :is="context ? ContextMenuPortal : DropdownMenuPortal">
+                <component
+                  :is="context ? ContextMenuSubContent : DropdownMenuSubContent"
+                  class="action-menu popup popup-surface"
+                  :class="{ 'native-backdrop': nativeBackdrop }"
+                  :style="{ zIndex: overlayZ + 1 }"
+                  :side-offset="4"
+                  :align-offset="-4"
+                  :collision-padding="10"
+                >
+                  <ScrollArea class="menu-scroll" padding="var(--menu-padding)">
+                    <template v-for="child in item.children" :key="child.label">
+                      <component
+                        :is="context ? ContextMenuSeparator : DropdownMenuSeparator"
+                        v-if="child.separatorBefore"
+                        class="separator"
+                      />
+                      <component
+                        :is="context ? ContextMenuItem : DropdownMenuItem"
+                        class="menu-item"
+                        :class="{ danger: child.danger, checked: child.checked }"
+                        :disabled="child.disabled"
+                        @select="select(child)"
+                      >
+                        <component :is="child.icon" />
+                        <span class="item-label">{{ child.label }}</span>
+                        <Check v-if="child.checked" class="item-check" :size="14" aria-hidden="true" />
+                        <span v-else-if="child.shortcut" class="shortcut" aria-hidden="true">{{ child.shortcut }}</span>
+                      </component>
+                    </template>
+                  </ScrollArea>
+                </component>
+              </component>
+            </component>
             <component
+              v-else
               :is="context ? ContextMenuItem : DropdownMenuItem"
               class="menu-item"
               :class="{ danger: item.danger, checked: item.checked }"
@@ -184,6 +242,14 @@ function onCloseAutoFocus(event: Event) {
 .item-check {
   margin-inline-start: 10px;
   color: var(--accent);
+}
+.item-arrow {
+  margin-inline-start: 10px;
+  color: var(--muted);
+  flex: none;
+}
+.sub-trigger[data-state='open'] {
+  background: var(--item-highlight, var(--hover));
 }
 .menu-item.checked {
   color: var(--accent);

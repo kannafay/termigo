@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, useTemplateRef } from 'vue'
-import { ArrowLeft, ArrowRight, ArrowUp, FolderOpen, HardDrive, House, Monitor, RefreshCw, Server, Wallpaper, X } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, ArrowUp, FolderOpen, HardDrive, House, Monitor, RefreshCw, Wallpaper, X } from 'lucide-vue-next'
 import { t } from '../i18n.ts'
 import { matchShortcut, shortcutHint } from '../shortcuts'
 import type { Host } from '../desktop'
 import type { useDirectory } from '../composables/useDirectory'
 import { formatTarget } from '../composables/useHosts'
+import { hostIconColorStyle } from '../hosts/appearance'
 import { wslUncPath } from '../terminal/cwd'
+import { hostIconComponent } from './hostAppearance'
+import DirectoryBookmarks from './DirectoryBookmarks.vue'
 import AppTooltip from './ui/AppTooltip.vue'
 
 const { directory, label, host, wslDistro, embedded = false } = defineProps<{
@@ -22,7 +25,9 @@ const { current, loading, error, canBack, canForward, navigate, back, forward, u
 const input = useTemplateRef('input')
 const displayedAddress = computed({
   get: () => !host && address.value === '此电脑' ? t('此电脑') : address.value,
-  set: (value: string) => (address.value = value),
+  set: (value: string) => {
+    address.value = !host && value.trim() === t('此电脑') ? '此电脑' : value
+  },
 })
 
 const navControls = computed(() => [
@@ -93,10 +98,14 @@ defineExpose({ navigateByKey })
     <AppTooltip
       v-if="!embedded"
       :text="host ? host.name + '\n' + formatTarget(host) : wslDistro ? `WSL · ${wslDistro}` : t('本地')"
+      :when-truncated="!host"
       :disabled="!host && !wslDistro"
     >
       <h2>
-        <component :is="host ? Server : Monitor" />
+        <component
+          :is="host ? hostIconComponent(host.icon) : Monitor"
+          :style="host ? hostIconColorStyle(host.color, host.icon) : undefined"
+        />
         <span class="truncate">{{ host?.name ?? (wslDistro ? `WSL · ${wslDistro}` : t('本地')) }}</span>
       </h2>
     </AppTooltip>
@@ -118,6 +127,13 @@ defineExpose({ navigateByKey })
     </div>
     <div class="tool-group">
       <slot />
+      <DirectoryBookmarks
+        :host="host"
+        :wsl-distro="wslDistro"
+        :current-path="current?.path ?? ''"
+        :disabled="loading && !current"
+        @navigate="emit('browse', $event)"
+      />
       <AppTooltip
         v-for="control in embedded ? [refreshControl] : controls"
         :key="control.text"
@@ -171,15 +187,13 @@ defineExpose({ navigateByKey })
 .path,
 .failure {
   flex: none;
-  margin-inline: 14px;
+  margin-inline: var(--dir-inset, 14px);
 }
 .toolbar.embedded {
   justify-content: space-between;
   gap: 4px;
-  margin-inline: 10px;
 }
 .toolbar.embedded + .path {
-  margin-inline: 10px;
   margin-block: 6px 8px;
 }
 .nav-group {
@@ -253,13 +267,26 @@ h2 svg {
     justify-content: flex-end;
   }
 }
-@container (width < 284px) {
+@container (width < 280px) {
   .toolbar {
-    margin-inline: 10px;
+    --icon-button-size: 24px;
+    gap: 2px;
   }
   .toolbar h2 {
     gap: 4px;
     padding-right: 2px;
+  }
+  .toolbar :deep(.icon-btn .lucide) {
+    width: 14px;
+    height: 14px;
+  }
+}
+@container (width < 214px) {
+  .toolbar {
+    --icon-button-size: 22px;
+    flex-wrap: wrap;
+    row-gap: 2px;
+    gap: 1px;
   }
 }
 @container (height < 300px) {

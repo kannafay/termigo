@@ -5,6 +5,7 @@ import { LoaderCircle, RefreshCw, ServerOff } from 'lucide-vue-next'
 import { formatTarget } from '../composables/useHosts'
 import { Sessions, type Host } from '../desktop'
 import { createSftpConnection, type SftpConnection } from '../composables/sftpConnection'
+import { useWindowSession } from '../composables/windowSession'
 import DirectoryPane from './DirectoryPane.vue'
 import { useHostStatus } from '../composables/useHostStatus'
 import type { TextTarget } from '../composables/useRemoteText'
@@ -13,12 +14,13 @@ import SessionLogin from './SessionLogin.vue'
 import ScrollArea from './ui/ScrollArea.vue'
 import { useCoveredByDialog } from './ui/dialogLayer'
 
-const { host, active, initialPath, syncPath, embedded = false } = defineProps<{
+const { host, active, initialPath, syncPath, embedded = false, leasedSessionId } = defineProps<{
   host: Host
   active: boolean
   initialPath?: string
   syncPath?: { path: string; seq: number }
   embedded?: boolean
+  leasedSessionId?: string
 }>()
 const emit = defineEmits<{
   activate: []
@@ -27,7 +29,12 @@ const emit = defineEmits<{
   openTerminal: [host: Host, path: string]
   navigate: [path: string]
 }>()
-const connection = createSftpConnection(Sessions, host)
+const windowSession = useWindowSession()
+const connection = createSftpConnection(Sessions, host, {
+  initialSessionId: leasedSessionId,
+  registerSession: windowSession?.register,
+  releaseSession: windowSession?.release,
+})
 const { id, prompt, failure, cancel, connect } = connection
 watch(
   () => host,
@@ -53,7 +60,10 @@ function focus() {
   if (pane.value) pane.value.focus()
   else status.value?.focus({ preventScroll: true })
 }
-defineExpose({ focus })
+function getTransferPayload() {
+  return { sessionId: id.value, path: lastPath }
+}
+defineExpose({ focus, getTransferPayload })
 
 // Connecting replaces the status panel. Never displace another active control.
 watch(

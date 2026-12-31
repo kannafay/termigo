@@ -9,6 +9,7 @@ const props = defineProps<{
   variant?: 'form' | 'rail'
   keepMounted?: boolean
   padding?: string
+  barHidden?: boolean
   items: readonly {
     value: T
     label: string
@@ -96,20 +97,23 @@ defineExpose({ focus, focusInvalid })
       :unmount-on-hide="!keepAlive"
     >
       <div ref="bar" class="bar">
-        <TabsList class="tabs-list" :aria-label="label">
+        <TabsList class="tabs-list" :aria-label="label" :inert="barHidden" :aria-hidden="barHidden || undefined">
           <TabsIndicator v-if="!isRail" class="indicator" />
           <TabsTrigger v-for="item in items" :key="item.value" class="trigger" :value="item.value">
             <component
               :is="item.icon"
               v-if="item.icon"
-              :size="isRail ? 16 : 15"
+              :size="isRail ? 15 : 14"
               :style="{ '--active-icon-color': item.activeIconColor, '--active-icon-fill': item.activeIconFill }"
               aria-hidden="true"
             />
             <span>{{ item.label }}</span>
           </TabsTrigger>
         </TabsList>
-        <slot name="actions" />
+        <div class="bar-actions" :inert="barHidden" :aria-hidden="barHidden || undefined">
+          <slot name="actions" />
+        </div>
+        <slot name="bar-overlay" />
       </div>
       <div class="viewport">
         <div ref="panels" class="panels">
@@ -169,34 +173,43 @@ defineExpose({ focus, focusInvalid })
   gap: 2px;
 }
 .bar {
-  padding-right: 4px;
-  box-shadow: inset 0 -1px var(--hover);
+  position: relative;
+  padding-right: 0;
+  box-shadow: inset 0 -1px var(--separator);
+}
+.bar-actions {
+  display: contents;
+}
+.tabs-list[inert],
+.bar-actions[inert] > * {
+  visibility: hidden;
 }
 .tabs-list {
-  --tab-padding: 7px;
+  --tab-padding: 6px;
   position: relative;
   margin-right: auto;
-  padding-block: 4px;
+  padding-block: 0 3px;
 }
 .trigger {
   position: relative;
   z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: var(--control-height);
+  gap: 5px;
+  height: 30px;
   padding: 0 var(--tab-padding);
-  border-radius: var(--control-radius);
+  border-radius: 7px;
   color: var(--muted);
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 560;
   white-space: nowrap;
 }
-.trigger:hover,
+.trigger:hover:not([data-state='active']) {
+  color: var(--ink);
+  background: var(--hover);
+}
 .trigger[data-state='active'] {
   color: var(--ink);
-}
-.trigger:hover {
-  background: var(--hover);
 }
 /* Keep the icon independent of the label's hover and selection colors. */
 .trigger svg {
@@ -241,12 +254,12 @@ defineExpose({ focus, focusInvalid })
     --tab-padding: 4px;
   }
   .tabs:not(.rail-tabs) .trigger {
-    font-size: 13px;
+    font-size: 12.5px;
     gap: 3px;
   }
   .tabs:not(.rail-tabs) .trigger svg {
-    width: 14px;
-    height: 14px;
+    width: 13px;
+    height: 13px;
   }
 }
 .indicator {
@@ -302,18 +315,18 @@ defineExpose({ focus, focusInvalid })
   flex: 1;
   flex-direction: column;
   align-items: stretch;
-  gap: 3px;
+  gap: 2px;
   margin-right: 0;
-  padding: 6px 10px 12px;
+  padding: 4px 10px 12px;
 }
 .rail-tabs .trigger {
   justify-content: flex-start;
-  gap: 10px;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 8px;
-  font-size: 13.5px;
-  font-weight: 500;
+  gap: 8px;
+  height: var(--control-height-sm);
+  padding: 0 10px;
+  border-radius: var(--control-radius-sm);
+  font-size: 13px;
+  font-weight: 400;
   line-height: 1.2;
   color: var(--muted);
   text-align: left;
@@ -324,6 +337,7 @@ defineExpose({ focus, focusInvalid })
 }
 .rail-tabs .trigger[data-state='active'] {
   color: var(--strong);
+  font-weight: 500;
   background: var(--accent-soft);
 }
 .rail-tabs .viewport {
