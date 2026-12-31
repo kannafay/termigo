@@ -353,6 +353,10 @@ function onOpenClick(event: MouseEvent) {
       scale 180ms var(--settle),
       opacity 140ms var(--ease);
   }
+  .host.dragging .gold,
+  .host.dragging .status-dot {
+    transition: none;
+  }
   .status-dot[data-state='connecting'] {
     animation: status-pulse 1.4s ease-in-out infinite;
   }

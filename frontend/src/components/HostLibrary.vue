@@ -1013,6 +1013,14 @@ aside[inert] {
 .library.dragging * {
   cursor: grabbing !important;
 }
+/* Allow FLIP-animated host rows to glide smoothly across group boundaries without getting clipped,
+   and snap auto-expanded folders to their true height immediately so drag hit-testing never jitters. */
+.library.dragging .group-body:not([inert]) > .rows {
+  overflow: visible;
+}
+.library.dragging .group-body {
+  transition: none;
+}
 .library.marqueeing,
 .library.marqueeing * {
   user-select: none;
@@ -1027,6 +1035,8 @@ aside[inert] {
 }
 .host-item.drag-source,
 section.drag-source {
+  position: relative;
+  z-index: 1;
   border-radius: 7px;
   background: var(--drop-bg);
   box-shadow: inset 0 0 0 1px var(--drop-border);
@@ -1512,6 +1522,18 @@ section.drag-source > .group-body {
   }
   .group-title svg {
     transition: rotate 180ms var(--ease);
+  }
+  .empty-group-row {
+    transition:
+      opacity 140ms var(--ease),
+      border-color 120ms var(--ease),
+      background-color 120ms var(--ease),
+      color 120ms var(--ease);
+  }
+  @starting-style {
+    .empty-group-row {
+      opacity: 0;
+    }
   }
 }
 </style>

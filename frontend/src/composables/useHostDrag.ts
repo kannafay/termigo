@@ -155,7 +155,7 @@ export function useHostDrag(options: HostDragOptions) {
       expandTimer = undefined
       if (!pending || pending.kind !== 'host' || !dragging.value) return
       options.expandGroup(group)
-      requestAnimationFrame(() => updateTarget())
+      void nextTick(() => updateTarget())
     }, hoverExpandDelay)
   }
 
@@ -391,19 +391,37 @@ export function useHostDrag(options: HostDragOptions) {
     }
 
     const sections = Array.from(state.library.querySelectorAll<HTMLElement>('section[data-group-section]'))
+    const sectionBoxes = sections.map((section) => ({
+      section,
+      group: section.dataset.groupSection ?? '',
+      rect: layoutRect(section),
+    }))
     let hoveredSection: HTMLElement | undefined
-    for (const section of sections) {
-      const rect = layoutRect(section)
-      if (state.y >= rect.top - 2 && state.y <= rect.bottom + 2) {
-        hoveredSection = section
+    for (const box of sectionBoxes) {
+      if (state.y >= box.rect.top && state.y <= box.rect.bottom) {
+        hoveredSection = box.section
         break
+      }
+    }
+    // In inter-section gaps (e.g. the 4px margin above ungrouped hosts), keep the
+    // dragged host's current section to avoid boundary ping-pong.
+    if (!hoveredSection && sectionBoxes.length > 1) {
+      for (let i = 0; i < sectionBoxes.length - 1; i++) {
+        const above = sectionBoxes[i]!
+        const below = sectionBoxes[i + 1]!
+        if (state.y > above.rect.bottom && state.y < below.rect.top) {
+          if (currentHost.group === above.group) hoveredSection = above.section
+          else if (currentHost.group === below.group) hoveredSection = below.section
+          else hoveredSection = state.y - above.rect.bottom <= below.rect.top - state.y ? above.section : below.section
+          break
+        }
       }
     }
 
     // Dragging a grouped host into the open space below all folders moves it live to root (ungrouped).
-    const hasUngrouped = sections.some((section) => section.dataset.groupSection === '')
-    if (!hoveredSection && sections.length) {
-      const lastRect = layoutRect(sections[sections.length - 1]!)
+    const hasUngrouped = sectionBoxes.some((box) => box.group === '')
+    if (!hoveredSection && sectionBoxes.length) {
+      const lastRect = sectionBoxes[sectionBoxes.length - 1]!.rect
       if (!hasUngrouped && currentHost.group !== '' && state.y > lastRect.bottom + 6) {
         clearExpandTimer()
         dropIntoGroup.value = null
@@ -417,7 +435,7 @@ export function useHostDrag(options: HostDragOptions) {
         return
       }
       hoveredSection =
-        state.y < layoutRect(sections[0]!).top ? sections[0] : sections[sections.length - 1]
+        state.y < sectionBoxes[0]!.rect.top ? sectionBoxes[0]!.section : sectionBoxes[sectionBoxes.length - 1]!.section
     }
 
     if (!hoveredSection) {
@@ -436,7 +454,7 @@ export function useHostDrag(options: HostDragOptions) {
 
     // Passing over a folded group highlights it and auto-expands on pause;
     // releasing directly on it drops the host inside.
-    if (folded && headerRect && state.y >= headerRect.top - 2 && state.y <= headerRect.bottom + 4) {
+    if (folded && headerRect && state.y >= headerRect.top && state.y <= headerRect.bottom) {
       dropIntoGroup.value = currentHost.group !== group ? group : null
       scheduleExpand(group)
       return
